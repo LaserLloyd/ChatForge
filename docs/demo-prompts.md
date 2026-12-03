@@ -18,7 +18,7 @@ or cloud model gets all nine.
 3. **Paste a paragraph of your own, then press the *Proof this* quick action.**
    The corrected text in a copyable block, then a list of what changed.
 4. **Paste a long email, then *Summarize*.**
-   A few bullet points. A 4096-token window means very long text is cut: see *Long conversations* in the README.
+   A few bullet points. A 4096-token window means very long text is cut: see *Long conversations* in [usage.md](usage.md#long-conversations).
 5. **"Give me five names for a hiking club, one per line."**
    Quick brainstorming. Press **Regenerate** for five more.
 
@@ -45,7 +45,7 @@ or cloud model gets all nine.
   `Documents\ChatForge` and shows an Open button. The local model does not get `create_document`.
 - **Pictures:** attach one with the paperclip. Only vision models read the picture itself (some StudioForge and
   cloud models); for the others ChatForge sends the text Windows can read in it.
-- **Hard questions:** switch the model in the header chip. See *Providers* in the README; StudioForge on another
+- **Hard questions:** switch the model in the header chip. See *Providers* in [providers.md](providers.md); StudioForge on another
   PC needs an API key (`studioforge keys create` on that PC).
 
 If a prompt does nothing or errors, Settings > Logs shows why, and `chatforge doctor` checks the machine.

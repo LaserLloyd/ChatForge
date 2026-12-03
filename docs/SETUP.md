@@ -1,6 +1,6 @@
 # Setting up ChatForge on a fresh Windows machine
 
-**Looking for the easy way?** Double-click `Install ChatForge` (see the README, "Get started in three steps"): it
+**Looking for the easy way?** Double-click `Install ChatForge` (see the README, "Quick start", and [install.md](install.md)): it
 does steps 1 to 3 below for you. This page is the manual route, for developers and for fixing a broken install.
 
 On a Linux desktop (experimental, never run on a real desktop), see [`SETUP-LINUX.md`](SETUP-LINUX.md) instead.
@@ -226,6 +226,6 @@ keep it or delete it.
 The runtime supervisor, downloader, tray, autostart and logging are adapted from
 **StudioForge**; the chat UI, Markdown pipeline and key card from **DisPatch_Chat**; the
 streaming client from **CrucibleForge**; the theme bundle from **ThemeForge** (<https://github.com/LaserLloyd/ThemeForge>, public, MIT; update it
-with `python src/chatforge/web/static/ui-theme/update.py`, see the README's Themes section). See
+with `python src/chatforge/web/static/ui-theme/update.py`, see [Settings and themes](settings.md)). See
 [`PLAN.md`](PLAN.md) §1.3 (the original plan) for the file-by-file map and
 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) for licences.
