@@ -74,15 +74,15 @@ You should now see the popup answering from the local model. `Ctrl+Alt+C` brings
 
 As of December 2026, from each product's own documentation.
 
-| | ChatForge | [LM Studio](https://lmstudio.ai/docs/app) | [Intel AI Playground](https://github.com/intel/ai-playground) | [Copilot on Windows](https://support.microsoft.com/en-au/microsoft-copilot/getting-started-with-copilot-on-windows) |
-| --- | --- | --- | --- | --- |
-| Platforms | Windows 11 | macOS, Windows, Linux | Windows, Linux (experimental) | Windows app |
-| Runs models on your own PC | Yes (Intel NPU or CPU) | Yes | Yes, on supported Intel and NVIDIA hardware | Not documented |
-| Opens from a hotkey in any app | Yes, and the Copilot key | Not documented | Not documented | Yes, Copilot key or Windows key + C |
-| Serves a local OpenAI-style API | No, outgoing connections only | Yes | Not documented | Not documented |
-| Code licence | MIT-0 | Not stated on its docs page | MIT | Not stated |
+| | ChatForge | [LM Studio](https://lmstudio.ai/docs/app) | [Intel AI Playground](https://github.com/intel/ai-playground) | [Copilot on Windows](https://support.microsoft.com/en-au/microsoft-copilot/getting-started-with-copilot-on-windows) | [Ollama](https://docs.ollama.com/windows) |
+| --- | --- | --- | --- | --- | --- |
+| Platforms | Windows 11 | macOS, Windows, Linux | Windows, Linux (experimental) | Windows app | macOS, Windows, Linux |
+| Runs models on your own PC | Yes (Intel NPU or CPU) | Yes | Yes, on supported Intel and NVIDIA hardware | Not documented | Yes (NVIDIA and AMD Radeon GPUs on Windows) |
+| Opens from a hotkey in any app | Yes, and the Copilot key | Not documented | Not documented | Yes, Copilot key or Windows key + C | Not documented |
+| Serves a local OpenAI-style API | No, outgoing connections only | Yes | Not documented | Not documented | Yes |
+| Code licence | MIT-0 | Not stated on its docs page | MIT | Not stated | MIT |
 
-"Not documented" means that product's documentation does not say. ChatForge is the smallest of these: one small local model by default, aimed at quick questions. Pick LM Studio when you want to try many models or serve them to other programs, or when you are not on Windows. Pick Intel AI Playground for a full application around Intel hardware. Pick Copilot when you want a Microsoft account service built into Windows.
+"Not documented" means that product's documentation does not say. ChatForge is the smallest of these: one small local model by default, aimed at quick questions. Pick LM Studio when you want to try many models or serve them to other programs, or when you are not on Windows. Pick Ollama for the same reasons when you also want open source: its Windows and macOS apps have a chat window, and its API serves other programs. [Jan](https://github.com/janhq/jan) is an Apache-2.0 desktop app of the same kind, with a local OpenAI-compatible server. Pick Intel AI Playground for a full application around Intel hardware. Pick Copilot when you want a Microsoft account service built into Windows. OpenAI's ChatGPT Classic app for Windows opens a companion window with Alt+Space ([help article](https://help.openai.com/en/articles/9982051-using-the-chatgpt-windows-app)); pick it when ChatGPT is the assistant you use.
 
 ## License and contact
 
