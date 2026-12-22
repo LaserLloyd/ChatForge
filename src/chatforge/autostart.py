@@ -17,6 +17,10 @@ Task Scheduler refuses the task, :func:`enable` removes it when the task is crea
 two together launch the app twice, and the second launch opens the popup at sign-in), and
 :func:`disable` removes both. :func:`status` reports what Windows has, not what we believe
 we wrote.
+
+The task has one name for every copy of ChatForge on the PC (a second install, a git clone, a
+test folder), so whose it is, is read from the script it runs: an entry that starts a copy
+with another data folder is never replaced or deleted from here.
 """
 
 from __future__ import annotations
@@ -69,6 +73,8 @@ class AutostartStatus:
     detail: str = ""
     #: A Startup-folder shim found next to an enabled task (two launches at sign-in).
     duplicate: Path | None = None
+    #: The entry starts another copy of ChatForge (one with its own data folder).
+    foreign: bool = False
 
     @property
     def mode(self) -> str:
@@ -381,6 +387,56 @@ def _delete_task() -> bool:
     return True
 
 
+def _same_path(a: Path, b: Path) -> bool:
+    if os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b)):
+        return True
+    try:
+        return os.path.samefile(a, b)  # a short name, a junction
+    except (OSError, ValueError):
+        return False
+
+
+def _is_foreign_task(task: TaskInfo, home: Path | None) -> bool:
+    """Whether ``task`` starts a copy of ChatForge other than the one with ``home``. A task whose
+    script is gone starts nothing, so it is anybody's to replace or remove."""
+    script = task.script
+    if script is None:
+        return bool(task.command)  # made by hand, or by another program
+    return not _same_path(script, task_script(home)) and script.is_file()
+
+
+def _is_foreign_shim(shim: Path, home: Path | None) -> bool:
+    """The same for the Startup-folder script, which names its data folder in its text."""
+    found = re.search(r'CurrentDirectory = "((?:[^"]|"")*)"', _read_shim(shim))
+    if found is None:
+        return False
+    owner = Path(found.group(1).replace('""', '"'))
+    return not _same_path(owner, home if home is not None else app_home()) and owner.is_dir()
+
+
+def _runs_another_interpreter(script: Path) -> bool:
+    """Whether our data folder's script starts ChatForge from a different install that is still
+    there (a git clone and an installed copy share one data folder)."""
+    found = re.search(r'shell\.Run "(?:""([^"]+)""|(\S+)) ', _read_shim(script))
+    if found is None:
+        return False
+    python = Path(found.group(1) or found.group(2))
+    return python.is_file() and not _same_path(python, Path(launch_argv()[0]))
+
+
+def _foreign_error(where: Path | None, *, enabling: bool) -> AutostartError:
+    place = f" ({where.parent})" if where is not None else ""
+    if enabling:
+        message = f"Another copy of ChatForge{place} already has the start-at-login entry."
+    else:
+        message = f"The start-at-login entry belongs to another copy of ChatForge{place}."
+    return AutostartError(
+        message,
+        hint="Turn off 'Start at login' in that copy, or delete the task named "
+        f"'{TASK_NAME}' in Windows' Task Scheduler, then try again.",
+    )
+
+
 # --------------------------------------------------------------------------- #
 # XDG autostart (Linux)
 # --------------------------------------------------------------------------- #
@@ -509,7 +565,8 @@ def enable(argv: Sequence[str] | None = None, *, home: Path | None = None) -> Au
     """Create the logon task (and its ``.vbs``), then remove any Startup-folder shim.
 
     Idempotent (the task and the script are overwritten). When Task Scheduler refuses,
-    the Startup-folder shim is written instead and the reason is in ``detail``.
+    the Startup-folder shim is written instead and the reason is in ``detail``. Another
+    copy's entry is left as it is: :class:`AutostartError` says whose it is.
     """
     if not _is_windows():
         if _is_linux():
@@ -519,6 +576,12 @@ def enable(argv: Sequence[str] | None = None, *, home: Path | None = None) -> Au
     command = list(argv) if argv is not None else launch_argv()
     script = task_script(home)
     shim = startup_shim()
+    try:
+        task = query_task()
+    except AutostartError:
+        task = None  # creating it will say why
+    if task is not None and _is_foreign_task(task, home):
+        raise _foreign_error(task.script, enabling=True)
     _write_script(script, build_shim(command, home, for_task=True))
     try:
         _create_task(script, home)
@@ -543,17 +606,32 @@ def enable(argv: Sequence[str] | None = None, *, home: Path | None = None) -> Au
     return AutostartStatus(enabled=True, mechanism=TASK_MECHANISM, path=script)
 
 
-def disable(*, home: Path | None = None) -> AutostartStatus:
+def disable(*, home: Path | None = None, own_install_only: bool = False) -> AutostartStatus:
     """Delete the logon task and the Startup-folder shim (no error if they are absent).
 
     The task's ``.vbs`` is removed only once the task is gone, so a task that could not be
     deleted never fires against a missing script.
+
+    An entry that starts another copy of ChatForge is left alone: :class:`AutostartError` when
+    it is switched on (this copy cannot do what was asked), a note in ``detail`` when it is
+    not. ``own_install_only`` is for the uninstaller: it also leaves an entry of this data
+    folder that starts ChatForge from a different install, and only ever notes it.
     """
     if not _is_windows():
         if _is_linux():
             return disable_xdg()
         return AutostartStatus(False, TASK_MECHANISM, None, "not supported on this platform")
-    shim_removed = _remove(startup_shim())
+    if own_install_only and _runs_another_interpreter(task_script(home)):
+        return AutostartStatus(False, TASK_MECHANISM, None, "left alone: it starts another install")
+    task = query_task()
+    if task is not None and _is_foreign_task(task, home):
+        if task.enabled and not own_install_only:
+            raise _foreign_error(task.script, enabling=False)
+        return AutostartStatus(
+            False, TASK_MECHANISM, None, "left alone: it starts another copy of ChatForge"
+        )
+    shim = startup_shim()
+    shim_removed = not _is_foreign_shim(shim, home) and _remove(shim)
     task_removed = _delete_task()
     with contextlib.suppress(AutostartError):
         _remove(task_script(home))
@@ -591,6 +669,9 @@ def status() -> AutostartStatus:
 
     if task is not None and task.enabled:
         script = task.script
+        foreign = _is_foreign_task(task, None)
+        if foreign and script is not None:
+            notes.append(f"it starts another copy of ChatForge ({script.parent})")
         if script is None:
             notes.append(f"the task runs {task.command_line}")
         elif not script.is_file():
@@ -605,13 +686,20 @@ def status() -> AutostartStatus:
             path=script,
             detail="; ".join(notes),
             duplicate=shim if shim_present else None,
+            foreign=foreign,
         )
     if task is not None:
         notes.append(f"the '{TASK_NAME}' task is disabled in Task Scheduler")
     if shim_present:
         if problem := _hidden_problem(shim):
             notes.insert(0, problem)
-        return AutostartStatus(True, STARTUP_MECHANISM, shim, "; ".join(notes))
+        return AutostartStatus(
+            True,
+            STARTUP_MECHANISM,
+            shim,
+            "; ".join(notes),
+            foreign=_is_foreign_shim(shim, None),
+        )
     return AutostartStatus(False, TASK_MECHANISM, None, "; ".join(notes))
 
 

@@ -1887,7 +1887,7 @@ class Api:
                 st = autostart.enable(home=home)
             else:
                 st = autostart.status()
-                if st.enabled:
+                if st.enabled and not st.foreign:  # another copy's entry is not ours to remove
                     st = autostart.disable(home=home)
             self._apply_patch({"startup": {"autostart": want, "autostart_asked": True}})
             return ok(enabled=st.enabled, description=st.describe())

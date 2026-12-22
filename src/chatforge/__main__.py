@@ -46,7 +46,13 @@ def _parser() -> argparse.ArgumentParser:
         "--no-record",
         action="store_true",
         help="do not write the answer to config.toml (the uninstaller uses this: it must not "
-        "create a data folder)",
+        "create a data folder), and leave an entry that starts another install alone",
+    )
+    auto.add_argument(
+        "--record-only",
+        action="store_true",
+        help="only write the answer to config.toml; change nothing in Windows (the installer "
+        "uses this for 'no', so it never removes an entry it did not make)",
     )
     sub.add_parser("doctor", help="check the environment")
     return parser
@@ -88,18 +94,23 @@ def _cmd_runtime(action: str) -> int:
     return 0
 
 
-def _cmd_autostart(action: str, *, record: bool = True) -> int:
+def _cmd_autostart(action: str, *, record: bool = True, record_only: bool = False) -> int:
     from chatforge import autostart
 
+    if record_only and action in ("enable", "disable"):
+        _remember_autostart_answer(action == "enable")
+        print("the answer was recorded")
+        return 0
     try:
         if action == "enable":
             status = autostart.enable()
         elif action == "disable":
-            status = autostart.disable()
+            status = autostart.disable(own_install_only=not record)
         else:
             status = autostart.status()
     except Exception as exc:  # noqa: BLE001
-        print(f"autostart {action} failed: {exc}", file=sys.stderr)
+        hint = getattr(exc, "hint", None)
+        print(f"autostart {action} failed: {exc}{f' {hint}' if hint else ''}", file=sys.stderr)
         return 1
     print(status.describe())
     if record and action in ("enable", "disable"):
@@ -157,7 +168,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "runtime":
         return _cmd_runtime(args.action)
     if args.command == "autostart":
-        return _cmd_autostart(args.action, record=not args.no_record)
+        return _cmd_autostart(args.action, record=not args.no_record, record_only=args.record_only)
     if args.command == "doctor":
         return _cmd_doctor()
 

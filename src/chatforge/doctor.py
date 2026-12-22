@@ -365,7 +365,7 @@ def check_autostart(
     ``duplicate`` a Startup-folder shim found next to an enabled logon task."""
     if not enabled:
         return Check(
-            "Autostart", "warn", "not enabled; turn on 'Start at login' in the tray or Settings"
+            "Autostart", "pass", "off (optional: 'Start at login' in the tray menu or Settings)"
         )
     where = f"{mechanism} ({path})" if path else mechanism
     problems = []

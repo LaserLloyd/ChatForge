@@ -157,8 +157,8 @@ def test_enable_writes_utf16_le_bom_vbs_in_home(appdata, chatforge_home, schtask
 
 def test_enable_registers_a_battery_safe_logon_task(appdata, chatforge_home, schtasks):
     autostart.enable(["pythonw.exe", "-m", "chatforge", "--hidden"])
-    assert schtasks.verbs() == ["/Create"]
-    xml_file = Path(schtasks.calls[0][4])
+    assert schtasks.verbs() == ["/Query", "/Create"]  # whose is it, then ours
+    xml_file = Path(schtasks.calls[1][4])
     assert xml_file.parent == chatforge_home.resolve()
     assert not xml_file.exists()  # the XML is only a vehicle for /Create
     root = _task(schtasks.task_xml)
@@ -248,7 +248,7 @@ def test_enable_is_idempotent_and_overwrites(appdata, chatforge_home, schtasks):
     autostart.enable(["b.exe", "-m", "chatforge", "--hidden"])
     text = _decode(_script_path(chatforge_home))
     assert "b.exe" in text and "a.exe" not in text
-    assert schtasks.verbs() == ["/Create", "/Create"]  # /F replaces the task
+    assert schtasks.verbs() == ["/Query", "/Create"] * 2  # /F replaces the task
     assert [p.name for p in chatforge_home.iterdir() if p.suffix in {".vbs", ".xml"}] == [
         "ChatForge.vbs"
     ]
@@ -314,8 +314,9 @@ def test_status_reports_a_duplicate_startup_shim(appdata, chatforge_home):
     assert "twice" in s.detail and str(shim) in s.detail
 
 
-def test_status_reads_a_task_windows_registered(appdata, tmp_path, schtasks):
+def test_status_reads_a_task_windows_registered(appdata, tmp_path, monkeypatch, schtasks):
     script = tmp_path / "Local" / "ChatForge" / "ChatForge.vbs"
+    monkeypatch.setenv("CHATFORGE_HOME", str(script.parent))
     script.parent.mkdir(parents=True)
     script.write_bytes(
         codecs.BOM_UTF16_LE + 'shell.Run "p -m chatforge --hidden"'.encode("utf-16-le")
@@ -395,3 +396,102 @@ def test_unsupported_platform(monkeypatch, tmp_path, schtasks):
     assert autostart.disable().enabled is False
     assert not any(tmp_path.iterdir())
     assert schtasks.calls == []
+
+
+# --------------------------------------------------------------------------- #
+# One task name, several copies of ChatForge
+# --------------------------------------------------------------------------- #
+
+
+def _other_copy(tmp_path: Path, schtasks: FakeSchtasks, *, enabled: bool = True) -> Path:
+    """Another copy (its own data folder) that registered the task; returns its script."""
+    other = tmp_path / "other home"
+    other.mkdir()
+    script = other / "ChatForge.vbs"
+    script.write_text("shell.Run x --hidden", encoding="utf-8")
+    xml = WINDOWS_EXPORT.replace("{script}", str(script))
+    if not enabled:
+        xml = xml.replace("<Settings>", "<Settings><Enabled>false</Enabled>")
+    schtasks.task_xml = xml
+    return script
+
+
+def test_turning_it_off_never_deletes_another_copys_task(appdata, tmp_path, schtasks):
+    """The task has one name for every copy, and disable() deleted it whoever owned it:
+    uninstalling a test copy switched off the real one's start at login."""
+    script = _other_copy(tmp_path, schtasks)
+    with pytest.raises(autostart.AutostartError) as err:
+        autostart.disable()
+    assert "another copy" in str(err.value) and str(script.parent) in str(err.value)
+    assert "Task Scheduler" in err.value.hint
+    assert schtasks.verbs() == ["/Query"] and schtasks.task_xml is not None
+
+
+def test_a_disabled_task_of_another_copy_is_left_alone_quietly(appdata, tmp_path, schtasks):
+    _other_copy(tmp_path, schtasks, enabled=False)
+    status = autostart.disable()
+    assert status.enabled is False and "left alone" in status.detail
+    assert "/Delete" not in schtasks.verbs()
+
+
+def test_the_uninstaller_leaves_another_copys_task_without_an_error(appdata, tmp_path, schtasks):
+    _other_copy(tmp_path, schtasks)
+    assert "left alone" in autostart.disable(own_install_only=True).detail
+    assert "/Delete" not in schtasks.verbs()
+
+
+def test_enabling_does_not_take_over_another_copys_task(
+    appdata, tmp_path, chatforge_home, schtasks
+):
+    _other_copy(tmp_path, schtasks)
+    with pytest.raises(autostart.AutostartError, match="Another copy"):
+        autostart.enable(["pythonw.exe", "-m", "chatforge", "--hidden"])
+    assert "/Create" not in schtasks.verbs()
+    assert not _script_path(chatforge_home).exists() and not _shim_path(appdata).exists()
+
+
+def test_the_task_of_a_copy_that_is_gone_can_be_replaced(appdata, tmp_path, schtasks):
+    _other_copy(tmp_path, schtasks).unlink()
+    assert autostart.enable(["pythonw.exe", "-m", "chatforge", "--hidden"]).enabled
+    assert schtasks.verbs()[-1] == "/Create"
+
+
+def test_status_says_when_the_entry_is_another_copys(appdata, tmp_path, schtasks):
+    script = _other_copy(tmp_path, schtasks)
+    status = autostart.status()
+    assert status.enabled and status.foreign and str(script.parent) in status.detail
+
+
+def test_a_hand_made_task_with_our_name_is_not_deleted(appdata, schtasks):
+    schtasks.task_xml = WINDOWS_EXPORT.replace('"{script}"', "/c my-own-thing")
+    with pytest.raises(autostart.AutostartError):
+        autostart.disable()
+    assert "/Delete" not in schtasks.verbs()
+
+
+def test_uninstall_keeps_the_entry_of_another_install_with_the_same_data(
+    appdata, tmp_path, chatforge_home, schtasks
+):
+    """A git clone and an installed copy share one data folder; the entry starts the clone."""
+    clone = tmp_path / "my clone" / "pythonw.exe"
+    clone.parent.mkdir()
+    clone.write_bytes(b"MZ")
+    autostart.enable([str(clone), "-m", "chatforge", "--hidden"])
+    assert "another install" in autostart.disable(own_install_only=True).detail
+    assert schtasks.task_xml is not None and _script_path(chatforge_home).is_file()
+    assert autostart.disable().detail == "removed"  # the user's own switch still works
+
+
+def test_uninstall_removes_the_entry_it_made(appdata, chatforge_home, schtasks):
+    autostart.enable()
+    assert autostart.disable(own_install_only=True).detail == "removed"
+    assert schtasks.task_xml is None and not _script_path(chatforge_home).exists()
+
+
+def test_another_copys_startup_script_is_left_alone(appdata, tmp_path, schtasks):
+    other = tmp_path / "other"
+    other.mkdir()
+    shim = _put_shim(appdata, autostart.build_shim(["x.exe", "--hidden"], other))
+    assert autostart.status().foreign
+    assert autostart.disable().detail == "was not enabled"
+    assert shim.is_file()

@@ -115,7 +115,7 @@ def test_hotkey_verdicts():
 def test_autostart_verdicts(tmp_path):
     exe = r"C:\Repo\.venv\Scripts\pythonw.exe"
     path = tmp_path / "ChatForge.vbs"
-    assert doctor.check_autostart(False, None, "", exe).status == "warn"
+    assert doctor.check_autostart(False, None, "", exe).status == "pass"  # it is opt-in
     good = doctor.check_autostart(True, path, f'shell.Run "{exe} -m chatforge --hidden"', exe)
     assert good.status == "pass" and str(path) in good.detail
     wrong_exe = doctor.check_autostart(
