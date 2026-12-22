@@ -298,6 +298,18 @@
             </div>
           </section>
 
+          <section class="ui-card" aria-labelledby="h-chats">
+            <h2 id="h-chats" class="ui-card__title">Past chats</h2>
+            <div class="switches">
+              <label class="ui-check" for="g-history"><input id="g-history" type="checkbox" role="switch" class="ui-switch" data-field="chat.keep_history" aria-describedby="g-history-hint"> <span>Keep past chats</span><span class="ui-switch-state" aria-hidden="true"></span></label>
+              <p id="g-history-hint" class="ui-help">A chat you clear, or leave for another one, goes to Past chats in the chat window. They are kept on this PC only: the newest 500, up to 500 MB, and the oldest go first. If you turn this off, new chats are not kept; the ones already there stay until you delete them.</p>
+            </div>
+            <div class="ui-row">
+              <button type="button" id="chats-delete" class="ui-btn ui-btn--sm ui-btn--danger" disabled>Delete all past chats</button>
+              <span id="chats-count" class="ui-text-secondary ui-small" role="status"></span>
+            </div>
+          </section>
+
           <section class="ui-card quick-actions" aria-labelledby="h-qa" aria-describedby="qa-hint">
             <h2 id="h-qa" class="ui-card__title">Quick actions</h2>
             <p id="qa-hint" class="ui-help">One-tap prompts shown in a new chat and under the bolt button next to the message box, in this order. Pick one, paste your text, press Enter. The instructions go to the model with your text; keep them short and explicit for the small local model.</p>

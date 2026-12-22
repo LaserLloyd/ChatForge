@@ -61,7 +61,8 @@ test('without pywebview the dev mock supplies every contract method', async () =
   assert.equal(state.ok, true);
   assert.ok(win.pywebview && win.pywebview.__mock, 'dev-mock was not installed');
   const methods = ['get_state', 'send_message', 'regenerate', 'attach_files', 'attach_data', 'remove_attachment', 'open_document',
-    'reveal_document', 'save_document', 'open_documents_folder', 'stop_generation', 'new_chat', 'drop_last_turn', 'undo_clear', 'select_model', 'load_model', 'unload_model',
+    'reveal_document', 'save_document', 'open_documents_folder', 'stop_generation', 'new_chat', 'drop_last_turn', 'undo_clear',
+    'list_chats', 'open_chat', 'rename_chat', 'delete_chat', 'delete_all_chats', 'export_chat', 'select_model', 'load_model', 'unload_model',
     'hide_popup', 'set_sticky', 'start_resize', 'drag_resize', 'end_resize', 'reset_popup_size',
     'open_settings', 'open_external', 'save_api_key', 'remove_api_key', 'test_provider', 'refresh_models',
     'get_settings', 'update_settings', 'list_providers', 'upsert_provider', 'remove_provider', 'list_models',
@@ -645,4 +646,35 @@ test('dispatch: type handlers then "*", snapshot semantics, single-handler fast 
   stop();
   emit({ type: 'perf.solo', n: 2 });
   assert.deepEqual(solo, [1]);
+});
+
+test('past chats in the mock follow the bridge: clear, undo, open, rename, delete', async () => {
+  await api.call('delete_all_chats');
+  await api.call('new_chat');
+  await api.call('delete_all_chats');
+  const say = async (text) => {
+    const run = collect(['chat.done', 'chat.error'], (e) => e.type === 'chat.done' || e.type === 'chat.error');
+    await api.call('send_message', text);
+    await run;
+  };
+  await say('what time is it');
+  assert.equal((await api.call('new_chat')).kept, true);
+  assert.equal((await api.call('new_chat')).kept, undefined);
+  let list = await api.call('list_chats', '');
+  assert.deepEqual(Object.keys(list).sort(), ['chats', 'enabled', 'limit', 'off_reason', 'ok', 'total', 'unreadable']);
+  assert.deepEqual(Object.keys(list.chats[0]).sort(), ['created', 'id', 'messages', 'open', 'snippet', 'title', 'updated']);
+  assert.match(list.chats[0].id, /^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$/);
+  assert.equal((await api.call('undo_clear')).conversation[0].content, 'what time is it');
+  assert.equal((await api.call('list_chats')).total, 0);
+  await api.call('new_chat');
+  await say('and the date');
+  const { id } = (await api.call('list_chats', 'time')).chats[0];
+  assert.equal((await api.call('open_chat', id)).conversation[0].content, 'what time is it');
+  list = await api.call('list_chats');
+  assert.deepEqual(list.chats.map((c) => c.open).sort(), [false, true]);
+  assert.equal((await api.call('delete_chat', id)).error.code, 'open_now');
+  assert.equal((await api.call('rename_chat', id, ' My  clock ')).title, 'My clock');
+  assert.equal((await api.call('export_chat', id)).document.name, 'My clock.md');
+  assert.equal((await api.call('delete_all_chats')).deleted, 2);
+  assert.equal((await api.call('open_chat', 'nope')).error.code, 'not_found');
 });

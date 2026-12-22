@@ -144,7 +144,7 @@ export function createSetupCard({ api, onUseStudioForge, onUseKey }) {
   };
 }
 
-export function createAutostartCard({ api, onAnswered }) {
+export function createAutostartCard({ api, onAnswered, hotkey = 'Ctrl+Alt+C' }) {
   const uid = `ac-${Math.random().toString(36).slice(2, 8)}`;
   const status = el('p', { class: 'sc-problem', role: 'alert' });
   status.hidden = true;
@@ -152,7 +152,7 @@ export function createAutostartCard({ api, onAnswered }) {
   const no = el('button', { class: 'ui-btn', type: 'button', text: 'No thanks' });
   const node = el('section', { class: 'setup-card setup-card--small', 'aria-labelledby': `${uid}-title` }, [
     el('h2', { class: 'sc-title', id: `${uid}-title`, text: 'Start ChatForge when you sign in?' }),
-    el('p', { class: 'sc-body', text: 'It waits in the notification area and opens with Ctrl+Alt+C. You can change this any time from the tray menu.' }),
+    el('p', { class: 'sc-body', text: `It waits in the notification area and opens with ${hotkey}. You can change this any time from the tray menu.` }),
     status,
     el('div', { class: 'sc-actions' }, [yes, no]),
   ]);

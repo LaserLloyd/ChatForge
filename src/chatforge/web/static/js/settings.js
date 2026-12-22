@@ -1550,6 +1550,7 @@ function fillGeneral() {
   $('g-reasoning').value = (c.chat && c.chat.show_reasoning) || 'collapsed';
   $('g-sticky').checked = !(c.ui && c.ui.sticky === false);   // on unless turned off
   $('g-reply').checked = !(c.ui && c.ui.show_on_reply === false);   // on unless turned off
+  $('g-history').checked = !(c.chat && c.chat.keep_history === false);   // on unless turned off
   const enabled = new Set((c.tools && c.tools.enabled) || []);
   for (const cb of document.querySelectorAll('[data-tool]')) cb.checked = enabled.has(cb.value);
   $('g-personality').value = (c.chat && c.chat.system_prompt) || '';
@@ -1609,6 +1610,33 @@ function refreshFallbackWarning() {
   warn.textContent = missing ? `No key saved for ${view.display_name || id}. It cannot answer until you add one under Providers.` : '';
 }
 
+// Past chats: the switch is part of Save (chat.keep_history), deleting happens at once.
+async function refreshChats() {
+  const res = await api.call('list_chats');
+  const total = isOk(res) ? res.total + res.unreadable : 0;
+  $('chats-delete').disabled = !total;
+  $('chats-count').textContent = isOk(res)
+    ? (total ? `${fmtNum(total)} past ${total === 1 ? 'chat is' : 'chats are'} kept on this PC.` : 'There are no past chats on this PC.')
+    : errText(res);
+  return total;
+}
+
+async function deleteAllChats({ title = 'Delete all past chats?', lead = '', keep = 'Keep them' } = {}) {
+  const total = await refreshChats();
+  if (!total) return;
+  const yes = await confirmAction({ title,
+    message: `${lead}${total === 1 ? 'Your past chat' : `All ${fmtNum(total)} past chats`} and the pictures in ${total === 1 ? 'it' : 'them'} will be deleted from this PC. This cannot be undone. The chat that is open now stays.`,
+    confirmLabel: total === 1 ? 'Delete it' : 'Delete all', cancelLabel: keep, danger: true });
+  if (!yes) return;
+  const res = await api.call('delete_all_chats');
+  if (isOk(res)) toast('Past chats deleted', 'ok'); else toast(errText(res), 'bad');
+  await refreshChats();
+}
+
+function offerDeletingChats() {
+  return deleteAllChats({ title: 'Delete the chats kept so far?', lead: 'New chats are not kept from now on. You can also delete the old ones. ', keep: 'Keep the old ones' });
+}
+
 async function refreshAutostart() {
   const res = await api.call('get_autostart');
   if (!isOk(res)) { $('autostart-msg').textContent = errText(res); return; }
@@ -1634,6 +1662,7 @@ function initGeneral() {
   initHotkey();
   initQuickActions();
   initAbout();
+  $('chats-delete').addEventListener('click', () => deleteAllChats());
   $('docs-open').addEventListener('click', async () => {
     const res = await api.call('open_documents_folder');
     if (!isOk(res)) toast(errText(res), 'bad');
@@ -1680,6 +1709,7 @@ function initGeneral() {
         instructions: $('g-instructions').value.trim(),
         fallback_provider: fallback,
         fallback_model: fallback ? fbModel : '',
+        keep_history: $('g-history').checked,
         ...quick,
       },
       ui: { sticky: $('g-sticky').checked, show_on_reply: $('g-reply').checked },
@@ -1690,6 +1720,7 @@ function initGeneral() {
       },
     };
     $('g-save').disabled = true;
+    const kept = !(S.cfg && S.cfg.chat && S.cfg.chat.keep_history === false);
     const prevHotkey = (S.cfg && S.cfg.ui && S.cfg.ui.hotkey) || '';
     // The hotkey first: Windows may refuse it, and that must not be reported as if the
     // other settings had failed. The rest is saved either way.
@@ -1717,6 +1748,8 @@ function initGeneral() {
       msg.textContent = `Nothing was saved${hotkey !== prevHotkey && !hotkeyError ? ' except the hotkey' : ''}. ${left.length ? left.join('; ') : (res && res.errors && Object.keys(res.errors).length ? 'See the messages above.' : errText(res))}`;
       return;
     }
+    // Past chats were turned off just now: the chats kept so far are the user's to decide on.
+    if (kept && !patch.chat.keep_history) offerDeletingChats();
     // Saved: the editor shows the list as the app now has it (new custom ids, edited flags).
     if (res.quick_actions) { QA.data = res.quick_actions; fillQuickActions(); }
     if ((res.restart_required || []).length) {
@@ -2171,6 +2204,7 @@ function initEvents() {
   on('runtime.install', onRuntimeInstall);
   on('download.progress', onDownloadProgress);
   on('key.status', () => { refreshKeyStatuses(); });
+  on('chats.changed', () => { refreshChats(); });
   on('settings.tab', (e) => selectTab(e.tab, true));   // open_settings while this window is open
   on('settings.changed', async (e) => {
     const c = e.config || {};
@@ -2215,7 +2249,7 @@ async function init() {
   if (wanted && wanted !== S.tab) selectTab(wanted);
   fillGeneral();
   fillLocalCard();
-  await Promise.all([loadModels(), loadDisk(), refreshRuntime(), refreshAutostart(), refreshDownloads()]);
+  await Promise.all([loadModels(), loadDisk(), refreshRuntime(), refreshAutostart(), refreshChats(), refreshDownloads()]);
   renderExtensions(api, $('ext-cards')).catch(() => { /* add-ons are optional */ });
   doSearch();
   // Typed keys are wiped when the window goes away (not on a cancelled leave).

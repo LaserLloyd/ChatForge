@@ -21,6 +21,8 @@ import { t } from './i18n.js?v=3';
 import { createKeyCard } from './keycard.js';
 import { createSetupCard, createAutostartCard } from './setupcard.js';
 import { wireResize, cancelResize } from './resize.js';
+import { createHistoryPanel, problemText } from './history.js';
+import { examplesFor, exampleButtons, hintLine, hotkeyName, readyCard } from './welcome.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -79,6 +81,7 @@ const S = {
   keyCard: null,
   setup: null,            // get_state.setup / setup.progress: the first-run cards' state
   setupCard: null,        // the "Set up local AI" card (kept, so progress repaints in place)
+  setupDone: false,       // the set-up finished just now: the empty chat says so until something is sent
   setupRow: null,         // the row it sits in when it was opened from an error in the chat
   menuOpen: false,
   unseen: 0,
@@ -88,6 +91,8 @@ const S = {
   actions: [],            // quick actions in use (get_state.config.quick_actions): {id, label, hint, tools}
   action: null,           // the quick action picked in the composer for the next message
   lastAction: null,       // ...and the one the last message was sent with (for Retry)
+  history: null,          // the Past chats panel (history.js)
+  exampleTexts: new Set(),   // examples put in the message box: another may take their place
   editing: false,         // drop_last_turn is in flight (Edit / Up arrow)
 };
 
@@ -1079,6 +1084,7 @@ function pastedName(file, n) {
  *  chip, read as a data: URL and handed to attach_data, one at a time. `pasted`: name
  *  pasted screenshots (pastedName). */
 async function attachLocalFiles(fileList, { pasted = false } = {}) {
+  if (S.history) S.history.close();   // the chips go in the composer, under the panel
   const files = Array.from(fileList || []).filter(Boolean);
   if (!files.length) return;
   clearAttachErrors();
@@ -1243,7 +1249,7 @@ async function send(text, { showUser = true, files = [], action = null } = {}) {
   if ((!text && !files.length) || S.busy) return;
   if (text.length > maxChars()) { toast(`Message is longer than ${maxChars().toLocaleString()} characters.`); return; }
   S.busy = true; S.reqId = null; S.stopping = false; S.lastText = text; S.lastFiles = files; S.retryRegen = false;
-  S.lastAction = action; S.failedRow = null; S.started = null;
+  S.lastAction = action; S.failedRow = null; S.started = null; S.setupDone = false;
   dismissToast();   // "Chat cleared / Undo" is over once something new is sent
   S.ctxBefore = dividerAnchor();
   const mine = ++S.sendSeq;
@@ -1366,17 +1372,35 @@ function finishCancelled(message, restored = false) {
   if (empty && note !== 'stopped') toast(String(message));
 }
 
+/** The reply being written is no longer for this screen. */
+function abandonReply() {
+  if (!S.busy) return;
+  if (S.reqId) S.ignore.add(S.reqId);
+  dropTurn();
+  keepOldReply();
+  endRequest();
+}
+
+/** The conversation as the app has it, when what is on screen may be behind. */
+async function reloadConversation() {
+  const r = await api.call('get_state');
+  if (!r || !r.ok) return;
+  forgetRequest();
+  renderConversation(r.conversation);
+}
+
+/** Start an empty chat. The bridge's reply (`kept`: the old one is a past chat now), or null
+ *  when it could not be done. */
 async function newChat() {
-  if (S.busy) {
-    if (S.reqId) { S.ignore.add(S.reqId); api.call('stop_generation', S.reqId); }
-    dropTurn();
-    keepOldReply();
-    endRequest();
-  }
+  if (S.history) S.history.close({ focus: false });
+  const wasBusy = S.busy;
+  if (S.busy && S.reqId) api.call('stop_generation', S.reqId);
+  abandonReply();
   const r = await api.call('new_chat');
   if (r && r.ok === false) {   // still there in the app: do not pretend it is gone
-    toast((r.error && r.error.message) || 'The chat could not be cleared.');
-    return false;
+    if (wasBusy) await reloadConversation();   // with what the stopped reply had said
+    toast(problemText(r, 'The chat could not be cleared.'), { timeout: 6000 });
+    return null;
   }
   closeKeyCard();
   closeSetupRow();
@@ -1385,7 +1409,7 @@ async function newChat() {
   showScrollButton(false);
   renderEmpty();
   $('input').focus();
-  return true;
+  return r || {};
 }
 
 /** Open Settings, on `tab` ('models', 'providers', 'general', 'logs') when one is named. */
@@ -1407,8 +1431,9 @@ function forgetRequest() {
 async function clearChat() {
   const had = !!messagesBox().querySelector('.msg.user, .msg.assistant');
   dismissToast();   // an older Undo is for an older chat
-  if (!(await newChat())) return false;
-  if (had) toast('Chat cleared', { timeout: 6000, action: { label: 'Undo', fn: undoClear } });
+  const r = await newChat();
+  if (!r) return false;
+  if (had) toast(r.kept ? 'Chat cleared. It is in Past chats.' : 'Chat cleared', { timeout: 6000, action: { label: 'Undo', fn: undoClear } });
   return true;
 }
 
@@ -1421,6 +1446,40 @@ async function undoClear() {
   renderConversation(r.conversation);
   $('input').focus();
   announce('Chat restored');
+}
+
+/** Ask before something that cannot be taken back, in the theme's dialog. */
+async function askFirst({ title, message, ...rest }) {
+  const UI = window.UIComponents;
+  if (UI && typeof UI.confirm === 'function') return UI.confirm({ title, message, ...rest });
+  return window.confirm(`${title}\n\n${message}`);
+}
+
+/** Continue a past chat (history.js). The chat on screen becomes a past chat; a running reply
+ *  is stopped and what it said is kept, as with Clear chat. True when it is on screen. */
+async function openPastChat(id) {
+  if (S.busy && !S.reqId) { toast('Your message is just being sent. Try again in a moment.'); return false; }
+  dismissToast();   // an Undo of the last Clear chat is over
+  let r = await api.call('open_chat', id);
+  if (r && r.error && r.error.code === 'not_kept') {
+    const yes = await askFirst({ title: 'Lose the chat on screen?',
+      message: 'Past chats are turned off, so the chat you have open now is not kept when you open this one.',
+      confirmLabel: 'Open this one', cancelLabel: 'Keep my chat', danger: true });
+    if (!yes) return false;
+    r = await api.call('open_chat', id, true);
+  }
+  if (!r || !r.ok) {
+    toast(problemText(r, 'That chat could not be opened.'), { timeout: 6000 });
+    if (r && r.error && r.error.code === 'not_saved') { abandonReply(); await reloadConversation(); }
+    return false;
+  }
+  abandonReply();
+  closeKeyCard();
+  closeSetupRow();
+  forgetRequest();
+  showScrollButton(false);
+  renderConversation(r.conversation);
+  return true;
 }
 
 function lastUserRow() {
@@ -1676,9 +1735,13 @@ on('chat.error', (e) => {
   showError({ message: e.message, hint: e.hint, action: e.action, code: e.code, provider: e.provider, model: askedModel() });
 });
 
+on('chats.changed', () => { if (S.history) S.history.refresh(); });
+
 on('runtime.status', (e) => {
   const before = S.runtime.state;
+  const could = canAnswer();
   S.runtime = { ...S.runtime, ...e };
+  if (could !== canAnswer()) renderEmpty();   // the examples come and go with it
   renderChip();
   renderStatus();
   if (before !== e.state) {
@@ -1694,8 +1757,10 @@ on('setup.progress', (e) => {
   if (S.setupCard) S.setupCard.update(S.setup);
   if (e.phase === 'done') {
     announce('Local AI is ready');
-    toast('Local AI is ready. Ask anything.');
-    refreshProviders();
+    S.setupDone = true;
+    // In an empty chat the card says it, with examples; it needs the new model's provider.
+    if (messagesBox().querySelector('.msg')) toast('Local AI is ready. Ask anything.');
+    refreshProviders().then(renderEmpty);
   }
   if (before !== setupVisible() || e.phase === 'done') { renderEmpty(); renderChip(); }
   renderStatus();   // the progress, while the card is not on screen
@@ -1733,7 +1798,7 @@ on('popup.shown', () => {
   closeMenu({ focusChip: false });
   closeQuickMenu({ focusButton: false });
   refreshProviders();
-  $('input').focus();
+  if (S.history && S.history.isOpen) S.history.focus(); else $('input').focus();
   if (messagesBox().querySelector('.msg') && isNearBottom(400)) scrollToBottom(true);
 });
 
@@ -1763,6 +1828,7 @@ function applyConfig(cfg) {
     renderPin();
   }
   if (cfg.local) S.config.local = { ...S.config.local, ...cfg.local };
+  if (cfg.tools) S.config.tools = cfg.tools;
   if (Array.isArray(cfg.quick_actions)) syncActions(cfg.quick_actions);
 }
 
@@ -1957,13 +2023,35 @@ async function useStudioForge() {
   if (!isConfigured(p)) showKeyCard(p.id, '');
 }
 
-/** The empty chat (start, and after Clear chat): who answers, then the quick actions. */
+/** Would a message get an answer now, as far as the popup can tell? No examples otherwise. */
+function canAnswer() {
+  const p = selectedProvider();
+  if (!isConfigured(p)) return false;
+  if (!isLocalProvider(p)) return !!S.selected.model;
+  return menuModels(p).length > 0 && !['not_installed', 'error'].includes(S.runtime.state);
+}
+
+/** An example was picked: it goes in the message box, to change or send. */
+function useExample(example) {
+  const input = $('input');
+  const typed = input.value.trim();
+  if (typed && !S.exampleTexts.has(typed)) { toast('Send or clear what you typed first.'); input.focus(); return; }
+  S.exampleTexts.add(example.text);
+  input.value = example.text;
+  autosize();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+  if (example.needsFile && !S.files.length) toast('Now add the file with the paperclip, then press Enter.', { timeout: 5000 });
+  else announce('Example in the message box. Press Enter to send it.');
+}
+
+/** The empty chat (start, and after Clear chat): who answers, examples, the quick actions. */
 function renderEmpty() {
   const box = messagesBox();
   const existing = box.querySelector('.empty-state');
   if (box.querySelector('.msg')) { if (existing) existing.remove(); if (S.setup) renderStatus(); return; }
   // A re-render (settings.changed, a key saved) keeps the keyboard on the same chip.
-  const focused = existing && existing.contains(document.activeElement) ? document.activeElement.dataset.action : null;
+  const at = existing && existing.contains(document.activeElement) ? document.activeElement.dataset : {};
   const p = selectedProvider();
   const needsKey = p && !isConfigured(p);
   const kids = [
@@ -1972,26 +2060,37 @@ function renderEmpty() {
     el('p', { class: 'empty-sub', text: p ? `Chatting with ${p.display_name}${S.selected.model ? ` · ${shortModel(S.selected.model)}` : ''}.` : 'Loading…' }),
   ];
   const setupNode = setupVisible() ? setupCardNode() : null;
-  if (setupNode) {
+  const examples = canAnswer() ? examplesFor({ provider: p, model: S.selected.model, tools: (S.config.tools || {}).enabled }) : [];
+  const hotkey = (S.config.ui && S.config.ui.hotkey) || '';
+  const askAutostart = !setupNode && S.setup && S.setup.autostart_asked === false;
+  if (S.setupDone && !setupNode && examples.length && isLocalProvider(p)) {
+    // Set up a moment ago: only that, and something to try. The rest can wait.
+    kids.splice(0, kids.length, readyCard(examples.slice(0, 2), useExample));
+  } else if (setupNode) {
     kids.push(setupNode);
   } else if (needsKey) {
     const b = el('button', { class: 'ui-btn ui-btn--primary', type: 'button', text: `Add your ${p.display_name} key` });
     b.addEventListener('click', () => showKeyCard(p.id, ''));
     kids.push(b);
   } else {
-    kids.push(...actionGrid());
+    if (examples.length) kids.push(exampleButtons(examples, useExample));
+    if (!askAutostart) kids.push(...actionGrid());
   }
   // The one-time autostart question: after the setup card, never on top of a download.
-  if (!setupNode && S.setup && S.setup.autostart_asked === false) {
+  if (askAutostart) {
     kids.push(createAutostartCard({
       api,
+      hotkey: hotkeyName(hotkey).replace(/^The/, 'the') || undefined,
       onAnswered: (flag) => { S.setup = { ...S.setup, autostart_asked: true, autostart_enabled: !!flag }; toast(flag ? 'ChatForge will start when you sign in.' : 'ChatForge will not start by itself.'); renderEmpty(); },
     }).node);
   }
+  if (p && !setupNode) kids.push(hintLine(hotkey));
   const node = el('div', { class: 'empty-state' }, kids);
   if (existing) existing.replaceWith(node); else box.prepend(node);
   if (S.setup) renderStatus();   // it speaks for the setup card while that is not on screen
-  if (focused) [...node.querySelectorAll('.qa-chip')].find((b) => b.dataset.action === focused)?.focus();
+  if (at.action || at.example) {
+    [...node.querySelectorAll('button')].find((b) => (at.action ? b.dataset.action === at.action : b.dataset.example === at.example))?.focus();
+  }
 }
 
 function renderConversation(items) {
@@ -2063,15 +2162,26 @@ function chooseAction(action) {
   announce(`${action.label}. ${action.hint || 'Type or paste the text, then press Enter.'}`);
 }
 
+// How many chips the empty chat shows; "All quick actions…" opens the menu with the rest.
+const ACTION_CHIPS = 6;
+
 /** The empty chat's quick actions: a line saying what they do, then a grid of chips. */
 function actionGrid() {
   if (!S.actions.length) return [];
   const grid = el('div', { class: 'qa-grid', role: 'group', 'aria-label': 'Quick actions' });
-  for (const a of S.actions) {
+  const more = S.actions.length > ACTION_CHIPS;
+  for (const a of more ? S.actions.slice(0, ACTION_CHIPS - 1) : S.actions) {
     const b = el('button', { class: 'qa-chip', type: 'button', title: a.hint || a.label, dataset: { action: a.id } }, [
       railIcon(ICON_BOLT), el('span', { class: 'qa-label', text: a.label }),
     ]);
     b.addEventListener('click', () => chooseAction(a));
+    grid.append(b);
+  }
+  if (more) {
+    const b = el('button', { class: 'qa-chip qa-more', type: 'button', 'aria-haspopup': 'menu', dataset: { action: '+more' } }, [
+      el('span', { class: 'qa-label', text: 'All quick actions…' }),
+    ]);
+    b.addEventListener('click', (e) => { e.stopPropagation(); openQuickMenu(); });   // else the click closes it
     grid.append(b);
   }
   return [el('p', { class: 'qa-intro', text: 'Pick a quick action, then paste your text.' }), grid];
@@ -2337,6 +2447,9 @@ function wire() {
   wireAttachments();
   wireQuickActions();
   wireResize();
+  S.history = createHistoryPanel({ api, onOpen: openPastChat, docCard, toast, announce, confirm: askFirst, openSettings,
+    behind: [document.querySelector('.messages-wrap'), $('composer')] });
+  $('btn-history').addEventListener('click', showHistory);
   $('btn-new').addEventListener('click', clearChat);
   $('btn-settings').addEventListener('click', () => openSettings());
   $('btn-close').addEventListener('click', () => api.call('hide_popup'));
@@ -2390,12 +2503,22 @@ function wire() {
   window.addEventListener('focus', () => clearTimeout(blurTimer));
 }
 
-/** Shortcuts on the whole popup. Esc: close a menu, else stop a running reply, else hide. */
+function showHistory() {
+  if (S.menuOpen) closeMenu({ focusChip: false });
+  closeQuickMenu({ focusButton: false });
+  dismissToast();   // it would lie over the list, and the cleared chat is in it
+  S.history.show();
+}
+
+/** Shortcuts on the whole popup. Esc: close a menu or the past chats, else stop a running
+ *  reply, else hide. */
 function onDocumentKey(e) {
   if (e.isComposing) return;
+  if (document.querySelector('dialog[open]')) return;   // a question is up: its keys are its own
   const k = e.key;
   if (k === 'Escape') {
     if (S.menuOpen) { e.preventDefault(); closeMenu(); return; }
+    if (S.history.isOpen) { e.preventDefault(); S.history.close(); return; }
     e.preventDefault();
     if (S.busy && !S.stopping) { stopGeneration(); return; }   // the second Esc hides
     api.call('hide_popup');
@@ -2404,14 +2527,15 @@ function onDocumentKey(e) {
   const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
   const lower = typeof k === 'string' ? k.toLowerCase() : '';
   if (mod && !e.shiftKey && lower === 'n') { e.preventDefault(); clearChat(); }
-  else if (mod && !e.shiftKey && lower === 'l') { e.preventDefault(); $('input').focus(); }
+  else if (mod && !e.shiftKey && lower === 'h') { e.preventDefault(); showHistory(); }
+  else if (mod && !e.shiftKey && lower === 'l') { e.preventDefault(); S.history.close({ focus: false }); $('input').focus(); }
   else if (mod && !e.shiftKey && k === ',') { e.preventDefault(); openSettings(); }
   else if (mod && !e.shiftKey && lower === 'm') { e.preventDefault(); if (!S.menuOpen) openMenu(); }
   else if (mod && e.shiftKey && lower === 'c') { e.preventDefault(); copyLastReply(); }
   else if (!mod && !e.shiftKey && k === '/' && document.activeElement !== $('input')
     && !(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable]'))) {
     e.preventDefault();
-    $('input').focus();
+    if (S.history.isOpen) S.history.focus(); else $('input').focus();
   }
 }
 

@@ -40,6 +40,9 @@
 // conversation item carries action: {id, label}. Settings edits them through
 // chat.quick_actions / chat.hidden_quick_actions, as the app does.
 //
+// Past chats mirror src/chatforge/chat/history_store.py: Clear chat and open_chat put the chat
+// on screen in S.past. ?chats=12 starts with that many made-up ones.
+//
 // Attachments mirror src/chatforge/attachments.py: attach_data reads text files for real and
 // estimates the text of Office files; pictures (src/chatforge/images.py) become chips with
 // their size in pixels (read from the file's header) and, for a dropped or pasted PNG, JPEG,
@@ -136,6 +139,7 @@ const DEFAULT_CONFIG = {
     max_output_tokens: 1024,
     show_reasoning: 'collapsed',
     persist_conversation: true,
+    keep_history: true,
   },
   local: {
     device: 'NPU', idle_unload_minutes: 10, max_prompt_len: 4096, enable_thinking: false,
@@ -184,6 +188,49 @@ function loadPersisted() {
   return null;
 }
 
+// -------------------------------------------------------------- past chats ----
+
+const PAST_LIMIT = 500;
+const SAMPLE_CHATS = ['Soup for six from what is in the fridge', 'Why is the sky blue?', 'Cover letter for the library job',
+  'Convert 12 cups of flour to grams', 'Names for a grey cat', 'What does "force majeure" mean in my rental contract, and does it cover a burst pipe?'];
+
+/** ?chats=N: that many made-up past chats, a day and a bit apart. */
+function samplePast() {
+  const n = Math.min(PAST_LIMIT, Number(new URLSearchParams(location.search).get('chats')) || 0);
+  const past = {};
+  for (let i = 0; i < n; i += 1) {
+    const ts = now() - 1800 - i * 100_000;
+    const text = SAMPLE_CHATS[i % SAMPLE_CHATS.length] + (i < SAMPLE_CHATS.length ? '' : ` (${i + 1})`);
+    const id = chatIdFor({ ts, content: text });
+    past[id] = { id, title: text, conversation: [{ role: 'user', content: text, ts },
+      { role: 'assistant', content: `A made-up answer about: ${text}`, ts: ts + 5, model: 'gpt-4o-mini' }] };
+  }
+  return past;
+}
+
+function chatIdFor(first) {
+  const d = new Date((first.ts || 0) * 1000).toISOString().replace(/[-:]/g, '');
+  let h = 0;
+  for (const c of `${first.ts}${first.content}`) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  return `${d.slice(0, 8)}-${d.slice(9, 15)}-${h.toString(16).padStart(8, '0')}`;
+}
+
+function keepsHistory() { return S.config.chat.keep_history !== false && S.config.chat.persist_conversation !== false; }
+
+/** The chat leaves the screen: into the past chats, unless those are off. True if it was kept. */
+function putAway() {
+  if (!S.conversation.length || !keepsHistory()) return false;
+  const id = S.chatId || chatIdFor(S.conversation[0]);
+  const first = S.conversation.find((m) => m.role === 'user') || {};
+  const title = String(first.content || (first.attachments || [{}])[0].name || 'Chat without a title').replace(/\s+/g, ' ').trim();
+  S.past[id] = { id, title: (S.past[id] || {}).title || (title.length > 80 ? `${title.slice(0, 79)}…` : title), conversation: S.conversation, contextStartTs: S.contextStartTs };
+  S.chatId = id;
+  return true;
+}
+
+function pastChat(id) { return typeof id === 'string' && Object.prototype.hasOwnProperty.call(S.past, id) ? S.past[id] : null; }
+const NO_CHAT = () => fail('not_found', 'That chat is no longer there.', 'It was deleted.');
+
 function createState() {
   if (new URLSearchParams(location.search).get('mock') === 'reset') {
     try { sessionStorage.removeItem(MOCK_KEY); } catch { /* ignore */ }
@@ -194,6 +241,8 @@ function createState() {
     keySaved: {},            // provider_id -> true (never the key itself)
     envKey: {},              // provider_id -> true if the env var "is set"
     conversation: [],
+    chatId: null,            // Conversation.chat_id
+    past: samplePast(),      // past chats: id -> {id, title, conversation}
     contextStartTs: null,     // Conversation.context_start_ts: where the model's view starts
     models: clone(LOCAL_MODELS),
     runtime: {
@@ -222,6 +271,8 @@ function createState() {
     if (persisted.config) st.config = { ...st.config, ...persisted.config };
     st.keySaved = persisted.keySaved || {};
     st.conversation = persisted.conversation || [];
+    st.chatId = persisted.chatId || null;
+    if (persisted.past && !Object.keys(st.past).length) st.past = persisted.past;
     st.contextStartTs = persisted.contextStartTs ?? null;
     st.documents = persisted.documents || [];
     if (persisted.compiled) for (const m of st.models) if (m.id in persisted.compiled) m.compiled = persisted.compiled[m.id];
@@ -241,6 +292,7 @@ function persist() {
   try {
     sessionStorage.setItem(MOCK_KEY, JSON.stringify({
       config: S.config, keySaved: S.keySaved, conversation: S.conversation.slice(-40), contextStartTs: S.contextStartTs,
+      chatId: S.chatId, past: S.past,
       providers: S.config.providers, documents: S.documents,
       compiled: Object.fromEntries(S.models.map((m) => [m.id, m.compiled])),
     }));
@@ -423,6 +475,7 @@ function uiConfig() {
     local: { device: c.local.device, idle_unload_minutes: c.local.idle_unload_minutes,
       autoload_on_open: c.local.autoload_on_open },
     quick_actions: actionViews(),
+    tools: { enabled: clone(c.tools.enabled) },
   };
 }
 
@@ -494,6 +547,7 @@ function setupTick() {
     else if (s.phase === 'verifying' && Date.now() - t0 > 400) {
       s.phase = 'done'; s.percent = 100; s.speed_bps = 0; s.eta_s = 0;
       S.runtime.state = 'unloaded';
+      pushRuntime();   // app._publish_runtime_status: the runtime was just installed
       if (!S.models.find((m) => m.id === 'OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov')) S.models.push(clone(LOCAL_MODELS[0]));
       clearInterval(tick); timers.delete(tick);
     }
@@ -1240,7 +1294,8 @@ function startChat(text, req) {
 
 function finishCancelled(req, record) {
   const partial = !!(record && (record.content || record.reasoning));
-  if (partial) S.conversation.push({ ...record, stopped: true });
+  // In the chat it belongs to, which may have left the screen (new_chat, open_chat).
+  if (partial) (req.conversation || S.conversation).push({ ...record, stopped: true });
   // A regenerate stopped before it said anything keeps the reply it was replacing.
   const extra = partial || !req.restore ? {} : undo(req, '');
   releaseAttachments(req);
@@ -1343,6 +1398,7 @@ function makeApi() {
       // expanded prompt; the popup never does).
       if (action) { user.action = { id: action.id, label: action.label }; req.action = action; }
       S.conversation.push(user);
+      req.conversation = S.conversation;
       S.cleared = null;   // sending ends what undo_clear could bring back
       if (rememberModel(S.config.chat.provider, S.config.chat.model)) emit({ type: 'settings.changed', config: uiConfig() });
       persist();
@@ -1448,21 +1504,100 @@ function makeApi() {
     },
 
     async new_chat() {
+      for (const r of requests.values()) r.cancelled = true;
+      const isNew = !pastChat(S.chatId);
+      const kept = putAway();
       // Kept for undo_clear until something is sent (the bridge's contract).
-      S.cleared = S.conversation.length ? { conversation: S.conversation, contextStartTs: S.contextStartTs } : null;
-      S.conversation = []; S.contextStartTs = null;
+      if (S.conversation.length) S.cleared = { conversation: S.conversation, contextStartTs: S.contextStartTs, chatId: S.chatId, isNew: kept && isNew };
+      S.conversation = []; S.contextStartTs = null; S.chatId = null;
       // Clear chat also puts the popup back at its default size (reset_popup_size).
       S.config.ui = { ...S.config.ui, width: DEFAULT_CONFIG.ui.width, height: DEFAULT_CONFIG.ui.height };
       persist();
-      return ok();
+      if (!kept) return ok();
+      emit({ type: 'chats.changed' });
+      return ok({ kept: true });
     },
 
     // Bridge contract: bring back what the last new_chat cleared, if nothing was sent since.
     async undo_clear() {
       if (!S.cleared || S.conversation.length) return fail('nothing_to_undo', 'There is nothing to bring back.');
-      S.conversation = S.cleared.conversation; S.contextStartTs = S.cleared.contextStartTs; S.cleared = null;
+      S.conversation = S.cleared.conversation; S.contextStartTs = S.cleared.contextStartTs; S.chatId = S.cleared.chatId;
+      if (S.cleared.isNew) delete S.past[S.chatId];
+      S.cleared = null;
       persist();
+      emit({ type: 'chats.changed' });
       return ok({ conversation: conversationItems() });
+    },
+
+    // Past chats (desktop/bridge_chats.py).
+    async list_chats(query) {
+      await sleep(20);
+      const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+      const chats = Object.values(S.past).map((c) => {
+        const text = c.conversation.map((m) => m.content || '').join('\n');
+        const rest = words.filter((w) => !c.title.toLowerCase().includes(w));
+        if (rest.some((w) => !text.toLowerCase().includes(w))) return null;
+        const at = rest.length ? text.toLowerCase().indexOf(rest[0]) : -1;
+        return { id: c.id, title: c.title, created: c.conversation[0].ts, updated: c.conversation.at(-1).ts, messages: c.conversation.length,
+          open: c.id === S.chatId, snippet: at < 0 ? '' : `${at > 36 ? '…' : ''}${text.slice(Math.max(0, at - 36), at + 74).replace(/\s+/g, ' ')}` };
+      }).filter(Boolean).sort((a, b) => b.updated - a.updated);
+      const reason = S.config.chat.persist_conversation === false ? 'not_saved' : S.config.chat.keep_history === false ? 'setting' : null;
+      return ok({ chats, total: Object.keys(S.past).length, unreadable: 0, enabled: !reason, off_reason: reason, limit: PAST_LIMIT });
+    },
+
+    async open_chat(id, discard) {
+      const chat = pastChat(id);
+      if (!chat) return NO_CHAT();
+      if (id === S.chatId) return ok({ conversation: conversationItems() });
+      if (S.conversation.length && !discard && !keepsHistory()) {
+        return fail('not_kept', 'The chat on screen would be lost, because past chats are turned off.', 'Turn on Keep past chats in Settings, General to keep it.');
+      }
+      for (const r of requests.values()) r.cancelled = true;
+      putAway();
+      S.cleared = null;
+      S.conversation = clone(chat.conversation); S.contextStartTs = chat.contextStartTs ?? null; S.chatId = id;
+      persist();
+      emit({ type: 'chats.changed' });
+      return ok({ conversation: conversationItems() });
+    },
+
+    async rename_chat(id, title) {
+      const chat = pastChat(id);
+      if (!chat) return NO_CHAT();
+      chat.title = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 80) || String(chat.conversation[0].content || 'Chat without a title');
+      persist();
+      emit({ type: 'chats.changed' });
+      return ok({ title: chat.title });
+    },
+
+    async delete_chat(id) {
+      if (!pastChat(id)) return ok();
+      if (id === S.chatId) return fail('open_now', 'This chat is open now.', 'Press Clear chat first.');
+      delete S.past[id];
+      if (S.cleared && S.cleared.chatId === id) S.cleared = null;
+      persist();
+      emit({ type: 'chats.changed' });
+      return ok();
+    },
+
+    async delete_all_chats() {
+      const deleted = Object.keys(S.past).length;
+      if (S.cleared && pastChat(S.cleared.chatId)) S.cleared = null;
+      S.past = {};
+      persist();
+      emit({ type: 'chats.changed' });
+      return ok({ deleted });
+    },
+
+    async export_chat(id) {
+      const chat = pastChat(id);
+      if (!chat) return NO_CHAT();
+      await sleep(80);
+      const name = `${chat.title.replace(/[<>:"/\\|?*]/g, '_')}.md`;
+      const path = `${MOCK_DOCS_DIR}\\${name}`;
+      if (!S.documents.includes(path)) S.documents.push(path);
+      persist();
+      return ok({ document: { name, path, size: 40 + chat.conversation.reduce((n, m) => n + (m.content || '').length, 0), kind: 'md' } });
     },
 
     // Bridge contract: remove the last user message and everything after it, and hand it
@@ -1474,6 +1609,7 @@ function makeApi() {
       while (at >= 0 && S.conversation[at].role !== 'user') at -= 1;
       if (at < 0) return fail('empty', 'There is no message to edit.');
       const [user] = S.conversation.splice(at);
+      if (!S.conversation.length) S.chatId = null;
       persist();
       return ok({
         removed: { content: user.content || '', attachments: clone(user.attachments || []), action: user.action ? clone(user.action) : null },

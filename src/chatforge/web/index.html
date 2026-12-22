@@ -87,12 +87,32 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M6.7 2.5v4.2h4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span>Clear chat</span>
         </button>
+        <button type="button" id="btn-history" class="ui-btn ui-btn--ghost ui-btn--sm btn-history" aria-haspopup="dialog" aria-controls="history" aria-keyshortcuts="Control+H" title="Past chats: find and continue a chat you put away (Ctrl+H)">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Past chats</span>
+        </button>
         <span class="char-wrap">
           <span id="char-count" class="char-count" hidden></span>
           <span id="char-over" class="char-over" hidden></span>
         </span>
       </div>
     </footer>
+
+    <!-- Past chats (history.js): over the conversation and the composer, under the header. -->
+    <section id="history" class="history" role="dialog" aria-labelledby="history-title" hidden>
+      <div class="history-head">
+        <button type="button" id="history-back" class="ui-btn ui-btn--ghost ui-btn--sm" aria-label="Back to the chat" aria-keyshortcuts="Escape" title="Back to the chat (Esc)">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Back</span>
+        </button>
+        <h2 id="history-title" class="history-title">Past chats</h2>
+      </div>
+      <input type="search" id="history-search" class="ui-input history-search" placeholder="Search your past chats" aria-label="Search your past chats" aria-controls="history-list" autocomplete="off" spellcheck="false">
+      <p id="history-note" class="history-note" hidden></p>
+      <p id="history-status" class="history-status" role="status"></p>
+      <ul id="history-list" class="history-list" aria-label="Past chats, newest first"></ul>
+      <p id="history-foot" class="history-foot" hidden></p>
+    </section>
 
     <div id="drop-zone" class="drop-zone" aria-hidden="true" hidden>
       <div class="drop-card">

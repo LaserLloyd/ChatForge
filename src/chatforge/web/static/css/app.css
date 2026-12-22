@@ -157,13 +157,21 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 .empty-state > .rail-icon { width: 40px; height: 40px; color: var(--accent); }
 .empty-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-primary); }
 .empty-sub { margin: 0; font-size: var(--fs-sm); color: var(--text-secondary); }
-.suggestions { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 10px; }
-.suggestion {
-  padding: 8px 12px; text-align: left; background: var(--surface-1); border: 1px solid var(--border);
-  border-radius: var(--radius-md); color: var(--text-secondary); font-size: var(--fs-sm);
-  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+/* Example prompts (welcome.js): a click fills the message box. Tinted, so they read as the
+ * first thing to try and the quick actions below as the second. */
+.examples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; margin-top: 6px; }
+.example {
+  display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 36px; padding: 6px 10px; text-align: left; line-height: 1.3;
+  background: var(--accent-subtle); border: 1px solid var(--accent-muted); border-radius: var(--radius-md);
+  color: var(--text-primary); font-size: var(--fs-sm);
+  transition: border-color var(--dur-fast) var(--ease-standard);
 }
-.suggestion:hover { background: var(--surface-2); color: var(--text-primary); border-color: var(--border-strong); }
+.example:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.example:hover { border-color: var(--accent); }
+.example > .rail-icon { width: 15px; height: 15px; color: var(--text-link); }
+.example-label { min-width: 0; overflow-wrap: anywhere; }
+.empty-hint { margin: 8px 0 4px; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-tertiary); }
+.empty-hint kbd { font-family: inherit; font-weight: var(--fw-medium); color: var(--text-secondary); }
 
 .msg { display: flex; margin: 6px 0; max-width: 100%; animation: ui-message-in var(--dur-base) var(--ease-out); }
 .msg.user { justify-content: flex-end; }
@@ -319,6 +327,7 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 .btn-clear, .btn-clear:hover:not(:disabled) { color: var(--text-secondary); }
 .btn-clear:hover:not(:disabled), .btn-clear:focus-visible:not(:disabled) { color: var(--warning-text); }
 .btn-clear:hover:not(:disabled) { background: var(--warning-subtle); }
+.btn-history { color: var(--text-secondary); }
 .char-wrap { display: flex; flex-direction: column; align-items: flex-end; margin-inline-start: auto; padding-inline-end: 4px; }
 .char-count, .char-over { font-size: var(--fs-micro); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .char-count[data-over="true"], .char-over { color: var(--danger-text); }
@@ -677,6 +686,41 @@ details.json-collapse .code-block-wrapper { margin: 0; border: 0; border-top: 1p
   color: var(--text-link); font-size: var(--fs-micro); font-weight: var(--fw-medium);
 }
 .msg-action .rail-icon { flex: none; width: 11px; height: 11px; }
+
+/* ------------------------------------------------------------ past chats ---- */
+/* history.js: fills .app under the header; the list scrolls, the search stays. */
+.history {
+  position: absolute; inset: 49px 0 0; z-index: var(--z-popover); display: flex; flex-direction: column; min-height: 0;
+  padding: 8px 12px 10px; background: var(--surface-0); animation: ui-overlay-in var(--dur-fast) var(--ease-out);
+}
+.history-head { display: flex; align-items: center; gap: 8px; margin: 0 0 8px -6px; }
+.history-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-primary); }
+.history-search.ui-input { flex: none; width: 100%; }
+.history-note { margin: 8px 0 0; padding: 8px 10px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--fs-xs); line-height: 1.5; color: var(--text-secondary); }
+.history-status { margin: 8px 2px 4px; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-tertiary); }
+.history-status[data-empty="true"] { margin-top: 24px; padding: 0 12px; text-align: center; font-size: var(--fs-sm); color: var(--text-secondary); }
+.history-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 0 2px 0 0; overflow-y: auto; list-style: none; }
+.history-row { padding: 2px 0; border-bottom: 1px solid var(--border-subtle); content-visibility: auto; contain-intrinsic-size: auto 52px; }
+.history-line { display: flex; align-items: center; gap: 4px; }
+.history-open {
+  display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; padding: 7px 8px; text-align: left;
+  background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-primary);
+}
+.history-open:hover { background: var(--surface-2); }
+.history-open:focus-visible { outline-offset: -2px; }
+.history-name, .history-snippet { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-name { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.history-meta { display: flex; align-items: center; gap: 6px; font-size: var(--fs-micro); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.history-now { padding: 0 6px; background: var(--accent-subtle); border-radius: var(--radius-pill); color: var(--text-link); }
+.history-snippet { font-size: var(--fs-xs); color: var(--text-secondary); }
+.history-more.ui-btn--icon { flex: none; width: 32px; height: 32px; }
+.history-more .rail-icon { width: 18px; height: 18px; stroke-width: 3; }
+.history-more[aria-expanded="true"] { background: var(--surface-3); }
+.history-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 8px; }
+.history-rename { display: flex; align-items: center; gap: 6px; padding: 6px 4px; }
+.history-rename .ui-input { flex: 1 1 auto; min-width: 0; }
+.history-row > .doc-card { margin: 0 8px 8px; }
+.history-foot { flex: none; margin: 8px 2px 0; font-size: var(--fs-micro); line-height: 1.5; color: var(--text-tertiary); }
 
 /* ------------------------------------------------------- first-run cards ---- */
 .setup-card {

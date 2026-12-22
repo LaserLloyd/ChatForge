@@ -1032,3 +1032,39 @@ test('a failed download is shown in the words of the downloader', async () => {
   });
   assert.ok(await until(() => /The disk is full\. Free some space, then try again\./.test($('download-list').textContent)));
 });
+
+test('Past chats: turning them off is saved and offers to delete the old ones', async () => {
+  const api = window.pywebview.api;
+  const real = { list: api.list_chats, del: api.delete_all_chats };
+  let total = 3;
+  let deleted = 0;
+  api.list_chats = async () => ({ ok: true, chats: [], total, unreadable: 0, enabled: true, off_reason: null, limit: 500 });
+  api.delete_all_chats = async () => { deleted += 1; total = 0; return { ok: true, deleted: 3 }; };
+  window.__chatforge.emit({ type: 'chats.changed' });
+  assert.ok(await until(() => /3 past chats are kept/.test($('chats-count').textContent)));
+  assert.equal($('g-history').checked, true);
+  assert.match($('g-history-hint').textContent, /the ones already there stay until you delete them/);
+  const save = async () => { $('g-msg').textContent = ''; $('g-save').click(); assert.ok(await until(() => $('g-msg').textContent === 'Saved.')); };
+
+  confirms.length = 0;
+  confirmAnswer = false;   // keep them
+  $('g-history').checked = false;
+  await save();
+  assert.equal((await api.get_settings()).config.chat.keep_history, false);
+  assert.ok(await until(() => confirms.length === 1));
+  assert.match(confirms[0].message, /All 3 past chats/);
+  assert.equal(confirms[0].cancelLabel, 'Keep the old ones');
+  assert.equal(deleted, 0);
+  await save();
+  await sleep(50);
+  assert.equal(confirms.length, 1, 'asked only when it is turned off');
+
+  confirmAnswer = true;
+  $('chats-delete').click();
+  assert.ok(await until(() => deleted === 1 && /no past chats/.test($('chats-count').textContent)));
+  assert.equal($('chats-delete').disabled, true);
+  $('g-history').checked = true;
+  await save();
+  assert.equal((await api.get_settings()).config.chat.keep_history, true);
+  api.list_chats = real.list; api.delete_all_chats = real.del;
+});
