@@ -53,6 +53,8 @@ WEIGHTS_FILE = "openvino_model.bin"
 OV_SUBDIR = "ov"
 
 _STATE_LOCK = threading.Lock()
+#: The keys of ``state.json`` that hold ``{key: entry}`` tables.
+_STATE_TABLES = ("compiled", "launch", "last_used", "precompile_failed")
 
 
 def model_slug(model_id: str) -> str:
@@ -147,14 +149,23 @@ def _blobs(cache_dir: Path) -> list[Path]:
 
 
 def load_state(state_file: Path | None) -> dict[str, Any]:
-    """Read ``state.json``; a missing or corrupt file reads as ``{}``."""
+    """Read ``state.json``; a missing or corrupt file reads as ``{}``, and so does a table in
+    it that is not one (every reader looks things up in :data:`_STATE_TABLES`)."""
     if state_file is None:
         return {}
     try:
-        data = json.loads(Path(state_file).read_text(encoding="utf-8"))
+        data = json.loads(Path(state_file).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    for table in _STATE_TABLES:
+        value = data.get(table)
+        if table in data and not isinstance(value, dict):
+            del data[table]
+        elif value and table != "last_used":
+            data[table] = {k: v for k, v in value.items() if isinstance(v, dict)}
+    return data
 
 
 def update_state(state_file: Path | None, mutate: Callable[[dict[str, Any]], None]) -> dict:

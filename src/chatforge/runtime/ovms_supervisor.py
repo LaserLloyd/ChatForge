@@ -33,6 +33,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from collections import deque
@@ -44,7 +45,7 @@ from typing import IO, Any
 import httpx
 import structlog
 
-from chatforge.runtime import compile_cache
+from chatforge.runtime import compile_cache, trouble
 from chatforge.runtime.jobobject import (
     WindowsChildJob,
     create_child_job,
@@ -58,7 +59,13 @@ from chatforge.runtime.jobobject import (
     track_pid,
     untrack_pid,
 )
-from chatforge.runtime.ports import CHILD_HOST, DEFAULT_PORT_START, pick_free_port
+from chatforge.runtime.ovms_install import VCREDIST_HINT, VCREDIST_MISSING, vcredist_dlls_present
+from chatforge.runtime.ports import (
+    CHILD_HOST,
+    DEFAULT_PORT_START,
+    NoFreePortError,
+    pick_free_port,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -99,7 +106,9 @@ class OvmsError(RuntimeError):
     """The local model server could not be started or failed.
 
     ``code``: ``not_installed`` | ``spawn`` | ``port`` | ``exited`` |
-    ``model_failed`` | ``timeout``. ``hint`` is a user-facing next step.
+    ``model_failed`` | ``timeout``. ``message`` and ``hint`` (the next step) are shown to the
+    user as they are; ``details["output"]`` has the server's last lines, and
+    ``details["blame"]`` what an exit points at (see :func:`explain_exit`).
     WS9 may re-parent this onto ``chatforge.errors.AppError``.
     """
 
@@ -120,6 +129,80 @@ class OvmsError(RuntimeError):
 
 class _BindFailed(Exception):
     pass
+
+
+#: Exit codes of a program that could not even be started: a library is missing or broken
+#: (0xC0000135 DLL not found, ...139 entry point not found, ...142 DLL init failed, 0xC000007B
+#: bad image).
+_LIBRARY_EXIT_CODES = frozenset({0xC0000135, 0xC0000139, 0xC0000142, 0xC000007B})
+_ILLEGAL_INSTRUCTION = 0xC000001D
+_MEMORY_RE = re.compile(
+    r"bad.?alloc|out of memory|not enough (?:memory|storage)|failed to allocate"
+    r"|insufficient memory|OUT_OF_(?:HOST|DEVICE)_MEMORY",
+    re.I,
+)
+
+
+def explain_exit(code: int | None, lines: Sequence[str], device: str) -> tuple[str, str, str]:
+    """``(message, hint, blame)`` for a server that ended while it was loading a model.
+
+    ``blame``: ``vcredist`` (Microsoft's libraries are missing), ``runtime`` (our own files
+    are damaged: install again), ``cpu``, ``memory``, or ``device`` (anything else, which is
+    mostly the model and the device not getting on).
+    """
+    number = code & 0xFFFFFFFF if code is not None else None
+    if number in _LIBRARY_EXIT_CODES:
+        if vcredist_dlls_present() is False:
+            return VCREDIST_MISSING, VCREDIST_HINT, "vcredist"
+        return (
+            "The local runtime is damaged: a file it needs is missing.",
+            "Install it again in Settings > Models. If an antivirus program removed the file, "
+            "allow ChatForge there first.",
+            "runtime",
+        )
+    if number == _ILLEGAL_INSTRUCTION:
+        return (
+            "This PC's processor is too old for the local runtime.",
+            "Use an online provider instead: Settings > Providers.",
+            "cpu",
+        )
+    if any(_MEMORY_RE.search(line) for line in lines):
+        return (
+            "There was not enough free memory to start the model.",
+            "Close other programs and try again, or use a smaller model (Settings > Models).",
+            "memory",
+        )
+    if "CPU" in device.upper():
+        hint = (
+            "Try again. If it keeps happening, delete the model in Settings > Models and "
+            "download it again."
+        )
+    else:
+        kind = "Intel NPU" if "NPU" in device.upper() else "graphics"
+        hint = (
+            f"Try again. If it keeps happening, update the {kind} driver, or set Device to CPU "
+            "in Settings > Models."
+        )
+    return f"The model could not start on the {device.upper()}.", hint, "device"
+
+
+def ascii_path(path: Path) -> str:
+    """``path`` for the server's command line. The server reads its arguments in the PC's
+    legacy character set, which cannot hold every user name (a Japanese one on an English
+    Windows), so such a path is given in its short form (``C:\\Users\\JOSMUO~1``), when
+    the drive keeps those."""
+    text = str(path)
+    if text.isascii() or not is_windows_host():
+        return text
+    try:
+        import ctypes
+
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = ctypes.windll.kernel32.GetShortPathNameW(text, buffer, len(buffer))
+    except (AttributeError, OSError):  # pragma: no cover - not a real Windows
+        return text
+    short = buffer.value if 0 < size < len(buffer) else ""
+    return short if short.isascii() and short else text
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +270,8 @@ def spec_compile_hash(spec: LaunchSpec, *, ovms_version: str = OVMS_VERSION) -> 
 
 
 def build_argv(exe: Path, spec: LaunchSpec) -> list[str]:
-    """The exact OVMS command line for ``spec``. Pure; ``spec.port`` must be set."""
+    """The exact OVMS command line for ``spec``; ``spec.port`` must be set. Pure, except that a
+    folder with a non-ASCII name is looked up for its short name (:func:`ascii_path`)."""
     if spec.port <= 0:
         raise ValueError("build_argv needs a concrete port; resolve port=0 first")
     argv = [
@@ -199,7 +283,7 @@ def build_argv(exe: Path, spec: LaunchSpec) -> list[str]:
         "--model_name",
         spec.model_id,
         "--model_path",
-        str(spec.model_path),
+        ascii_path(spec.model_path),
         "--task",
         "text_generation",
         "--target_device",
@@ -208,7 +292,7 @@ def build_argv(exe: Path, spec: LaunchSpec) -> list[str]:
     if spec.is_npu:
         # NPU-only plugin property; CPU/GPU refuse it and OVMS exits.
         argv += ["--max_prompt_len", str(int(spec.max_prompt_len))]
-    argv += ["--cache_dir", str(spec.cache_dir)]
+    argv += ["--cache_dir", ascii_path(spec.cache_dir)]
     if spec.tool_parser:
         argv += ["--tool_parser", spec.tool_parser]
     if spec.reasoning_parser:
@@ -592,9 +676,10 @@ class OvmsSupervisor:
     async def _start_locked(self, spec: LaunchSpec, on_tick: TickCallback | None) -> str:
         if not self.command_prefix and not self.exe.is_file():
             raise OvmsError(
-                f"The local model server is not installed ({self.exe}).",
+                "The local runtime is not installed.",
                 code="not_installed",
-                hint="Open Settings -> Models and install the runtime.",
+                hint="Install it in Settings > Models.",
+                details={"exe": str(self.exe)},
             )
         self.exit_event.clear()
         self._ring.clear()
@@ -608,7 +693,19 @@ class OvmsSupervisor:
         self.state = "starting"
 
         cache_dir = Path(spec.cache_dir)
-        cache_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            explicit_port = spec.port > 0
+            port = spec.port if explicit_port else pick_free_port(self.port_start)
+        except (OSError, NoFreePortError) as exc:
+            self.state = "failed"
+            if isinstance(exc, NoFreePortError):
+                raise self._port_error(self.port_start) from exc
+            told = trouble.explain_os_error(exc, cache_dir)
+            self.last_error = told.message
+            raise OvmsError(
+                told.message, code="spawn", hint=told.hint, details={"error": str(exc)}
+            ) from exc
         key = compile_cache.compile_key(
             spec.model_id, spec.device, spec.max_prompt_len, self.ovms_version
         )
@@ -628,8 +725,6 @@ class OvmsSupervisor:
         self._prepare_graph(spec, digest)
 
         t0 = time.monotonic()
-        explicit_port = spec.port > 0
-        port = spec.port if explicit_port else pick_free_port(self.port_start)
         tried: set[int] = set()
         try:
             for attempt in (1, 2):
@@ -651,13 +746,11 @@ class OvmsSupervisor:
                     tried.add(port)
                     await self._teardown(timeout_s=5.0)
                     if explicit_port or attempt == 2:
-                        raise OvmsError(
-                            f"The local model server could not bind 127.0.0.1:{port}.",
-                            code="port",
-                            hint="Another program is using that port. Retry, or restart the app.",
-                            details={"port": port, "output": self.stderr_tail()},
-                        ) from None
-                    port = pick_free_port(self.port_start, exclude=tried)
+                        raise self._port_error(port) from None
+                    try:
+                        port = pick_free_port(self.port_start, exclude=tried)
+                    except NoFreePortError as exc:
+                        raise self._port_error(port) from exc
                     log.warning("ovms_port_retry", failed_port=current.port, new_port=port)
         except asyncio.CancelledError:
             self._stopping = True
@@ -670,7 +763,8 @@ class OvmsSupervisor:
             self.state = "failed"
             raise
         except Exception as exc:
-            self.last_error = f"{type(exc).__name__}: {exc}"
+            self.last_error = "The local runtime stopped because of an unexpected problem."
+            log.warning("ovms_start_failed", error=f"{type(exc).__name__}: {exc}")
             await self._teardown(timeout_s=5.0)
             self.state = "failed"
             raise
@@ -679,7 +773,7 @@ class OvmsSupervisor:
         self.load_s = round(elapsed, 2)
         self.state = "ready"
         self.base_url = f"http://{CHILD_HOST}:{self.port}/v3"
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, ValueError, TypeError):  # a note, never the load itself
             compile_cache.mark_compiled(
                 cache_dir,
                 model_id=spec.model_id,
@@ -739,7 +833,11 @@ class OvmsSupervisor:
         if self._client is None:
             # trust_env=False: an HTTP(S)_PROXY in the user's env must never
             # capture loopback traffic to the child.
-            self._client = httpx.AsyncClient(timeout=self.http_timeout_s, trust_env=False)
+            # verify=False: it is plain http to this PC, so reading the certificate lists
+            # would only hold up the event loop in the middle of a load.
+            self._client = httpx.AsyncClient(
+                timeout=self.http_timeout_s, trust_env=False, verify=False
+            )
         return self._client
 
     def _full_argv(self, spec: LaunchSpec) -> list[str]:
@@ -811,10 +909,17 @@ class OvmsSupervisor:
                 **kwargs,
             )
         except OSError as exc:
+            told = trouble.explain_os_error(exc, root)
             raise OvmsError(
-                f"Could not launch the local model server: {exc}",
+                "Windows did not let the local runtime start."
+                if told.code in ("locked", "disk")
+                else told.message,
                 code="spawn",
-                details={"argv": redact_argv(argv)},
+                hint="An antivirus program or a rule on a work PC is probably blocking it. Allow "
+                "ChatForge there, then try again."
+                if told.code in ("locked", "disk")
+                else told.hint,
+                details={"argv": redact_argv(argv), "error": str(exc)},
             ) from exc
 
         if self._job is not None:
@@ -826,8 +931,10 @@ class OvmsSupervisor:
                 with contextlib.suppress(Exception):
                     kill_process_tree(proc.pid, timeout=2.0, force=True)
                 raise OvmsError(
-                    f"The local model server was created suspended and could not be resumed: {exc}",
+                    "Windows did not let the local runtime start.",
                     code="spawn",
+                    hint="Try again. If it keeps happening, restart the PC.",
+                    details={"error": f"could not resume the suspended process: {exc}"},
                 ) from exc
 
         self._proc = proc
@@ -889,7 +996,7 @@ class OvmsSupervisor:
             phase = "running" if self.state == "ready" else "startup"
             if self.state == "ready":
                 self.state = "exited"
-                self.last_error = self._failure_message(f"exited with code {code}")
+                self.last_error = "The local runtime stopped unexpectedly."
             self._log_exit(proc.pid, phase=phase, code=code)
         self.exit_event.set()
 
@@ -902,16 +1009,17 @@ class OvmsSupervisor:
             "ovms_exited",
             pid=pid,
             phase=phase,
-            tail=self.stderr_tail(5),
+            tail=self.stderr_tail(15),
             **describe_exit_code(code),
         )
 
-    def _failure_message(self, what: str) -> str:
-        tail = self.stderr_tail(15)
-        text = f"The local model server {what}."
-        if tail:
-            text += " Last output:\n" + "\n".join(tail)
-        return text
+    def _port_error(self, port: int) -> OvmsError:
+        return OvmsError(
+            "Another program is in the way of the local runtime.",
+            code="port",
+            hint="Try again. If it keeps happening, restart the PC.",
+            details={"port": port, "output": self.stderr_tail()},
+        )
 
     def _bind_failed(self) -> bool:
         return any(marker in line for line in self._ring for marker in BIND_FAILURE_MARKERS)
@@ -934,12 +1042,13 @@ class OvmsSupervisor:
                 failed_state = next(
                     (s for s in MODEL_STATES_FAILED for line in self._ring if s in line), None
                 )
+                message, hint, blame = explain_exit(code, self.stderr_tail(), spec.device)
                 raise OvmsError(
-                    self._failure_message(f"exited with code {code} while loading"),
+                    message,
                     code="model_failed" if failed_state else "exited",
-                    hint="See logs\\ovms.log. A model that is not NPU-compatible, or a "
-                    "driver problem, is the usual cause.",
+                    hint=hint,
                     details={
+                        "blame": blame,
                         "exit_code": code,
                         "output": self.stderr_tail(),
                         "state": failed_state,
@@ -958,10 +1067,10 @@ class OvmsSupervisor:
                         ready = True
                     elif self.model_state in MODEL_STATES_FAILED:
                         raise OvmsError(
-                            f"The model '{spec.model_id}' failed to load "
-                            f"(state {self.model_state}).",
+                            f"The model could not start on the {spec.device.upper()}.",
                             code="model_failed",
-                            details={"output": self.stderr_tail()},
+                            hint=explain_exit(None, self.stderr_tail(), spec.device)[1],
+                            details={"state": self.model_state, "output": self.stderr_tail()},
                         )
             except (httpx.HTTPError, OSError):
                 pass
@@ -979,9 +1088,10 @@ class OvmsSupervisor:
                     on_tick(phase, now - t0)
             if now >= deadline:
                 raise OvmsError(
-                    self._failure_message(f"did not become ready within {self.load_timeout_s:g}s"),
+                    "The model took too long to start.",
                     code="timeout",
-                    hint="Retry; if it keeps happening, clear the compile cache for this model.",
+                    hint="Close other programs and try again. If it keeps happening, press Clear "
+                    "cache for this model in Settings > Models.",
                     details={"output": self.stderr_tail()},
                 )
             await asyncio.sleep(self.poll_interval_s)

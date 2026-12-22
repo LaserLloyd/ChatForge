@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import io
 import os
+import shutil
 import stat
 import sys
 import tarfile
@@ -23,6 +24,12 @@ from chatforge.runtime import ovms_install as oi
 def _windows_host(monkeypatch):
     """The zip/ovms.exe flow below is the Windows one; Linux tests override this."""
     monkeypatch.setattr(oi, "host_platform", lambda: "windows")
+
+
+@pytest.fixture(autouse=True)
+def _no_waiting(monkeypatch):
+    monkeypatch.setattr(oi, "_RETRY_BASE_S", 0.0)
+    monkeypatch.setattr(oi.trouble, "LOCK_RETRY_S", (0.0, 0.0, 0.0))
 
 
 @pytest.fixture
@@ -786,7 +793,7 @@ async def test_install_linux_archive_without_binary_is_refused(tmp_path, monkeyp
         with pytest.raises(oi.InstallError) as err:
             await oi.install(paths, cfg, lambda e: None, asyncio.Event(), client=client)
     assert err.value.code == "bad_zip"
-    assert "ovms/bin/ovms" in err.value.message
+    assert err.value.details["missing"] == "ovms/bin/ovms"
     assert not (tmp_path / "runtime" / "ovms-2026.4.0").exists()
 
 
@@ -812,3 +819,267 @@ def test_running_from_accepts_ovms_without_exe(tmp_path, monkeypatch, linux_host
     ]
     monkeypatch.setattr(psutil, "process_iter", lambda attrs=None: iter(procs))
     assert oi.running_from(folder) == [1, 2, 3]
+
+
+# ---------------------------------------------------------------------------
+# What goes wrong on a real PC: every failure in plain words, and Try again works
+# ---------------------------------------------------------------------------
+
+CFG = SimpleNamespace(ovms_version="2026.4.0", ovms_variant="python_on")
+
+
+class Mirror:
+    """github.com with one fault at a time: an exception, a status, or a callable."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.fault: object = None
+        self.ranges: list[str | None] = []
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.ranges.append(request.headers.get("Range"))
+        if isinstance(self.fault, Exception):
+            raise self.fault
+        if isinstance(self.fault, int):
+            return httpx.Response(self.fault)
+        if callable(self.fault):
+            return self.fault(request)
+        start = int((self.ranges[-1] or "bytes=0-")[6:-1])
+        size = len(self.data)
+        headers = {"Content-Range": f"bytes {start}-{size - 1}/{size}"} if start else {}
+        return httpx.Response(206 if start else 200, content=self.data[start:], headers=headers)
+
+
+@pytest.fixture
+def box(tmp_path, monkeypatch):
+    """An install under a profile folder with spaces, accents and Japanese in its name."""
+    data = _zip_bytes(
+        {
+            "ovms/ovms.exe": os.urandom(3000),
+            "ovms/openvino.dll": os.urandom(5000),
+            "ovms/python/python.exe": b"MZ py",
+        }
+    )
+    monkeypatch.setitem(oi.ASSETS, "python_on", _asset(data, oi.ASSET))
+    runtime = tmp_path / "José Muñoz 田中" / "runtime"
+    mirror = Mirror(data)
+    events: list[dict] = []
+
+    async def install(cancel: asyncio.Event | None = None) -> Path:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(mirror)) as client:
+            return await oi.install(
+                SimpleNamespace(runtime_dir=runtime),
+                CFG,
+                events.append,
+                cancel or asyncio.Event(),
+                client=client,
+            )
+
+    return SimpleNamespace(
+        runtime=runtime,
+        mirror=mirror,
+        events=events,
+        install=install,
+        part=oi.downloads_dir(runtime) / f"{oi.ASSET}.part",
+        status=lambda: oi.runtime_status(SimpleNamespace(runtime_dir=runtime), CFG),
+    )
+
+
+def _page(_request) -> httpx.Response:
+    return httpx.Response(
+        200, headers={"Content-Type": "text/html; charset=utf-8"}, content=b"<html>Sign in</html>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("fault", "code", "says"),
+    [
+        (httpx.ConnectError("[Errno 11001] getaddrinfo failed"), "network", "could not connect"),
+        (httpx.ConnectError("CERTIFICATE_VERIFY_FAILED"), "certificate", "secure connection"),
+        (403, "http", "refused the download"),
+        (404, "http", "no longer at its address"),
+        (429, "busy", "limiting downloads"),
+        (503, "busy", "having problems"),
+        (_page, "web_page", "sent a web page"),
+    ],
+)
+async def test_a_failed_download_says_why_and_try_again_works(box, fault, code, says):
+    box.mirror.fault = fault
+    with pytest.raises(oi.InstallError) as err:
+        await box.install()
+    assert err.value.code == code and says in err.value.message
+    assert "again" in err.value.hint
+    assert str(err.value) == f"{err.value.message} {err.value.hint}"  # what Settings shows
+    assert box.events[-1]["error"] == str(err.value)
+    assert "http" not in str(err.value).lower()
+    box.mirror.fault = None
+    assert (await box.install()).is_file()
+
+
+async def test_a_sign_in_page_does_not_cost_the_bytes_that_are_there(box):
+    box.part.parent.mkdir(parents=True)
+    box.part.write_bytes(box.mirror.data[:4000])
+    box.mirror.fault = _page
+    with pytest.raises(oi.InstallError):
+        await box.install()
+    assert box.part.read_bytes() == box.mirror.data[:4000]
+    box.mirror.fault = None
+    await box.install()
+    assert box.mirror.ranges[-1] == "bytes=4000-"
+
+
+async def test_a_bad_partial_starts_over_by_itself(box):
+    box.part.parent.mkdir(parents=True)
+    box.part.write_bytes(b"\0" * 4000)  # a power cut left blank blocks
+    assert (await box.install()).is_file()
+    assert box.mirror.ranges == ["bytes=4000-", None]
+
+
+async def test_a_partial_longer_than_the_file_starts_over(box):
+    box.part.parent.mkdir(parents=True)
+    box.part.write_bytes(b"\0" * (len(box.mirror.data) + 10))
+    assert (await box.install()).is_file()
+    assert box.mirror.ranges == [None]
+
+
+async def test_drops_that_make_progress_do_not_use_up_the_attempts(tmp_path, monkeypatch):
+    monkeypatch.setattr(oi, "_PROGRESS_RESETS_ATTEMPTS", 1000)
+    monkeypatch.setattr(oi, "_STREAM_CHUNK", 1000)
+    data = os.urandom(20_000)
+    asset = _asset(data)
+    starts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        start = int(request.headers.get("Range", "bytes=0-")[6:-1])
+        starts.append(start)
+
+        async def body():
+            yield data[start : start + 2000]
+            if start + 2000 < len(data):
+                raise httpx.ReadError("")
+
+        headers = {"Content-Length": str(len(data) - start)}
+        if start:
+            headers["Content-Range"] = f"bytes {start}-{len(data) - 1}/{len(data)}"
+        return httpx.Response(206 if start else 200, headers=headers, content=body())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        out = await oi.download_asset(asset, tmp_path / "x.zip", client=client, url="https://x/z")
+    assert out.read_bytes() == data
+    assert len(starts) == 10 > oi._MAX_ATTEMPTS
+
+
+async def test_cancel_ends_a_stalled_download_at_once_and_it_resumes(box, monkeypatch):
+    monkeypatch.setattr(oi, "_STREAM_CHUNK", 1000)
+    started = asyncio.Event()
+
+    def stall(_request) -> httpx.Response:
+        async def body():
+            yield box.mirror.data[:4000]
+            started.set()
+            await asyncio.sleep(60)
+
+        size = str(len(box.mirror.data))
+        return httpx.Response(200, headers={"Content-Length": size}, content=body())
+
+    box.mirror.fault = stall
+    cancel = asyncio.Event()
+    task = asyncio.create_task(box.install(cancel))
+    await asyncio.wait_for(started.wait(), 10)
+    cancel.set()
+    with pytest.raises(oi.InstallError) as err:
+        await asyncio.wait_for(task, 5)
+    assert err.value.code == "cancelled" and box.events[-1]["status"] == "cancelled"
+    box.mirror.fault = None
+    await box.install()
+    assert box.mirror.ranges[-1] == "bytes=4000-"
+
+
+async def test_a_full_disk_while_unpacking_leaves_nothing_behind(box, monkeypatch):
+    def full(*_a, **_k):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(oi.shutil, "copyfileobj", full)
+        with pytest.raises(oi.InstallError) as err:
+            await box.install()
+    assert err.value.code == "disk" and "is full" in err.value.message
+    assert "Free some space" in err.value.hint
+    assert [p.name for p in box.runtime.iterdir()] == ["downloads"]
+    await box.install()
+    assert len(box.mirror.ranges) == 1  # the archive was kept
+
+
+@pytest.mark.parametrize("target", [oi.ASSET, "ovms-2026.4.0"])
+async def test_an_antivirus_lock_is_waited_out_or_explained(box, monkeypatch, target):
+    real, failures = os.replace, [2]
+
+    def replace(src, dst):
+        if Path(dst).name == target and failures[0]:
+            failures[0] -= 1
+            raise PermissionError(13, "Access is denied", str(src))
+        real(src, dst)
+
+    monkeypatch.setattr(oi.trouble.os, "replace", replace)
+    assert (await box.install()).is_file()
+
+    shutil.rmtree(box.runtime)
+    failures[0] = 1000
+    with pytest.raises(oi.InstallError) as err:
+        await box.install()
+    assert "antivirus" in err.value.hint and "Errno" not in str(err.value)
+    failures[0] = 0
+    assert (await box.install()).is_file()
+
+
+async def test_an_exe_removed_while_unpacking_points_at_the_antivirus(box, monkeypatch):
+    real = oi.extract_archive
+
+    def quarantined(archive, dest, **kw):
+        count = real(archive, dest, **kw)
+        (dest / "ovms" / "ovms.exe").unlink()
+        return count
+
+    with monkeypatch.context() as m:
+        m.setattr(oi, "extract_archive", quarantined)
+        with pytest.raises(oi.InstallError) as err:
+            await box.install()
+    assert err.value.message.startswith("ovms.exe disappeared") and "antivirus" in err.value.hint
+    assert (await box.install()).is_file()
+
+
+async def test_a_library_removed_later_makes_it_not_installed_and_install_repairs_it(box):
+    exe = await box.install()
+    assert box.status()["installed"] and box.status()["damaged"] == []
+    (exe.parent / "openvino.dll").unlink()
+    status = box.status()
+    assert status["installed"] is False and status["damaged"] == ["openvino.dll"]
+    await box.install()
+    assert box.status()["installed"] and (exe.parent / "openvino.dll").is_file()
+    assert len(box.mirror.ranges) == 1  # from the archive that is still here
+
+
+async def test_a_runtime_marked_as_damaged_is_replaced(box):
+    exe = await box.install()
+    oi.mark_damaged(box.runtime)
+    assert box.status()["installed"] is False
+    assert await box.install() == exe and box.status()["installed"]
+
+
+async def test_an_install_from_before_the_file_list_still_counts(box):
+    await box.install()
+    marker = oi.install_dir(box.runtime) / oi.RUNTIME_MARKER
+    marker.write_text('{"schema": 1, "variant": "python_on"}', encoding="utf-8")
+    assert box.status()["installed"]
+
+
+async def test_two_installs_at_once_download_once(box):
+    first, second = await asyncio.gather(box.install(), box.install())
+    assert first == second and len(box.mirror.ranges) == 1
+
+
+async def test_a_half_installed_folder_is_replaced(box):
+    half = oi.ovms_dir(box.runtime)
+    half.mkdir(parents=True)
+    (half / "openvino.dll").write_bytes(b"cut")
+    assert (await box.install()).is_file() and box.status()["installed"]

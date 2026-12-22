@@ -445,3 +445,15 @@ def test_delete_finds_the_compile_cache_the_runtime_wrote(dirs, repo_id) -> None
     removed = reg.delete(repo_id)
     assert len(removed) == 2
     assert not compiled.parent.exists()
+
+
+@pytest.mark.parametrize("text", ['{"last_used": 5}', '{"last_used": ["a"]}', "{half", "[]"])
+def test_a_damaged_state_file_does_not_hide_the_models(tmp_path: Path, text: str) -> None:
+    folder = tmp_path / "models" / "a" / "b"
+    folder.mkdir(parents=True)
+    for name in REQUIRED_FILES:
+        (folder / name).write_bytes(b"x")
+    state = tmp_path / "state.json"
+    state.write_text(text, encoding="utf-8")
+    rec = Registry(tmp_path / "models", tmp_path / "cache", state_file=state).get("a/b")
+    assert rec is not None and rec.complete and rec.last_used_at is None

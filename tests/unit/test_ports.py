@@ -101,3 +101,15 @@ def test_find_port_holder_identifies_own_listener():
 )
 def test_port_holder_is_ovms_by_either_name(name, expected):
     assert ports.PortHolder(pid=1, name=name).is_ovms is expected
+
+
+def test_pick_free_port_leaves_a_reserved_block(monkeypatch):
+    """Hyper-V and WSL can reserve the whole range: any other free port will do."""
+    real = ports.port_is_bindable
+    monkeypatch.setattr(
+        ports,
+        "port_is_bindable",
+        lambda p, host="127.0.0.1": p not in range(18611, 18614) and real(p),
+    )
+    port = ports.pick_free_port(18611, 3)
+    assert port not in range(18611, 18614) and real(port)

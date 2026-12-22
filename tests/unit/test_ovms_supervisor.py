@@ -433,7 +433,7 @@ async def test_marker_for_other_compile_settings_reads_as_a_first_compile(tmp_pa
 
 async def test_child_crash_while_ready_sets_exit_event(tmp_path):
     sup = _supervisor(tmp_path)
-    spec = _spec(tmp_path, extra_args=["--fake_load_s", "0.1", "--fake_crash_after_s", "0.5"])
+    spec = _spec(tmp_path, extra_args=["--fake_load_s", "0.1", "--fake_crash_after_s", "3.0"])
     try:
         await sup.start(spec)
         await asyncio.wait_for(sup.exit_event.wait(), 15)
@@ -442,18 +442,21 @@ async def test_child_crash_while_ready_sets_exit_event(tmp_path):
         assert not sup.is_alive()
         if os.name == "nt":
             assert sup.exit_code == 3221226505
-        assert "fake crash" in (sup.last_error or "")
+        assert sup.last_error == "The local runtime stopped unexpectedly."  # shown to the user
+        assert any("fake crash" in line for line in sup.stderr_tail())
     finally:
         await sup.aclose()
 
 
-async def test_load_failure_raises_with_tail(tmp_path):
+async def test_load_failure_is_plain_and_keeps_the_output_in_details(tmp_path):
     sup = _supervisor(tmp_path)
     spec = _spec(tmp_path, extra_args=["--fake_load_s", "0.1", "--fake_fail_load"])
     with pytest.raises(OvmsError) as err:
         await sup.start(spec)
     assert err.value.code == "model_failed"
-    assert "LOADING_PRECONDITION_FAILED" in err.value.message
+    assert err.value.message == "The model could not start on the NPU."
+    assert "driver" in err.value.hint and "CPU" in err.value.hint
+    assert any("LOADING_PRECONDITION_FAILED" in line for line in err.value.details["output"])
     assert sup.state == "failed" and not sup.is_alive()
     await sup.aclose()
 
@@ -676,3 +679,108 @@ async def test_child_is_in_kill_on_close_job(tmp_path):
     finally:
         await sup.aclose()
     assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+
+
+# ---------------------------------------------------------------------------
+# What a user reads when the server cannot start
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "lines", "vc", "blame", "says"),
+    [
+        (0xC0000135, [], False, "vcredist", "Visual C++ Runtime"),
+        (0xC0000135, [], True, "runtime", "damaged"),
+        (-1073741515, [], True, "runtime", "damaged"),  # the same code, signed
+        (0xC000007B, [], None, "runtime", "damaged"),
+        (0xC000001D, [], True, "cpu", "too old"),
+        (1, ["std::bad_alloc"], True, "memory", "free memory"),
+        (1, ["ze_result = OUT_OF_DEVICE_MEMORY"], True, "memory", "free memory"),
+        (1, ["whatever"], True, "device", "could not start on the NPU"),
+        (None, [], True, "device", "could not start on the NPU"),
+    ],
+)
+def test_explain_exit(monkeypatch, code, lines, vc, blame, says):
+    monkeypatch.setattr(sup_mod, "vcredist_dlls_present", lambda: vc)
+    message, hint, found = sup_mod.explain_exit(code, lines, "NPU")
+    assert found == blame and says in message and hint
+    assert "0x" not in message + hint and "code" not in message + hint
+
+
+async def test_a_server_that_cannot_start_for_lack_of_a_library(tmp_path, monkeypatch):
+    monkeypatch.setattr(sup_mod, "vcredist_dlls_present", lambda: False)
+    sup = _supervisor(tmp_path)
+    exiting = tmp_path / "dies.py"
+    exiting.write_text("import os; os._exit(-1073741515 if os.name == 'nt' else 1)")
+    sup.command_prefix = [sys.executable, str(exiting)]
+    with pytest.raises(OvmsError) as err:
+        await sup.start(_spec(tmp_path))
+    if os.name == "nt":
+        assert "Visual C++" in err.value.message and "https://aka.ms/" in err.value.hint
+    assert sup.state == "failed"
+    await sup.aclose()
+
+
+async def test_a_blocked_program_says_antivirus(tmp_path, monkeypatch):
+    async def blocked(*_a, **_k):
+        raise PermissionError(13, "Access is denied")
+
+    sup = _supervisor(tmp_path)
+    monkeypatch.setattr(sup_mod.asyncio, "create_subprocess_exec", blocked)
+    with pytest.raises(OvmsError) as err:
+        await sup.start(_spec(tmp_path))
+    assert err.value.code == "spawn" and "antivirus" in err.value.hint
+    assert "denied" not in err.value.message
+    await sup.aclose()
+
+
+async def test_no_free_port_is_explained_and_can_be_retried(tmp_path, monkeypatch):
+    def none_left(*_a, **_k):
+        raise sup_mod.NoFreePortError("No free loopback port in 18611-18710")
+
+    sup = _supervisor(tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(sup_mod, "pick_free_port", none_left)
+        with pytest.raises(OvmsError) as err:
+            await sup.start(_spec(tmp_path))
+    assert err.value.code == "port" and "restart the PC" in err.value.hint
+    assert sup.state == "failed"
+    try:
+        assert await sup.start(_spec(tmp_path))
+    finally:
+        await sup.aclose()
+
+
+async def test_a_damaged_state_file_does_not_stop_a_load(tmp_path):
+    (tmp_path / "state.json").write_text('{"compiled": 5, "launch": "x"}', encoding="utf-8")
+    sup = _supervisor(tmp_path)
+    try:
+        assert await sup.start(_spec(tmp_path))
+    finally:
+        await sup.aclose()
+
+
+async def test_a_profile_folder_with_spaces_and_japanese(tmp_path):
+    home = tmp_path / "José Muñoz 田中"
+    sup = _supervisor(home)
+    try:
+        assert await sup.start(_spec(home))
+        given = Path(sup.argv[sup.argv.index("--model_path") + 1])
+        assert given.samefile(_spec(home).model_path)  # the short name of the same folder
+        assert Path(sup.argv[sup.argv.index("--cache_dir") + 1]).samefile(_spec(home).cache_dir)
+    finally:
+        await sup.aclose()
+
+
+def test_ascii_path_leaves_plain_paths_and_missing_folders_alone(tmp_path):
+    plain = Path("C:/Users/Ann Lee/models")
+    assert sup_mod.ascii_path(plain) == str(plain)
+    missing = tmp_path / "田中" / "nowhere"
+    assert sup_mod.ascii_path(missing) == str(missing)
+    if os.name == "nt":
+        real = tmp_path / "José 田中"
+        real.mkdir()
+        short = sup_mod.ascii_path(real)
+        assert Path(short).samefile(real)
+        # A drive may keep no short names; then the long one is all there is.
+        assert short.isascii() or short == str(real)

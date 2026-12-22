@@ -760,3 +760,148 @@ def test_local_precompile_and_npu_fallback_settings():
     ).local.npu_fallback_device == ("none")
     with pytest.raises(ValidationError):
         validate_config({"local": {"npu_fallback_device": "TPU"}})
+
+
+# --- a settings file that is damaged, locked or read-only ------------------ #
+
+
+@pytest.fixture(autouse=True)
+def _fresh_notice(monkeypatch):
+    monkeypatch.setattr(config_mod, "_load_notice", None)
+    monkeypatch.setattr(config_mod, "_LOCK_RETRY_S", (0, 0, 0))
+
+
+def _write(paths, data: bytes) -> None:
+    paths.home.mkdir(parents=True, exist_ok=True)
+    paths.config_file.write_bytes(data)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"\x00" * 200, b"[ui]\nhotkey = 'Ct", b"\xff\xfe\x00\xd8", b"[ui\n", b"\x81\x8d\x00"],
+    ids=["zeros", "half-written", "bad utf-16", "syntax", "binary"],
+)
+def test_a_damaged_file_starts_with_defaults_keeps_a_copy_and_says_so(paths, data):
+    _write(paths, data)
+    with pytest.raises(ConfigError):
+        load_config(paths)
+    cfg = load_config(paths, recover=True)
+    assert cfg.ui.hotkey == "Ctrl+Alt+C"
+    (backup,) = paths.home.glob("config.toml.*.bad")
+    assert backup.read_bytes() == data
+    notice = config_mod.take_load_notice()
+    assert "standard settings" in notice and backup.name in notice
+    assert config_mod.take_load_notice() is None  # said once
+    assert load_config(paths) == cfg and config_mod.take_load_notice() is None
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "utf-16-le"])
+def test_a_file_saved_by_another_editor_is_read(paths, encoding):
+    text = "schema_version = 5\r\n[chat]\r\ninstructions = 'José 田中'\r\n"
+    if encoding == "utf-16-le":
+        text = "\ufeff" + text
+    _write(paths, text.encode(encoding))
+    assert load_config(paths).chat.instructions == "José 田中"
+
+
+def test_a_file_in_the_pc_s_own_character_set_is_read(paths, monkeypatch):
+    monkeypatch.setattr(config_mod.locale, "getencoding", lambda: "cp1252")
+    _write(paths, "schema_version = 5\n[chat]\ninstructions = 'José'\n".encode("cp1252"))
+    assert load_config(paths).chat.instructions == "José"
+
+
+def test_an_empty_file_is_a_new_install(paths):
+    _write(paths, b"")
+    cfg = load_config(paths, recover=True)
+    # Not "someone who ran an old version and had autostart switched on for them".
+    assert cfg == validate_config({}) and not cfg.startup.autostart
+    new, _ = update_config(cfg, {"ui": {"hotkey": "Ctrl+Alt+K"}}, paths)
+    assert not new.startup.autostart and not load_config(paths).startup.autostart
+
+
+def test_one_wrong_value_does_not_cost_the_others(paths):
+    text = """
+schema_version = 5
+[chat]
+instructions = "keep me"
+max_tool_rounds = "many"
+[local]
+max_prompt_len = 99999
+[providers.mine]
+kind = "openai"
+display_name = "Mine"
+base_url = "ftp://nope"
+"""
+    _write(paths, text.encode())
+    cfg = load_config(paths, recover=True)
+    assert cfg.chat.instructions == "keep me"
+    assert cfg.chat.max_tool_rounds == 6 and cfg.local.max_prompt_len == 4096
+    notice = config_mod.take_load_notice()
+    assert "chat.max_tool_rounds" in notice and "local.max_prompt_len" in notice
+    assert "keep me" in next(paths.home.glob("*.bad")).read_text(encoding="utf-8")
+    assert load_config(paths) == cfg  # the repaired file loads cleanly
+
+
+def test_a_locked_file_is_never_replaced(paths, monkeypatch):
+    from pathlib import Path
+
+    text = b"schema_version = 5\n[chat]\ninstructions = 'mine'\n"
+    _write(paths, text)
+    real, failures = Path.read_bytes, [2]
+
+    def read(self):
+        if self.name == "config.toml" and failures[0]:
+            failures[0] -= 1
+            raise PermissionError(13, "in use")
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    assert load_config(paths).chat.instructions == "mine"  # a short lock is waited out
+
+    failures[0] = 1000
+    cfg = load_config(paths, recover=True)
+    assert cfg.chat.instructions == "" and "in use" in config_mod.take_load_notice()
+    with pytest.raises(ConfigError) as exc:
+        update_config(cfg, {"ui": {"hotkey": "Ctrl+Alt+K"}}, paths)
+    assert exc.value.code == config_mod.UNREADABLE and exc.value.hint
+    failures[0] = 0
+    assert paths.config_file.read_bytes() == text
+    assert not list(paths.home.glob("*.bad"))
+
+
+def test_a_folder_that_cannot_be_written_does_not_stop_the_start(paths, monkeypatch):
+    def refuse(_src, _dst):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(config_mod.os, "replace", refuse)
+    monkeypatch.setattr(config_mod.time, "sleep", lambda _s: None)
+    assert load_config(paths, recover=True) == validate_config({})
+    assert "could not be saved" in config_mod.take_load_notice()
+    with pytest.raises(ConfigError) as exc:
+        load_config(paths)
+    assert "Errno" not in exc.value.message + exc.value.hint
+    assert not list(paths.home.glob("*.tmp"))
+
+
+def test_a_read_only_file_says_how_to_unlock_it(paths):
+    import os
+    import stat
+
+    cfg = load_config(paths)
+    paths.config_file.chmod(stat.S_IREAD)
+    try:
+        if os.name != "nt":
+            pytest.skip("replacing a read-only file is allowed on Linux")
+        with pytest.raises(ConfigError) as exc:
+            update_config(cfg, {"ui": {"hotkey": "Ctrl+Alt+K"}}, paths)
+        assert "read-only" in exc.value.hint and "Properties" in exc.value.hint
+        assert exc.value.hint in exc.value.details["errors"]["config"]  # what Settings shows
+    finally:
+        paths.config_file.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+def test_read_config_writes_nothing(paths):
+    old = b"schema_version = 1\n[ui]\nhotkey = 'Ctrl+Alt+K'\n"
+    _write(paths, old)
+    assert config_mod.read_config(paths).ui.hotkey == "Ctrl+Alt+K"
+    assert paths.config_file.read_bytes() == old

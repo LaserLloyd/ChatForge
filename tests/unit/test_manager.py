@@ -322,7 +322,8 @@ async def test_supervisor_not_installed_error_maps_state(tmp_path) -> None:
     with pytest.raises(LLMError) as ei:
         await mgr.ensure_loaded(QWEN)
     assert ei.value.code == "model_loading_failed"
-    assert ei.value.action == "open_settings" and "not_installed" in ei.value.hint
+    assert ei.value.action == "open_settings" and ei.value.hint == "missing Install it"
+    assert ei.value.details["ovms_code"] == "not_installed"
 
 
 async def test_aclose_unloads_and_records_state(tmp_path) -> None:
@@ -392,7 +393,7 @@ async def test_real_supervisor_crash_then_reload(tmp_path) -> None:
 
     paths = Paths.from_home(tmp_path / "home")
     (paths.models_dir / "Test" / "Chat-A-int4-ov").mkdir(parents=True)
-    extra = ["--fake_load_s", "0.1", "--fake_crash_after_s", "1.0"]
+    extra = ["--fake_load_s", "0.1", "--fake_crash_after_s", "4.0"]
     cfg = validate_config({"local": {"extra_args": extra}})
     sup = OvmsSupervisor(
         paths.runtime_dir / "ovms.exe",
@@ -410,7 +411,7 @@ async def test_real_supervisor_crash_then_reload(tmp_path) -> None:
                 await asyncio.sleep(0.05)
         assert sup.crashed and mgr.status()["error"]
         async with mgr.lease(QWEN) as base:  # the next request reloads once
-            async with httpx.AsyncClient(trust_env=False) as http:
+            async with httpx.AsyncClient(trust_env=False, verify=False) as http:
                 resp = await http.get(f"{base}/models")
             assert resp.status_code == 200
         assert first  # (the port may or may not be reused)
@@ -639,3 +640,55 @@ async def test_start_runs_the_precompiler_only_with_a_registry(tmp_path) -> None
     mgr3, _, _ = make_manager(tmp_path, registry=object(), precompile=False)
     await mgr3.start()
     assert mgr3.precompiler is None
+
+
+# --- failures on a real PC ------------------------------------------------- #
+
+
+async def test_an_npu_nobody_could_confirm_gives_way_to_the_cpu(tmp_path, monkeypatch) -> None:
+    from chatforge.runtime import manager as manager_mod
+    from chatforge.runtime import npu_detect
+
+    npu_detect.reset()
+    monkeypatch.setattr(manager_mod, "is_windows_host", lambda: True)
+    monkeypatch.setattr(npu_detect, "wait", lambda _s: True)  # the query failed: unknown
+    sup = DeviceStub(fail_on=("NPU",))
+    mgr, _, _ = make_manager(tmp_path, sup)
+    assert await mgr.ensure_loaded(QWEN)
+    assert [s.device for s in sup.starts] == ["NPU", "CPU"]
+    assert mgr.status()["device_fallback"]["to"] == "CPU"
+    assert "slower" in mgr.status()["device_fallback"]["reason"]
+
+
+async def test_a_confirmed_npu_is_not_given_up(tmp_path, monkeypatch) -> None:
+    from chatforge.runtime import manager as manager_mod
+    from chatforge.runtime import npu_detect
+
+    monkeypatch.setattr(manager_mod, "is_windows_host", lambda: True)
+    monkeypatch.setattr(npu_detect, "wait", lambda _s: True)
+    monkeypatch.setattr(npu_detect, "_cached", npu_detect.NpuProbe(True, "present"))
+    sup = DeviceStub(fail_on=("NPU",))
+    mgr, _, _ = make_manager(tmp_path, sup)
+    with pytest.raises(LLMError):
+        await mgr.ensure_loaded(QWEN)
+    assert [s.device for s in sup.starts] == ["NPU"]
+
+
+async def test_a_damaged_runtime_counts_as_not_installed(tmp_path) -> None:
+    from chatforge.runtime import ovms_install
+
+    fail = OvmsError("It is damaged.", code="exited", hint="Again.", details={"blame": "runtime"})
+    mgr, _, _ = make_manager(tmp_path, StubSupervisor(fail=fail))
+    ovms_install.install_dir(tmp_path / "home" / "runtime").mkdir(parents=True)
+    with pytest.raises(LLMError) as ei:
+        await mgr.ensure_loaded(QWEN)
+    assert ei.value.hint == "It is damaged. Again." and ei.value.action == "open_settings"
+    assert ovms_install.damaged_files(tmp_path / "home" / "runtime")
+
+
+async def test_an_unexpected_failure_shows_no_class_name(tmp_path) -> None:
+    mgr, _, _ = make_manager(tmp_path, StubSupervisor(fail=KeyError("versions")))
+    with pytest.raises(LLMError) as ei:
+        await mgr.ensure_loaded(QWEN)
+    assert "KeyError" not in ei.value.hint and "Try again" in ei.value.hint
+    assert "KeyError" not in mgr.status()["error"]

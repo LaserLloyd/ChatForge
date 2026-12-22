@@ -27,11 +27,15 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from chatforge.runtime import trouble
+
 log = logging.getLogger(__name__)
 
 __all__ = [
     "DEFAULT_HF_ENDPOINT",
     "HfSearch",
+    "error_from_status",
+    "host_of",
     "ModelError",
     "RepoFile",
     "RepoMeta",
@@ -44,8 +48,16 @@ __all__ = [
 
 DEFAULT_HF_ENDPOINT: Final = "https://huggingface.co"
 
+
+def host_of(endpoint: str) -> str:
+    """The host name of an endpoint URL, as the messages name it."""
+    return urlsplit(endpoint).hostname or "huggingface.co"
+
+
 _DEFAULT_TIMEOUT_S: Final = 30.0
 _MAX_RATE_LIMIT_RETRIES: Final = 3
+#: How often a 5xx answer is asked again (seconds apart, so a short wobble goes unnoticed).
+_MAX_SERVER_ERROR_RETRIES: Final = 2
 _MAX_RETRY_SLEEP_S: Final = 30.0
 _MAX_TREE_PAGES: Final = 20
 _MAX_SEARCH_LIMIT: Final = 100
@@ -97,6 +109,32 @@ class ModelError(Exception):
             "hint": self.hint,
             "action": self.action,
         }
+
+
+def error_from_status(
+    status: int, host: str, *, code: str, details: dict[str, Any] | None = None
+) -> ModelError:
+    """The :class:`ModelError` for an HTTP error answer, in plain words."""
+    told = trouble.explain_status(status, host)
+    hint = told.hint
+    if status in (401, 403):
+        hint = (
+            f"If this model needs you to accept a licence, do that on its {host} page. Otherwise "
+            "a work or school network may be blocking the download: use another network. Then "
+            "try again."
+        )
+    elif status == 404:
+        hint = (
+            "The model may have been renamed or removed. Choose another one in Settings > "
+            "Models, or install the newest version of ChatForge."
+        )
+    return ModelError(
+        told.message,
+        code=code,
+        hint=hint,
+        action="retry" if told.retry else None,
+        details={"status": status, **(details or {})},
+    )
 
 
 @dataclass(frozen=True)
@@ -335,7 +373,9 @@ class HfSearch:
         self._endpoint = (endpoint or DEFAULT_HF_ENDPOINT).rstrip("/")
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(
-            timeout=httpx.Timeout(_DEFAULT_TIMEOUT_S), follow_redirects=True
+            timeout=httpx.Timeout(_DEFAULT_TIMEOUT_S),
+            follow_redirects=True,
+            verify=trouble.tls_context(),
         )
         self._token = token
         self._sleep = sleep or asyncio.sleep
@@ -369,8 +409,8 @@ class HfSearch:
     ) -> tuple[Any, str | None]:
         """One page of a JSON endpoint plus the same-origin ``rel="next"`` URL.
 
-        429s are retried a bounded number of times, honouring ``Retry-After``
-        (capped). ``path`` is what gets logged, never the full URL, because the
+        429s and 5xx answers are retried a bounded number of times, honouring
+        ``Retry-After`` (capped). ``path`` is what gets logged, never the full URL, because the
         query carries the user's search terms.
         """
         target = url or f"{self._endpoint}{path}"
@@ -382,18 +422,26 @@ class HfSearch:
                     target, params=None if url else params, headers=self._headers()
                 )
             except httpx.HTTPError as exc:
+                log.warning("hf.unreachable path=%s error=%s: %s", path, type(exc).__name__, exc)
+                told = trouble.explain_transport(exc, host_of(self._endpoint))
                 raise ModelError(
-                    f"HuggingFace request to {path} failed: {type(exc).__name__}: {exc}",
-                    code="unreachable",
-                    hint="Check your internet connection and try again.",
-                    action="retry",
+                    told.message, code="unreachable", hint=told.hint, action="retry"
                 ) from exc
-            if response.status_code == 429 and attempt < _MAX_RATE_LIMIT_RETRIES:
+            status = response.status_code
+            if (status == 429 and attempt < _MAX_RATE_LIMIT_RETRIES) or (
+                status >= 500 and attempt < _MAX_SERVER_ERROR_RETRIES
+            ):
                 wait = min(
                     _retry_after_seconds(response.headers.get("Retry-After"), backoff),
                     _MAX_RETRY_SLEEP_S,
                 )
-                log.warning("hf.rate_limited path=%s attempt=%d wait_s=%.1f", path, attempt, wait)
+                log.warning(
+                    "hf.retrying path=%s status=%d attempt=%d wait_s=%.1f",
+                    path,
+                    status,
+                    attempt,
+                    wait,
+                )
                 await self._sleep(wait)
                 backoff = min(backoff * 2, _MAX_RETRY_SLEEP_S)
                 continue
@@ -404,8 +452,13 @@ class HfSearch:
         try:
             payload = response.json()
         except ValueError as exc:
+            log.warning("hf.not_json path=%s", path)
+            told = trouble.web_page_instead(host_of(self._endpoint))
             raise ModelError(
-                f"HuggingFace returned non-JSON for {path}", code="upstream_error"
+                told.message.replace("the file", "an answer"),
+                code="upstream_error",
+                hint=told.hint,
+                action="retry",
             ) from exc
         return payload, _next_page_url(response.headers.get("Link"), endpoint=self._endpoint)
 
@@ -414,36 +467,11 @@ class HfSearch:
         status = response.status_code
         if status < 400:
             return
-        details = {"status": status, "path": path}
-        if status in (401, 403):
-            raise ModelError(
-                f"HuggingFace refused access to {path} (HTTP {status}): the repository is "
-                "gated or private.",
-                code="gated_repo",
-                hint="Open the model page on huggingface.co and accept its licence.",
-                details=details,
-            )
-        if status == 404:
-            raise ModelError(
-                f"HuggingFace has no such repository or file: {path}",
-                code="not_found",
-                details=details,
-            )
-        if status == 429:
-            raise ModelError(
-                "HuggingFace rate-limited this client and kept doing so after "
-                f"{_MAX_RATE_LIMIT_RETRIES} retries.",
-                code="rate_limit",
-                hint="Wait a few minutes and try again.",
-                action="retry",
-                details=details,
-            )
-        raise ModelError(
-            f"HuggingFace returned HTTP {status} for {path}",
-            code="upstream_error",
-            action="retry",
-            details=details,
+        log.warning("hf.refused path=%s status=%d", path, status)
+        code = {401: "gated_repo", 403: "gated_repo", 404: "not_found", 429: "rate_limit"}.get(
+            status, "upstream_error"
         )
+        raise error_from_status(status, host_of(self._endpoint), code=code, details={"path": path})
 
     # -- public API -----------------------------------------------------
 

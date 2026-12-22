@@ -43,18 +43,25 @@ def test_webview2_and_vcredist_verdicts():
     assert doctor.check_webview2(None).status == "fail"
     assert doctor.check_vcredist(True, "v14.50.35719.00").detail == "v14.50.35719.00"
     assert doctor.check_vcredist(False, None).status == "fail"
-    assert "winget" in doctor.check_vcredist(False, None).detail
+    detail = doctor.check_vcredist(False, None).detail
+    assert "winget" in detail and "https://aka.ms/" in detail  # with and without a terminal
 
 
 def test_npu_verdicts():
     assert doctor.check_npu(["Intel(R) AI Boost [OK]"]).status == "pass"
-    assert doctor.check_npu(["Some GPU"]).status == "fail"
-    assert doctor.check_npu([]).status == "fail"
+    # No NPU is no fault: the models run on the CPU.
+    for devices in (["Some GPU"], []):
+        check = doctor.check_npu(devices)
+        assert check.status == "warn" and "CPU (slower)" in check.detail
     assert doctor.check_npu(None).status == "warn"
+    broken = doctor.check_npu(["Intel(R) AI Boost [Error]"])
+    assert broken.status == "warn" and "driver" in broken.detail
 
 
 def test_ovms_verdicts():
-    assert doctor.check_ovms({"installed": False}).status == "fail"
+    missing = doctor.check_ovms({"installed": False})
+    assert missing.status == "fail" and 'press "Set up local AI"' in missing.detail
+    assert "damaged" in doctor.check_ovms({"installed": False, "damaged": ["x.dll"]}).detail
     good = {
         "installed": True,
         "version": "2026.4.0",
@@ -316,3 +323,24 @@ def test_local_model_checks_with_a_cloud_provider_selected(tmp_path):
     model, npu, compiled = doctor.local_model_checks(empty, cfg, catalog=catalog)
     assert model.status == "pass" and "no local model installed" in model.detail
     assert compiled.status == "pass" and npu.status == "pass"
+
+
+def test_the_doctor_does_not_migrate_the_settings_file(chatforge_home):
+    from chatforge.paths import Paths
+
+    paths = Paths.from_home(chatforge_home)
+    old = "schema_version = 1\n[ui]\nhotkey = 'Ctrl+Alt+K'\n"
+    paths.config_file.write_text(old, encoding="utf-8")
+    cfg, check = doctor.load_config_readonly(paths)
+    assert check.status == "pass" and cfg.ui.hotkey == "Ctrl+Alt+K"
+    assert paths.config_file.read_text(encoding="utf-8") == old
+    assert [p.name for p in chatforge_home.iterdir()] == ["config.toml"]
+
+
+def test_diagnostics_survive_a_settings_file_that_is_no_text(chatforge_home):
+    from chatforge.config import validate_config
+    from chatforge.paths import Paths
+
+    paths = Paths.from_home(chatforge_home)
+    paths.config_file.write_bytes(b"\xff\xfe\x00\x9d")
+    assert "[config.toml]" in doctor.diagnostics_report(paths, validate_config({}))

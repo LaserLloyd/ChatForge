@@ -12,13 +12,17 @@ Layers, highest priority first: init kwargs, environment (``CHATFORGE_<SECTION>_
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import contextvars
 import copy
+import errno
 import fnmatch
+import locale
 import logging
 import os
 import re
+import shutil
 import sys
 import time
 import tomllib
@@ -871,17 +875,54 @@ def _build(raw: dict[str, Any]) -> AppConfig:
         _RAW_TOML.reset(token)
 
 
+#: ``ConfigError.code`` when the file is there but could not be read (locked, no access). Its
+#: contents may be fine, so it is never replaced.
+UNREADABLE = "config_unreadable"
+
+
+def _read_bytes(path: Path) -> bytes:
+    for delay in _LOCK_RETRY_S:
+        try:
+            return path.read_bytes()
+        except PermissionError:  # antivirus / indexer / backup briefly holding it
+            time.sleep(delay)
+        except OSError:
+            break
+    return path.read_bytes()
+
+
+def _decode(data: bytes) -> str:
+    """The text of a settings file, also as older editors save it: with a byte-order mark, as
+    UTF-16, or in the PC's own character set. Raises ``ValueError`` when it is no text."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        if b"\x00" in data:
+            raise
+        return data.decode(locale.getencoding())
+
+
 def _read_raw(path: Path) -> dict[str, Any]:
     try:
-        return tomllib.loads(path.read_text(encoding="utf-8-sig"))
-    except tomllib.TOMLDecodeError as exc:
+        return tomllib.loads(_decode(_read_bytes(path)))
+    except OSError as exc:
+        _log.warning("could not read %s: %s", path, exc)
+        message = "The settings file could not be read, so nothing was changed."
+        hint = f"Another program may be using {path}. Close that program, then try again."
+        raise ConfigError(
+            message,
+            code=UNREADABLE,
+            hint=hint,
+            details={"errors": {"config": f"{message} {hint}"}},
+        ) from None
+    except ValueError as exc:  # TOMLDecodeError and UnicodeDecodeError
         raise ConfigError(
             f"config.toml is not valid TOML: {exc}",
             hint=f"Fix or delete {path}.",
             details={"errors": {"config": str(exc)}},
         ) from None
-    except OSError as exc:
-        raise ConfigError(f"Could not read {path}: {exc}") from None
 
 
 def _strip_none(value: Any) -> Any:
@@ -915,7 +956,7 @@ def save_config(cfg: AppConfig, paths: Paths) -> None:
             os.fsync(handle.fileno())
     except OSError as exc:
         _unlink_quiet(tmp)
-        raise ConfigError(f"Could not save {target}: {exc}") from None
+        raise _save_error(target, exc) from None
     last: OSError | None = None
     for attempt in range(5):
         try:
@@ -928,13 +969,40 @@ def save_config(cfg: AppConfig, paths: Paths) -> None:
             last = exc
             break
     _unlink_quiet(tmp)
-    raise ConfigError(f"Could not save {target}: {last}")
+    raise _save_error(target, last)
+
+
+def _save_error(target: Path, exc: OSError | None) -> ConfigError:
+    """Why the settings could not be written, and what to do about it."""
+    _log.warning("could not save %s: %s", target, exc)
+    message = "Your settings could not be saved."
+    if exc is not None and (exc.errno == errno.ENOSPC or getattr(exc, "winerror", 0) in (39, 112)):
+        hint = "The disk is full. Free some space, then try again."
+    elif target.exists() and not os.access(target, os.W_OK):
+        hint = (
+            f"The settings file is marked read-only. In File Explorer, right-click {target}, "
+            "choose Properties, clear Read-only, then try again."
+        )
+    else:
+        hint = (
+            f"Another program, or a rule on this PC, is blocking {target}. Wait a moment, then "
+            "try again."
+        )
+    return ConfigError(
+        message,
+        code="config_not_saved",
+        hint=hint,
+        details={"errors": {"config": f"{message} {hint}"}},
+    )
 
 
 def _unlink_quiet(path: Path) -> None:
     with contextlib.suppress(OSError):
         path.unlink()
 
+
+#: Waits between attempts to read a locked settings file.
+_LOCK_RETRY_S = (0.05, 0.1, 0.2, 0.4)
 
 #: How many ``config.toml.<time>.bad`` backups of broken files are kept.
 BAD_BACKUPS_KEPT = 5
@@ -977,6 +1045,8 @@ def migrate_raw(raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     it holds and is marked as asked; the StudioForge row loses its saved ``key_required =
     false`` (a key is needed whenever the server is not on this PC).
     """
+    if not raw:  # an empty file (a crash while it was written) says nothing: a new install
+        return {"schema_version": SCHEMA_VERSION}, False
     try:
         version = int(raw.get("schema_version", 1))
     except (TypeError, ValueError):
@@ -1024,19 +1094,133 @@ def _enable_new_tools(raw: dict[str, Any], added: tuple[str, ...]) -> None:
             tools["enabled"] = enabled + [t for t in added if t not in enabled]
 
 
+_load_notice: str | None = None
+
+
+def take_load_notice() -> str | None:
+    """What :func:`load_config` had to do to a broken settings file, in words for the user (once:
+    the next call returns ``None``). The app shows it, or settings would change silently."""
+    global _load_notice
+    notice, _load_notice = _load_notice, None
+    return notice
+
+
+def _notice(text: str) -> None:
+    global _load_notice
+    _load_notice = text
+    _log.warning("settings: %s", text)
+
+
+def _forget(raw: dict[str, Any], loc: tuple[Any, ...]) -> str | None:
+    """Remove the setting at a validation error's ``loc`` from ``raw``; its dotted name, or
+    ``None`` when there is nothing there to remove. Something required that is missing takes
+    the table it is missing from with it (a provider without an address)."""
+    node: Any = raw
+    parent: tuple[Any, Any] | None = None
+    names: list[str] = []
+    for part in loc:
+        there = (isinstance(node, dict) and part in node) or (
+            isinstance(node, list) and isinstance(part, int) and part < len(node)
+        )
+        if not there:
+            break
+        parent = (node, part)
+        names.append(str(part))
+        node = node[part]
+    if parent is None:
+        return None
+    del parent[0][parent[1]]
+    return ".".join(names)
+
+
+def _salvage(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]] | None:
+    """``raw`` without the settings that do not validate, and their names; ``None`` when that
+    does not make it valid. One wrong value must not cost every other setting."""
+    raw = copy.deepcopy(raw)
+    dropped: list[str] = []
+    for _ in range(50):
+        try:
+            validate_config(raw)
+            return raw, dropped
+        except ValidationError as exc:
+            name = _forget(raw, exc.errors()[0]["loc"])
+            if name is None:
+                return None
+            dropped.append(name)
+    return None
+
+
+def _save_or_carry_on(cfg: AppConfig, paths: Paths) -> None:
+    """At start-up a settings file that cannot be written must not stop the app."""
+    try:
+        save_config(cfg, paths)
+    except ConfigError as exc:
+        _notice(f"{exc.message} {exc.hint or ''}".strip())
+
+
+def _recover(paths: Paths, exc: ConfigError) -> AppConfig:
+    """Settings to run with when ``config.toml`` is broken: what can be kept of it, else the
+    defaults. The broken file is kept beside it as ``config.toml.<time>.bad``."""
+    path = paths.config_file
+    if exc.code == UNREADABLE:
+        _notice(
+            "Your settings file is in use by another program, so ChatForge started with its "
+            "standard settings. Your own are untouched: close that program, then restart ChatForge."
+        )
+        return _build({})
+    bad = _unused_bad_name(path)
+    kept: tuple[dict[str, Any], list[str]] | None = None
+    with contextlib.suppress(ConfigError):
+        kept = _salvage(migrate_raw(_read_raw(path))[0])
+    if kept is not None and not kept[1]:  # the file is fine: an environment variable is not
+        _notice(f"A CHATFORGE_ environment variable was ignored. {exc.message}")
+        return validate_config(kept[0])
+    try:
+        shutil.copyfile(path, bad)
+        _prune_backups(path)
+        where = f" The old file is kept as {bad.name}."
+    except OSError:
+        where = ""
+    _log.warning("config.toml was invalid (%s); copied to %s", exc, bad)
+    raw, dropped = kept if kept is not None else ({}, [])
+    if kept is not None:
+        _notice(
+            "Some settings were not valid and are back to their standard values: "
+            f"{', '.join(dropped)}.{where}"
+        )
+    else:
+        _notice(
+            "Your settings file was damaged, so ChatForge started with its standard settings."
+            f"{where}"
+        )
+    _save_or_carry_on(validate_config(raw), paths)
+    return _build(raw)
+
+
+def read_config(paths: Paths) -> AppConfig:
+    """``config.toml`` plus env overrides, without writing anything (the doctor). Raises
+    :class:`ConfigError`."""
+    return _build(migrate_raw(_read_raw(paths.config_file))[0])
+
+
 def load_config(paths: Paths, *, recover: bool = False) -> AppConfig:
     """Load ``config.toml`` (creating it with defaults when missing) plus env overrides.
 
     Unknown keys are logged as one warning and ignored. A file that does not parse or
-    validate raises :class:`ConfigError`; with ``recover=True`` it is instead renamed to
-    ``config.toml.<time>.bad`` and defaults are written, so an autostarted tray app never dies on a
-    typo.
+    validate raises :class:`ConfigError`; with ``recover=True`` it is copied to
+    ``config.toml.<time>.bad`` and only the settings that are wrong go back to their defaults
+    (all of them when it is no TOML at all), so an autostarted tray app never dies on a typo.
+    Nor does it on a file that cannot be read or written. :func:`take_load_notice` says what
+    happened.
     """
     paths.home.mkdir(parents=True, exist_ok=True)
     path = paths.config_file
     if not path.exists():
         # Env overrides are applied to the returned object only, never written to the file.
-        save_config(validate_config({}), paths)
+        if recover:
+            _save_or_carry_on(validate_config({}), paths)
+        else:
+            save_config(validate_config({}), paths)
         return _build({})
     try:
         raw = _read_raw(path)
@@ -1050,13 +1234,7 @@ def load_config(paths: Paths, *, recover: bool = False) -> AppConfig:
     except ConfigError as exc:
         if not recover:
             raise
-        bad = _unused_bad_name(path)
-        with contextlib.suppress(OSError):
-            os.replace(path, bad)
-            _prune_backups(path)
-        _log.warning("config.toml was invalid (%s); moved to %s and reset to defaults", exc, bad)
-        save_config(validate_config({}), paths)
-        return _build({})
+        return _recover(paths, exc)
     unknown = find_unknown_keys(raw)
     if unknown:
         _log.warning("ignoring unknown keys in config.toml: %s", ", ".join(sorted(unknown)))
@@ -1197,7 +1375,9 @@ def update_config(
             # Migrated like load_config does, so a save never writes the new schema version
             # over an un-migrated file (that would skip the migration for good).
             disk_base = validate_config(migrate_raw(_read_raw(paths.config_file))[0])
-        except (ConfigError, ValidationError):
+        except (ConfigError, ValidationError) as exc:
+            if getattr(exc, "code", None) == UNREADABLE:
+                raise  # it may hold settings this session never saw: do not write over it
             disk_base = cfg
     save_config(apply(disk_base), paths)
 

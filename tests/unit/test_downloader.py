@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from chatforge.models import downloader as downloader_mod
@@ -91,6 +92,11 @@ class Env:
         part = _part_path(dest)
         part.write_bytes(data)
         return part
+
+
+@pytest.fixture(autouse=True)
+def _no_lock_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(downloader_mod.trouble, "LOCK_RETRY_S", (0.0, 0.0, 0.0))
 
 
 @pytest.fixture
@@ -246,7 +252,7 @@ async def test_size_mismatch_fails_and_discards(env: Env) -> None:
     env.file(BIN).listed_size = len(BIN_BYTES) + 5
     group = await run(env.make())
     assert group["status"] == "failed"
-    assert "size mismatch" in group["error"]
+    assert group["error_code"] == "size_mismatch"
     assert not (env.model_dir / BIN).exists()
     assert not _part_path(env.model_dir / BIN).exists()
     assert read_sidecar(env.model_dir) is None
@@ -260,7 +266,7 @@ async def test_sha_mismatch_fails_and_deletes_partial(env: Env) -> None:
     env.file(BIN).serve = bytes(corrupt)
     group = await run(env.make())
     assert group["status"] == "failed"
-    assert "sha256 mismatch" in group["error"]
+    assert group["error_code"] == "checksum_mismatch" and "damaged" in group["error"]
     assert not (env.model_dir / BIN).exists()
     assert not _part_path(env.model_dir / BIN).exists()
     assert len(env.fake.resolve_requests(BIN)) == 1
@@ -302,7 +308,7 @@ async def test_retries_are_bounded(env: Env) -> None:
     group = await run(env.make())
     assert group["status"] == "failed"
     assert len(env.fake.resolve_requests(BIN)) == downloader_mod.DOWNLOAD_MAX_ATTEMPTS
-    assert "HTTP 503" in group["error"]
+    assert "having problems" in group["error"] and "again" in group["error_hint"]
 
 
 # -- cancel, pause, lock -------------------------------------------------------
@@ -355,7 +361,7 @@ async def test_part_lock_contention_refuses_second_writer(env: Env) -> None:
     with _PartFile(_part_path(dest)):
         group = await run(env.make())
     assert group["status"] == "failed"
-    assert "another process is writing" in group["error"]
+    assert "Another copy of ChatForge" in group["error"]
     assert env.fake.resolve_requests(BIN) == []
     assert not dest.exists()
 
@@ -581,3 +587,193 @@ def test_the_hf_token_is_registered_as_a_secret(env: Env) -> None:
         f"Authorization failed for {logging_setup._REDACTED}"
     )
     logging_setup._secret_values.discard(token)
+
+
+# -- what goes wrong on a real PC: plain words, and trying again works ----------
+
+
+async def again(dl: Downloader) -> dict[str, Any]:
+    await dl.enqueue(REPO)
+    await asyncio.wait_for(dl.join(GID), 10)
+    group = dl.get(GID)
+    assert group is not None
+    return group
+
+
+def fail_requests(env: Env, monkeypatch: pytest.MonkeyPatch, answer: Any) -> None:
+    def resolve(_request: httpx.Request) -> httpx.Response:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer()
+
+    monkeypatch.setattr(env.fake, "_resolve", resolve)
+
+
+def sign_in_page() -> httpx.Response:
+    return httpx.Response(200, headers={"Content-Type": "text/html"}, content=b"<html></html>")
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "says"),
+    [
+        (httpx.ConnectError("[Errno 11001] getaddrinfo failed"), "network", "could not connect"),
+        (httpx.ConnectError("CERTIFICATE_VERIFY_FAILED"), "certificate", "secure connection"),
+        (lambda: httpx.Response(403), "gated_repo", "refused the download"),
+        (sign_in_page, "web_page", "sent a web page"),
+    ],
+)
+async def test_a_failure_is_explained_and_trying_again_works(
+    env: Env, monkeypatch: pytest.MonkeyPatch, answer: Any, code: str, says: str
+) -> None:
+    dl = env.make()
+    with monkeypatch.context() as m:
+        fail_requests(env, m, answer)
+        group = await run(dl)
+    assert group["status"] == "failed" and group["error_code"] == code
+    assert says in group["error"] and "again" in group["error_hint"]
+    assert "Error" not in group["error"] and "HTTP" not in group["error"]
+    # The reason survives a restart, and so does the way out of it.
+    await dl.aclose()
+    second = env.make()
+    await second.start()
+    assert second.get(GID)["error_hint"] == group["error_hint"]
+    assert (await again(second))["status"] == "completed"
+    assert_all_published(env)
+
+
+async def test_a_sign_in_page_keeps_the_partial(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    part = env.put_part(BIN, BIN_BYTES[:20_000])
+    dl = env.make()
+    with monkeypatch.context() as m:
+        fail_requests(env, m, sign_in_page)
+        assert (await run(dl))["status"] == "failed"
+    assert part.read_bytes() == BIN_BYTES[:20_000]
+    assert (await again(dl))["status"] == "completed"
+    assert env.fake.resolve_requests(BIN)[-1].headers["Range"] == "bytes=20000-"
+
+
+async def test_a_bad_partial_starts_over_by_itself(env: Env) -> None:
+    env.put_part(BIN, b"\0" * 20_000)
+    group = await run(env.make())
+    assert group["status"] == "completed"
+    ranges = [r.headers.get("Range") for r in env.fake.resolve_requests(BIN)]
+    assert ranges == ["bytes=20000-", None]
+    assert_all_published(env)
+
+
+async def test_a_repository_that_changed_is_listed_again(env: Env) -> None:
+    env.file(BIN).listed_size = 5
+    dl = env.make()
+    assert (await run(dl))["error_code"] == "size_mismatch"
+    env.file(BIN).listed_size = None
+    await dl.resume(GID)  # the Resume button; the old list would fail for ever
+    await asyncio.wait_for(dl.join(GID), 10)
+    assert dl.get(GID)["status"] == "completed"
+    assert_all_published(env)
+
+
+async def test_a_full_disk_while_writing_keeps_the_partial(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dl = env.make()
+    with monkeypatch.context() as m:
+
+        def full(_self: Any, _chunk: bytes) -> None:
+            raise OSError(28, "No space left on device")
+
+        m.setattr(_PartFile, "write", full)
+        group = await run(dl)
+    assert group["error_code"] == "disk_full" and "is full" in group["error"]
+    assert (await again(dl))["status"] == "completed"
+
+
+async def test_an_antivirus_lock_on_a_finished_file(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real, failures = os.replace, [2]
+
+    def replace(src: Any, dst: Any) -> None:
+        if Path(dst).name == BIN and failures[0]:
+            failures[0] -= 1
+            raise PermissionError(13, "Access is denied")
+        real(src, dst)
+
+    monkeypatch.setattr(downloader_mod.trouble.os, "replace", replace)
+    failures[0] = 1000
+    dl = env.make()
+    group = await run(dl)
+    assert group["error_code"] == "publish_failed" and "Errno" not in group["error"]
+    failures[0] = 2  # it lets go after a moment
+    assert (await again(dl))["status"] == "completed"
+    assert len(env.fake.resolve_requests(BIN)) == 1  # nothing was downloaded twice
+
+
+async def test_a_download_that_stops_late_is_not_a_whole_model(env: Env) -> None:
+    """The four required files alone load and then answer nonsense."""
+    late = env.repo.files["tokenizer_config.json"] = FakeFile(b"{}", lfs=False)
+    late.server_errors = 99
+    dl = env.make()
+    assert (await run(dl))["status"] == "failed"
+    rec = Registry(env.models, env.cache).get(REPO)
+    assert rec is not None and not rec.complete and rec.missing == ["tokenizer_config.json"]
+    late.server_errors = 0
+    assert (await again(dl))["status"] == "completed"
+    assert Registry(env.models, env.cache).get(REPO).complete
+    assert not list(env.model_dir.glob(".chatforge-download*"))
+
+
+async def test_a_cancelled_download_leaves_no_empty_folder(env: Env) -> None:
+    env.repo.files = {BIN: env.file(BIN)}
+    env.file(BIN).hang_after = 5000
+    dl = env.make()
+    await dl.start()
+    await dl.enqueue(REPO)
+    await asyncio.wait_for(env.file(BIN).hung.wait(), 10)
+    await dl.cancel(GID)
+    assert not env.model_dir.exists()
+
+
+async def test_cancel_right_after_enqueue_can_be_started_again(env: Env) -> None:
+    dl = env.make()
+    await dl.start()
+    await dl.enqueue(REPO)
+    await dl.cancel(GID)  # before the task took its first step
+    assert dl.get(GID)["status"] == "canceled"
+    assert (await again(dl))["status"] == "completed"
+
+
+async def test_resume_fetches_a_finished_file_that_was_deleted(env: Env) -> None:
+    env.file("openvino_tokenizer.bin").hang_after = 100
+    dl = env.make()
+    await dl.start()
+    await dl.enqueue(REPO)
+    await asyncio.wait_for(env.file("openvino_tokenizer.bin").hung.wait(), 10)
+    await dl.pause(GID)
+    (env.model_dir / BIN).unlink()
+    env.file("openvino_tokenizer.bin").hang_after = None
+    await dl.resume(GID)
+    await asyncio.wait_for(dl.join(GID), 10)
+    assert dl.get(GID)["status"] == "completed"
+    assert_all_published(env)
+
+
+@pytest.mark.parametrize("text", ["", "{half", "[]", '{"groups": 5}', "\ufeff{}", "\x00\x00"])
+async def test_a_broken_downloads_file_is_ignored(env: Env, text: str) -> None:
+    env.downloads_file.parent.mkdir(parents=True, exist_ok=True)
+    env.downloads_file.write_text(text, encoding="utf-8")
+    assert (await run(env.make()))["status"] == "completed"
+
+
+async def test_a_waiter_that_goes_away_does_not_cost_the_partial(env: Env) -> None:
+    env.file(BIN).hang_after = 5000
+    dl = env.make()
+    await dl.start()
+    await dl.enqueue(REPO)
+    await asyncio.wait_for(env.file(BIN).hung.wait(), 10)
+    waiter = asyncio.create_task(dl.join(GID))
+    await asyncio.sleep(0)
+    waiter.cancel()
+    await asyncio.gather(waiter, return_exceptions=True)
+    await asyncio.sleep(0.05)
+    assert dl.get(GID)["status"] == "running"
+    assert _part_path(env.model_dir / BIN).stat().st_size == 5000

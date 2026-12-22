@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from chatforge.chat import conversation as store
 from chatforge.chat.conversation import Conversation
 
@@ -189,3 +191,65 @@ def test_context_start_is_saved_and_cleared(tmp_path) -> None:
         if value is not None:
             data["context_start_ts"] = value
         assert Conversation.from_json(data).context_start_ts is None
+
+
+def test_an_unreadable_conversation_never_replaces_an_earlier_one(tmp_path) -> None:
+    path = tmp_path / "conversation.json"
+    for i in range(store.BAD_KEPT + 3):
+        path.write_text(f"{{half {i}", encoding="utf-8")
+        assert len(store.load(path)) == 0
+        assert not path.exists()
+        if i == 1:
+            kept = {p.read_text(encoding="utf-8") for p in tmp_path.glob("*.bad")}
+            assert kept == {"{half 0", "{half 1"}
+    assert len(list(tmp_path.glob("*.bad"))) == store.BAD_KEPT
+
+
+def test_a_byte_order_mark_is_no_damage(tmp_path) -> None:
+    path = tmp_path / "conversation.json"
+    path.write_text(store.serialize(turns(2)), encoding="utf-8-sig")
+    assert len(store.load(path)) == 4
+
+
+@pytest.mark.parametrize("raw", [b"", b"\x00" * 40, b"\xff\xfe\x00", b"[]", b'{"messages": 3}'])
+def test_damage_of_every_kind_starts_empty_and_keeps_the_file(tmp_path, raw) -> None:
+    path = tmp_path / "conversation.json"
+    path.write_bytes(raw)
+    assert len(store.load(path)) == 0
+    assert (tmp_path / "conversation.json.bad").read_bytes() == raw
+
+
+def test_a_short_lock_costs_neither_the_history_nor_the_save(tmp_path, monkeypatch) -> None:
+    from pathlib import Path
+
+    monkeypatch.setattr(store, "LOCK_RETRY_S", (0, 0, 0))
+    path = tmp_path / "conversation.json"
+    store.save(path, turns(2))
+    real_read, real_replace, failures = Path.read_text, store.os.replace, [2]
+
+    def locked(work):
+        def call(*a, **k):
+            if failures[0]:
+                failures[0] -= 1
+                raise PermissionError(13, "in use")
+            return work(*a, **k)
+
+        return call
+
+    monkeypatch.setattr(Path, "read_text", locked(real_read))
+    assert len(store.load(path)) == 4
+    monkeypatch.setattr(store.os, "replace", locked(real_replace))
+    failures[0] = 2
+    store.save(path, turns(3))
+    assert len(store.load(path)) == 6
+
+
+def test_tool_calls_of_the_wrong_shape_do_not_break_the_page(tmp_path) -> None:
+    messages = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "a", "tool_calls": ["x", {"id": "1", "function": "y"}]},
+        {"role": "assistant", "content": "b", "tool_calls": 5},
+    ]
+    conv = Conversation.from_json({"messages": messages})
+    assert conv.items()[1]["content"] == "a\n\nb"
+    conv.repair_tool_calls()

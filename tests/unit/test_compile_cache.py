@@ -231,3 +231,38 @@ def test_warm_variants_read_the_disk(tmp_path):
         cc.mark_compiled(d, device=device, max_prompt_len=length, **common)
     (cc.model_cache_root(tmp_path, MODEL) / "not-a-variant").mkdir()
     assert set(cc.warm_variants(tmp_path, MODEL)) == {"NPU|4096|2026.4.0", "GPU|4096|2026.4.0"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "{half",
+        "[1]",
+        '{"compiled": 5}',
+        '{"compiled": {"k": 5}}',
+        '{"compiled": null, "launch": []}',
+        '\ufeff{"compiled": "x"}',
+    ],
+)
+def test_a_damaged_state_file_reads_as_empty_and_is_repaired(tmp_path, text):
+    state = tmp_path / "state.json"
+    state.write_text(text, encoding="utf-8")
+    assert cc.expected_load_s(tmp_path / "c", state_file=state, key="k") > 0
+    cc.mark_compiled(
+        tmp_path / "c",
+        model_id="a/b",
+        device="NPU",
+        max_prompt_len=4096,
+        ovms_version="1",
+        load_s=3.0,
+        state_file=state,
+    )
+    assert json.loads(state.read_text(encoding="utf-8"))["compiled"]["a/b|NPU|4096|1"]
+
+
+def test_a_good_state_file_keeps_everything(tmp_path):
+    state = tmp_path / "state.json"
+    good = {"compiled": {"k": {"load_s": 3}}, "last_used": {"a/b": 5.0}, "other": [1]}
+    state.write_text(json.dumps(good), encoding="utf-8-sig")
+    assert cc.load_state(state) == good

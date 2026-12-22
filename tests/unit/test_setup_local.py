@@ -20,6 +20,7 @@ from chatforge.models.hf_search import HfSearch
 from chatforge.models.registry import Registry
 from chatforge.paths import Paths
 from chatforge.runtime.npu_detect import NpuProbe
+from chatforge.runtime.ovms_install import InstallError
 from chatforge.setup_local import LocalSetup
 from tests.fakes.hf_api import FakeFile, FakeHfApi
 from tests.fakes.hf_http_server import serve_fake_hf
@@ -50,6 +51,7 @@ class Harness:
         self.runtime_error: Exception | None = None
         self.npu = NpuProbe(False, "no Intel NPU (AI Boost) was found on this PC")
         self.free = BIG
+        self.vc_runtime: bool | None = True
         self.fake = FakeHfApi()
         self.repo = self.fake.add_repo(STARTER, starter_files(), license="apache-2.0")
         self.catalog = Catalog.load()
@@ -129,6 +131,7 @@ class Harness:
             probe_npu=self.probe,
             free_bytes=lambda _p: self.free,
             on_runtime_installed=self._runtime_hook,
+            vc_runtime_present=lambda: self.vc_runtime,
         )
         return self.setup
 
@@ -306,7 +309,9 @@ async def test_too_little_disk_stops_before_any_download(h: Harness) -> None:
 
 
 async def test_a_runtime_failure_is_reported_and_try_again_works(h: Harness) -> None:
-    h.runtime_error = RuntimeError("could not reach github.com")
+    h.runtime_error = InstallError(
+        "ChatForge could not connect to github.com.", code="network", hint="Check it, try again."
+    )
     await h.build()
     snap = await h.run_to_end()
     assert snap["phase"] == "error" and "github.com" in snap["failure"]["message"]
@@ -350,3 +355,121 @@ async def test_start_twice_runs_once(h: Harness) -> None:
     await h.setup.start()
     await asyncio.wait_for(asyncio.shield(h.setup._task), 20)
     assert h.installs == 1
+
+
+async def test_an_error_nobody_foresaw_shows_no_jargon(h: Harness) -> None:
+    h.runtime_error = KeyError("sha256")
+    await h.build()
+    failure = (await h.run_to_end())["failure"]
+    assert "unexpected problem" in failure["message"] and "Try again" in failure["hint"]
+    assert "sha256" not in str(failure) and "KeyError" not in str(failure)
+
+
+async def test_a_failed_npu_query_does_not_stop_the_setup(h: Harness) -> None:
+    setup = await h.build()
+
+    async def broken() -> NpuProbe:
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    setup._probe_npu = broken
+    snap = await h.run_to_end()
+    assert snap["phase"] == "done"
+    assert snap["device_note"]["label"] == "Runs on the NPU if one is found"
+
+
+async def test_a_missing_microsoft_component_is_said_before_the_download(h: Harness) -> None:
+    h.vc_runtime = False
+    await h.build()
+    failure = (await h.run_to_end())["failure"]
+    assert failure["code"] == "vcredist_missing" and "Visual C++" in failure["message"]
+    assert "https://aka.ms/" in failure["hint"] and "administrator" in failure["hint"]
+    assert h.installs == 0 and h.fake.requests == []
+    h.vc_runtime = True
+    assert (await h.run_to_end())["phase"] == "done"
+
+
+async def test_what_is_downloaded_already_is_not_asked_for_again_on_disk(h: Harness) -> None:
+    await h.build()
+    need = int((h.setup._entry().approx_gb or 1.0) * 1e9)
+    h.runtime = True
+    h.free = 2 * 1024**3 + need - 1  # one byte short for the whole model
+    assert (await h.run_to_end())["failure"]["code"] == "insufficient_disk"
+    part = h.paths.models_dir / "OpenVINO" / STARTER.split("/")[1] / "openvino_model.bin.part"
+    part.parent.mkdir(parents=True)
+    part.write_bytes(h.repo.files["openvino_model.bin"].content[:1000])
+    assert (await h.run_to_end())["phase"] == "done"
+
+
+async def test_cancel_while_the_file_list_is_read_downloads_nothing(h: Harness) -> None:
+    await h.build()
+    gate, real = asyncio.Event(), h.downloader._hf.repo_files
+
+    async def slow(repo: str) -> Any:
+        await gate.wait()
+        return await real(repo)
+
+    h.downloader._hf.repo_files = slow
+    await h.setup.start()
+    while h.setup.snapshot()["phase"] != "model":
+        await asyncio.sleep(0.01)
+    cancelling = asyncio.create_task(h.setup.cancel())
+    await asyncio.sleep(0.05)
+    gate.set()
+    assert (await asyncio.wait_for(cancelling, 10))["phase"] == "cancelled"
+    assert h.fake.resolve_requests() == []
+    assert (await h.run_to_end())["phase"] == "done"
+
+
+async def test_cancel_does_not_wait_for_a_server_that_never_answers(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chatforge import setup_local
+
+    monkeypatch.setattr(setup_local, "CANCEL_GRACE_S", 0.1)
+    await h.build()
+    real = h.downloader._hf.repo_meta
+
+    async def never(_repo: str) -> Any:
+        await asyncio.sleep(3600)
+
+    h.downloader._hf.repo_meta = never
+    await h.setup.start()
+    while h.setup.snapshot()["phase"] != "model":
+        await asyncio.sleep(0.01)
+    assert (await asyncio.wait_for(h.setup.cancel(), 5))["phase"] == "cancelled"
+    h.downloader._hf.repo_meta = real
+    assert (await h.run_to_end())["phase"] == "done"
+
+
+async def test_a_model_folder_with_a_missing_file_is_completed(h: Harness) -> None:
+    await h.build()
+    await h.run_to_end()
+    model_dir = h.paths.models_dir / "OpenVINO" / STARTER.split("/")[1]
+    (model_dir / "openvino_tokenizer.bin").unlink()
+    h.registry.scan()
+    assert h.setup.needed()  # the card is offered again
+    assert (await h.run_to_end())["phase"] == "done"
+    assert (model_dir / "openvino_tokenizer.bin").is_file()
+
+
+async def test_closed_in_the_middle_and_opened_again(h: Harness) -> None:
+    big = h.repo.files["openvino_model.bin"]
+    big.hang_after = 20_000
+    await h.build()
+    await h.setup.start()
+    await asyncio.wait_for(big.hung.wait(), 10)
+    await h.setup.aclose()
+    await h.downloader.aclose()
+    big.hang_after = None
+    await h.build()
+    assert h.setup.snapshot()["phase"] == "idle" and h.setup.needed()
+    assert (await h.run_to_end())["phase"] == "done"
+    assert h.fake.resolve_requests("openvino_model.bin")[-1].headers["Range"] == "bytes=20000-"
+    assert h.installs == 1
+
+
+async def test_a_runtime_that_loses_files_right_after_install(h: Harness) -> None:
+    setup = await h.build()
+    setup._runtime_installed = lambda: False
+    failure = (await h.run_to_end())["failure"]
+    assert failure["code"] == "runtime_damaged" and "antivirus" in failure["hint"]

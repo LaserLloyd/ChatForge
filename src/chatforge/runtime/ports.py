@@ -124,6 +124,16 @@ def find_port_holder(port: int) -> PortHolder:
     return holder
 
 
+def _any_port(host: str) -> int | None:
+    """A port the system picks itself."""
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as sock:
+            sock.bind((host, 0))
+            return int(sock.getsockname()[1])
+    except OSError:
+        return None
+
+
 def pick_free_port(
     start: int = DEFAULT_PORT_START,
     span: int = DEFAULT_PORT_SPAN,
@@ -131,7 +141,8 @@ def pick_free_port(
     host: str = CHILD_HOST,
     exclude: Iterable[int] = (),
 ) -> int:
-    """The first port in ``[start, start + span)`` that is bindable and silent.
+    """The first port in ``[start, start + span)`` that is bindable and silent, or any free
+    port when the whole range is taken.
 
     Both checks are needed (see :func:`port_has_listener`): bindable alone can
     be fooled by a wildcard listener on Windows. ``exclude`` lets a caller skip
@@ -142,6 +153,12 @@ def pick_free_port(
         if port in skip:
             continue
         if port_is_bindable(port, host) and not port_has_listener(port, host, timeout_s=0.2):
+            return port
+    # Windows can reserve a whole block of ports for virtual machines (Hyper-V, WSL, Docker),
+    # so the entire range may be refused: take any port the system offers.
+    for _ in range(5):
+        port = _any_port(host)
+        if port and port not in skip and port_is_bindable(port, host):
             return port
     raise NoFreePortError(
         f"No free loopback port in {start}-{start + span - 1} for the local model server."

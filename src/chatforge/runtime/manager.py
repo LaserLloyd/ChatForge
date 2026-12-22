@@ -55,7 +55,7 @@ from typing import Any, Literal, Protocol
 from chatforge.llm.errors import LLMError
 from chatforge.logging_setup import get_logger
 from chatforge.models import npu_compat
-from chatforge.runtime import compile_cache
+from chatforge.runtime import compile_cache, npu_detect, ovms_install, trouble
 from chatforge.runtime.ovms_supervisor import (
     NPU_DEVICE_NODE,  # noqa: F401 - re-exported (tests compare it with the supervisor's)
     OVMS_VERSION,
@@ -276,8 +276,6 @@ class LocalModelManager:
             return
         if str(_cfg(self._get_config, "local.device", "NPU")).upper() != "NPU":
             return
-        from chatforge.runtime import npu_detect
-
         await asyncio.to_thread(npu_detect.wait, NPU_PROBE_WAIT_S)
 
     def _resolve_device(self, model_id: str, model_path: Path) -> tuple[str, dict[str, str] | None]:
@@ -293,6 +291,13 @@ class LocalModelManager:
                 self._warned_no_npu = True
                 log.warning("npu_unavailable_using_cpu", reason=reason)
             return LAST_RESORT_DEVICE, {"from": device, "to": LAST_RESORT_DEVICE, "reason": reason}
+        if (model_id, device) in self._failed_devices:
+            # See _npu_is_a_guess: the guess was wrong.
+            return LAST_RESORT_DEVICE, {
+                "from": device,
+                "to": LAST_RESORT_DEVICE,
+                "reason": "no working Intel NPU was found on this PC (the CPU is slower)",
+            }
         verdict = npu_compat.npu_verdict(model_id, model_path, self._catalog_safe())
         if verdict.ok is not False:
             return device, None
@@ -720,8 +725,21 @@ class LocalModelManager:
         except OvmsError as exc:
             self._load_started = None
             background = self._precompile_key == key
-            if fallback and exc.code in FALLBACK_RETRY_CODES:
-                # The fallback device cannot run it either: the next plan skips it.
+            blame = exc.details.get("blame", "device")
+            broken = blame == "runtime"
+            if broken:
+                # Installed but broken: from now on it counts as not installed, so the set-up
+                # card and Settings offer the install that repairs it.
+                await asyncio.to_thread(
+                    ovms_install.mark_damaged, Path(self.paths.runtime_dir), version
+                )
+            other_device_may_work = (
+                exc.code in FALLBACK_RETRY_CODES
+                and blame in ("device", "memory")
+                and (fallback is not None or self._npu_is_a_guess(spec))
+            )
+            if other_device_may_work:
+                # The next plan skips this device.
                 self._failed_devices.add((spec.model_id, spec.device))
                 log.warning(
                     "fallback_device_failed",
@@ -740,25 +758,32 @@ class LocalModelManager:
                 # Nobody asked for this load: no error banner, the precompiler logs it.
                 self._set_state("unloaded")
             else:
-                state: RuntimeState = "not_installed" if exc.code == "not_installed" else "error"
-                self._set_state(state, error=exc.message)
+                missing = broken or exc.code == "not_installed"
+                self._set_state("not_installed" if missing else "error", error=exc.message)
             raise LLMError(
                 "The local model failed to load",
                 code="model_loading_failed",
-                hint=(exc.hint or "See Settings → Logs.") + f" ({exc.code})",
-                action="open_settings" if exc.code == "not_installed" else "retry",
-                details={"ovms_code": exc.code, "device": spec.device},
+                hint=f"{exc.message} {exc.hint or 'Try again. The details are in Settings > Logs.'}",
+                action="open_settings" if broken or exc.code == "not_installed" else "retry",
+                details={"ovms_code": exc.code, "device": spec.device, "blame": blame},
             ) from exc
         except Exception as exc:  # noqa: BLE001
             self._load_started = None
+            log.exception("model_load_failed", model_id=spec.model_id)
+            message = "An unexpected problem stopped it."
+            hint = "Try again. If it keeps happening, restart ChatForge."
+            if isinstance(exc, OSError):
+                told = trouble.explain_os_error(exc, self.paths.cache_dir)
+                message, hint = told.message, told.hint
             if self._precompile_key == key:
                 self._set_state("unloaded")
             else:
-                self._set_state("error", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+                self._set_state("error", error=message)
             raise LLMError(
                 "The local model failed to load",
                 code="model_loading_failed",
-                hint=f"{type(exc).__name__}: {str(exc)[:200]}. See Settings → Logs.",
+                hint=f"{message} {hint}",
+                details={"error": f"{type(exc).__name__}: {str(exc)[:200]}"},
             ) from exc
         self._load_started = None
         self._spec, self._spec_key = spec, key
@@ -770,6 +795,13 @@ class LocalModelManager:
         log.info("model_ready", model_id=spec.model_id, device=spec.device, base_url=base)
         self._start_watch(gen)
         return base
+
+    @staticmethod
+    def _npu_is_a_guess(spec: LaunchSpec) -> bool:
+        """Windows could not say whether this PC has an NPU (the query is blocked on some work
+        PCs), and the launch assumed one. When that fails the CPU is tried, because a PC
+        without an NPU would otherwise never get a local model to start."""
+        return is_windows_host() and spec.device == "NPU" and npu_detect.cached() is None
 
     def _retry_plan(self, failed: LaunchSpec) -> tuple[LaunchSpec, dict[str, str] | None] | None:
         """The plan after ``failed``'s device was given up, if it picks another device."""

@@ -255,3 +255,43 @@ def test_retry_after_seconds() -> None:
     assert _retry_after_seconds(None, 1.5) == 1.5
     assert _retry_after_seconds("soon", 3.0) == 3.0
     assert _retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT", 3.0) == 0.0
+
+
+async def test_a_short_server_wobble_is_retried() -> None:
+    answers = [503, 502, 200]
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(answers.pop(0), json=[])
+
+    async def no_wait(_s: float) -> None:
+        return None
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        assert await HfSearch(client=client, sleep=no_wait).search("x") == []
+    assert answers == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "says"),
+    [
+        (httpx.ConnectError("[Errno 11001] getaddrinfo failed"), "unreachable", "not connect"),
+        (httpx.Response(200, text="<html>Sign in</html>"), "upstream_error", "a web page"),
+        (httpx.Response(403), "gated_repo", "refused"),
+        (httpx.Response(503), "upstream_error", "having problems"),
+    ],
+)
+async def test_failures_are_in_plain_words(answer: object, code: str, says: str) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        if isinstance(answer, Exception):
+            raise answer
+        assert isinstance(answer, httpx.Response)
+        return answer
+
+    async def no_wait(_s: float) -> None:
+        return None
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ModelError) as info:
+            await HfSearch(client=client, sleep=no_wait).repo_meta("a/b")
+    assert info.value.code == code and says in info.value.message
+    assert "again" in info.value.hint and "/api/" not in info.value.message

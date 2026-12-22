@@ -46,11 +46,21 @@ from chatforge.models.hf_search import (
     HfSearch,
     ModelError,
     RepoFile,
+    RepoMeta,
+    error_from_status,
     file_url,
+    host_of,
     safe_relpath,
     validate_repo_id,
 )
-from chatforge.models.registry import _is_under, model_slug, write_sidecar
+from chatforge.models.registry import (
+    DOWNLOAD_MARKER_NAME,
+    _is_under,
+    model_slug,
+    write_download_marker,
+    write_sidecar,
+)
+from chatforge.runtime import trouble
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +102,12 @@ DOWNLOAD_MAX_ATTEMPTS: Final = 5
 _RETRY_BASE_S: Final = 2.0
 _RETRY_CAP_S: Final = 60.0
 _RETRY_JITTER: Final = (0.8, 1.2)
+#: A failed attempt that still moved the file on by this much does not count towards
+#: ``DOWNLOAD_MAX_ATTEMPTS``: a connection that drops now and then gets there in the end.
+_PROGRESS_RESETS_ATTEMPTS: Final = 1 << 20
+#: Failures that can come from an out-of-date file list (the repository changed since): trying
+#: again reads the list again, or the same answer would come back for ever.
+_STALE_LISTING_CODES: Final = frozenset({"size_mismatch", "checksum_mismatch", "not_found"})
 
 #: Byte offset of the exclusive lock taken on a ``.part``: past the end of any
 #: real file, so the lock never overlaps data another handle might read.
@@ -206,7 +222,10 @@ class _FileState:
     total_bytes: int = 0
     downloaded_bytes: int = 0
     sha256: str | None = None
+    #: Why it failed, in plain words, with what to do next and a machine code.
     error: str | None = None
+    error_hint: str | None = None
+    error_code: str | None = None
     created_at: float = field(default_factory=time.time)
     samples: deque[tuple[float, int]] = field(default_factory=deque)
     attempt: int = 0
@@ -265,6 +284,8 @@ class _FileState:
             "downloaded_bytes": self.downloaded_bytes,
             "sha256": self.sha256,
             "error": self.error,
+            "error_hint": self.error_hint,
+            "error_code": self.error_code,
             "created_at": self.created_at,
         }
 
@@ -295,19 +316,24 @@ class _PartFile:
         self.path = path
         self._fd: int | None = None
         self._discard = False
+        #: A transfer went on from bytes that were already in the file.
+        self.resumed = False
 
     def __enter__(self) -> _PartFile:
+        return self if self._fd is not None else self.open()
+
+    def open(self) -> _PartFile:
         fd = os.open(self.path, _PART_OPEN_FLAGS, 0o644)
         try:
             _lock_part_fd(fd)
         except OSError as exc:
             os.close(fd)
+            # Two writers would interleave into one corrupt file, so this one is refused.
             raise PartFileLockedError(
-                f"{self.path.name}: another process is writing this file "
-                f"({type(exc).__name__}: {exc}). Two writers would interleave into one "
-                "corrupt file, so this transfer is refused. Close the other ChatForge and "
-                "resume.",
-                details={"path": str(self.path)},
+                f"Another copy of ChatForge is already downloading "
+                f"{self.path.name.removesuffix('.part')}.",
+                hint="Close the other copy (its icon is near the clock), then try again.",
+                details={"path": str(self.path), "error": f"{type(exc).__name__}: {exc}"},
             ) from exc
         self._fd = fd
         return self
@@ -337,6 +363,12 @@ class _PartFile:
     def discard(self) -> None:
         """Mark the partial as garbage; it is deleted when the handle closes."""
         self._discard = True
+
+    def start_over(self) -> None:
+        """Forget every byte, also after :meth:`discard`."""
+        self._discard = False
+        self.resumed = False
+        self.truncate_to_zero()
 
     def truncate_to_zero(self) -> None:
         os.ftruncate(self.fd, 0)
@@ -369,11 +401,12 @@ class _PartFile:
     def sync(self) -> None:
         os.fsync(self.fd)
 
-    def publish(self, dest: Path) -> None:
-        """Close the handle, then rename the verified partial onto ``dest``."""
+    async def publish(self, dest: Path) -> None:
+        """Close the handle, then rename the verified partial onto ``dest`` (an antivirus
+        scan of the new file may hold it for a few seconds)."""
         self._discard = False
         self.close()
-        self.path.replace(dest)
+        await trouble.replace_patiently(self.path, dest)
 
 
 # Adapted from StudioForge src/studioforge/core/downloader.py (MIT, LaserLloyd).
@@ -409,7 +442,7 @@ def _is_transient(exc: BaseException) -> bool:
     if isinstance(exc, PartFileLockedError | ChecksumMismatchError | PublishFailedError):
         return False
     if isinstance(exc, httpx.TransportError):
-        return True
+        return trouble.explain_transport(exc, "").retry
     if isinstance(exc, ModelError):
         status = exc.details.get("status")
         return isinstance(status, int) and (status == 429 or status >= 500)
@@ -429,7 +462,7 @@ def _backoff_delay(attempt: int, *, retry_after: float | None = None) -> float:
 
 # Adapted from StudioForge src/studioforge/core/downloader.py (MIT, LaserLloyd).
 def _describe(exc: BaseException) -> str:
-    """One-line rendering of a failure, for the state field and the UI."""
+    """One-line rendering of a failure, for the log (the UI gets ``Downloader._explain``)."""
     if isinstance(exc, ModelError):
         return exc.message
     return f"{type(exc).__name__}: {exc}"
@@ -523,6 +556,7 @@ class Downloader:
             # time. The read timeout is what detects a dead connection.
             timeout=httpx.Timeout(None, connect=30.0, read=120.0),
             follow_redirects=True,
+            verify=trouble.tls_context(),
         )
         self._free_bytes = free_bytes or diskspace.free_bytes
         self._sleep = sleep or asyncio.sleep
@@ -639,7 +673,7 @@ class Downloader:
         total = sum(s.total_bytes for s in states)
         done = sum(s.downloaded_bytes for s in states)
         current = next((s for s in states if s.status == "running"), None)
-        error = next((s.error for s in states if s.error), None) or group.error
+        failed = next((s for s in states if s.error), None)
         speed = current.speed_bps if current else 0.0
         eta = (max(0, total - done) / speed) if speed > 0 and total > 0 else None
         return {
@@ -652,7 +686,11 @@ class Downloader:
             "percent": min(100.0, 100.0 * done / total) if total > 0 else 0.0,
             "speed_bps": speed,
             "eta_s": eta,
-            "error": error,
+            "error": failed.error if failed else group.error,
+            "error_hint": failed.error_hint if failed else None,
+            "error_code": failed.error_code if failed else None,
+            # Waiting to try again after a failed attempt.
+            "retrying": any(s.next_retry_at is not None for s in states),
             "current_file": current.filename if current else None,
             "files_done": sum(1 for s in states if s.status == "completed"),
             "files_total": len(states),
@@ -722,8 +760,17 @@ class Downloader:
             if status in ("paused", "failed"):
                 await self.resume(gid)
                 return gid
-            self._drop_group(gid)
 
+        meta, states = await self._list_files(repo)
+        if gid in self._tasks:
+            return gid  # someone else queued it meanwhile
+        self._queue_group(repo, meta, states)
+        return gid
+
+    async def _list_files(self, repo: str) -> tuple[RepoMeta, list[_FileState]]:
+        """What there is to download, fresh from the repository; files that are on disk with
+        the listed size come back completed."""
+        gid = model_slug(repo)
         meta = await self._hf.repo_meta(repo)
         listing = await self._hf.repo_files(repo)
         wanted = [f for f in listing if not any(p.startswith(".") for p in f.path.split("/"))]
@@ -738,7 +785,11 @@ class Downloader:
                 shown,
             )
         if not wanted:
-            raise ModelError(f"{repo} has no files to download", code="empty_repo")
+            raise ModelError(
+                f"{repo} has no files to download.",
+                code="empty_repo",
+                hint="Choose another model.",
+            )
 
         base_time = time.time()
         states: list[_FileState] = []
@@ -758,13 +809,18 @@ class Downloader:
             if not self._adopt_complete(state):
                 state.downloaded_bytes = _stat_size(_part_path(dest))
             states.append(state)
+        return meta, states
 
+    def _queue_group(self, repo: str, meta: RepoMeta, states: list[_FileState]) -> None:
+        """Queue (or replace) the group for ``repo`` and start it, if the disk can hold it."""
+        gid = model_slug(repo)
         needed = sum(
             max(0, s.total_bytes - s.downloaded_bytes) for s in states if s.status in _PENDING
         )
-        others = [i for g in self._groups.values() for i in g.files]
+        others = [i for g in self._groups.values() if g.id != gid for i in g.files]
         self._refuse_if_disk_cannot_hold(needed + self._remaining_bytes(others))
 
+        self._drop_group(gid)
         for state in states:
             self._files[state.id] = state
         self._groups[gid] = _Group(
@@ -773,14 +829,13 @@ class Downloader:
             files=[s.id for s in states],
             revision=meta.sha,
             license=meta.license,
-            created_at=base_time,
+            created_at=states[0].created_at,
         )
         self._persist(force=True)
         for state in states:
             self._emit(state)
         self._launch(gid)
         log.info("downloader.enqueued repo=%s files=%d bytes=%d", repo, len(states), needed)
-        return gid
 
     def _refuse_if_disk_cannot_hold(self, remaining: int) -> None:
         if remaining <= 0:
@@ -790,12 +845,10 @@ class Downloader:
             return  # unknown is not "full"; never refuse on a failed measurement
         need = remaining + FREE_SPACE_MARGIN_BYTES
         if free < need:
-            gib = 1024**3
             raise ModelError(
-                f"Not enough disk space: {free / gib:.1f} GiB free, "
-                f"{need / gib:.1f} GiB needed (download plus 2 GiB headroom).",
+                f"Not enough disk space: {free / 1e9:.1f} GB free, {need / 1e9:.1f} GB needed.",
                 code="insufficient_disk",
-                hint="Free some space, or delete a model you no longer use.",
+                hint="Free some space, or delete a model you no longer use, then try again.",
                 details={"free_bytes": free, "needed_bytes": need},
             )
 
@@ -829,13 +882,23 @@ class Downloader:
         if gid in self._tasks:
             return
         states = [self._files[i] for i in group.files]
+        if any(s.status == "failed" and s.error_code in _STALE_LISTING_CODES for s in states):
+            meta, fresh = await self._list_files(group.repo_id)
+            if gid not in self._tasks:
+                self._queue_group(group.repo_id, meta, fresh)
+            return
+        for state in states:
+            # Deleted or cut short since: fetch it again instead of ending up incomplete.
+            if state.status == "completed" and not self._adopt_complete(state):
+                state.status = "paused"
+                state.downloaded_bytes = _stat_size(_part_path(state.dest))
         revive = [s for s in states if s.status in ("paused", "failed", "canceled")]
         needed = sum(max(0, s.total_bytes - _stat_size(_part_path(s.dest))) for s in revive)
         others = [i for g in self._groups.values() if g.id != gid for i in g.files]
         self._refuse_if_disk_cannot_hold(needed + self._remaining_bytes(others))
         group.error = None
         for state in revive:
-            state.error = None
+            state.error = state.error_hint = state.error_code = None
             state.attempt = 0
             state.next_retry_at = None
             state.part_bytes = 0
@@ -859,10 +922,12 @@ class Downloader:
             self._persist(force=True)
 
     async def join(self, gid: str) -> None:
-        """Wait until the group's task (if any) has finished."""
+        """Wait until the group's task (if any) has finished. A waiter that is cancelled (the
+        app closes during the first-run set-up) leaves the download alone: ``gather`` would
+        cancel it too, and with it delete the partial files."""
         task = self._tasks.get(gid)
         if task is not None:
-            await asyncio.gather(task, return_exceptions=True)
+            await asyncio.wait({task})
 
     def _drop_group(self, gid: str) -> None:
         group = self._groups.pop(gid, None)
@@ -879,9 +944,13 @@ class Downloader:
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        else:
-            self._intent.pop(gid, None)
-            self._finalize_interrupted(gid, intent)
+            if self._tasks.get(gid) is not task:
+                return
+            # Cancelled before its first step, so its own clean-up never ran: without this
+            # the group stays "queued" and can never be started again.
+            self._tasks.pop(gid)
+        self._intent.pop(gid, None)
+        self._finalize_interrupted(gid, intent)
 
     # Adapted from StudioForge src/studioforge/core/downloader.py (MIT, LaserLloyd).
     def _finalize_interrupted(self, gid: str, intent: str) -> None:
@@ -903,6 +972,19 @@ class Downloader:
                 state.downloaded_bytes = 0
             state.next_retry_at = None
             self._set_status(state, target)
+        if group is not None and intent == "cancel":
+            self._forget_empty_folder(self._model_dir(group.repo_id))
+
+    def _model_dir(self, repo_id: str) -> Path:
+        publisher, _, name = repo_id.partition("/")
+        return self.models_dir / publisher / name
+
+    def _forget_empty_folder(self, model_dir: Path) -> None:
+        """After a cancel: with no file left, the marker and the folder go too."""
+        with contextlib.suppress(OSError):
+            if [p.name for p in model_dir.iterdir()] == [DOWNLOAD_MARKER_NAME]:
+                (model_dir / DOWNLOAD_MARKER_NAME).unlink()
+            model_dir.rmdir()  # only succeeds when it is empty
 
     # ------------------------------------------------------------------
     # Transfer
@@ -914,6 +996,7 @@ class Downloader:
         try:
             async with self._semaphore:
                 group = self._groups[gid]
+                self._mark_in_progress(group)
                 for file_id in group.files:
                     state = self._files[file_id]
                     if state.status in ("completed", "canceled", "paused"):
@@ -924,7 +1007,8 @@ class Downloader:
                 if self.group_status(gid) == "completed":
                     self._on_group_complete(group)
         except asyncio.CancelledError:
-            intent = self._intent.pop(gid, "cancel")
+            # Only an explicit cancel deletes what is on the disk.
+            intent = self._intent.pop(gid, "stop")
             self._finalize_interrupted(gid, intent)
             raise
         except Exception as exc:  # noqa: BLE001 - the task must not die silently
@@ -934,16 +1018,27 @@ class Downloader:
                 stranded = self._files.get(file_id)
                 if stranded is not None and stranded.status in ("queued", "running"):
                     with contextlib.suppress(Exception):
-                        self._fail(stranded, f"download task failed: {_describe(exc)}")
+                        self._fail(stranded, exc)
         finally:
             self._tasks.pop(gid, None)
             self._persist(force=True)
 
+    def _mark_in_progress(self, group: _Group) -> None:
+        """List the coming files in the model's folder, so that the registry does not take a
+        download that stopped after the big files for a whole model."""
+        files = [self._files[i] for i in group.files]
+        try:
+            write_download_marker(
+                self._model_dir(group.repo_id),
+                [RepoFile(s.filename, s.total_bytes, s.sha256) for s in files],
+            )
+        except OSError as exc:  # the first file will fail the same way, and say so
+            log.warning("downloader.marker_failed repo=%s error=%s", group.repo_id, exc)
+
     def _on_group_complete(self, group: _Group) -> None:
         """Write the sidecar once every file is on disk."""
         states = [self._files[i] for i in group.files]
-        publisher, _, name = group.repo_id.partition("/")
-        model_dir = self.models_dir / publisher / name
+        model_dir = self._model_dir(group.repo_id)
         try:
             write_sidecar(
                 model_dir,
@@ -954,8 +1049,9 @@ class Downloader:
                 license=group.license,
                 models_dir=self.models_dir,
             )
+            (model_dir / DOWNLOAD_MARKER_NAME).unlink(missing_ok=True)
         except (OSError, ModelError) as exc:
-            group.error = f"downloaded, but the sidecar could not be written: {_describe(exc)}"
+            # The model works without it; only its origin is not on record.
             log.error("downloader.sidecar_failed repo=%s error=%s", group.repo_id, exc)
         diskspace.clear_cache()
         log.info("downloader.group_completed repo=%s", group.repo_id)
@@ -972,16 +1068,22 @@ class Downloader:
             if self._adopt_complete(state):
                 self._set_status(state, "completed")
                 return
-            with _PartFile(part) as part_file:
+            with await self._open_part(part) as part_file:
                 await self._transfer_with_retries(state, part_file)
         except asyncio.CancelledError:
             raise
-        except ModelError as exc:
-            self._fail(state, exc.message)
-        except OSError as exc:
-            self._fail(state, self._describe_os_error(state, exc))
         except Exception as exc:  # noqa: BLE001 - reported on the row, never raised
-            self._fail(state, _describe(exc))
+            self._fail(state, exc)
+
+    @staticmethod
+    async def _open_part(part: Path) -> _PartFile:
+        """Open and lock the ``.part``, waiting out a short antivirus lock."""
+        for delay in trouble.LOCK_RETRY_S:
+            try:
+                return _PartFile(part).open()
+            except PermissionError:
+                await asyncio.sleep(delay)
+        return _PartFile(part).open()
 
     # Adapted from StudioForge src/studioforge/core/downloader.py (MIT, LaserLloyd).
     async def _transfer_with_retries(self, state: _FileState, part_file: _PartFile) -> None:
@@ -991,6 +1093,8 @@ class Downloader:
         cancel interrupt it immediately.
         """
         attempt = 0
+        furthest = part_file.size
+        started_over = False
         while True:
             attempt += 1
             state.attempt = attempt
@@ -1000,17 +1104,32 @@ class Downloader:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                if (
+                    isinstance(exc, ChecksumMismatchError)
+                    and part_file.resumed
+                    and not started_over
+                ):
+                    # The old partial was bad (a power cut can leave blank blocks in it), not
+                    # the server: fetch the file once more from the beginning.
+                    log.warning("downloader.partial_was_bad id=%s", state.id)
+                    started_over = True
+                    part_file.start_over()
+                    attempt = 0
+                    continue
+                if _is_transient(exc) and part_file.size >= furthest + _PROGRESS_RESETS_ATTEMPTS:
+                    furthest = part_file.size
+                    attempt = 1
                 if attempt >= DOWNLOAD_MAX_ATTEMPTS or not _is_transient(exc):
                     raise
                 delay = _backoff_delay(attempt, retry_after=_retry_after_s(exc))
-                state.last_error = _describe(exc)
+                state.last_error = self._explain(state, exc)[0]
                 state.next_retry_at = time.time() + delay
                 log.warning(
                     "downloader.retrying id=%s attempt=%d delay_s=%.1f error=%s",
                     state.id,
                     attempt,
                     delay,
-                    state.last_error,
+                    _describe(exc),
                 )
                 self._emit(state)
                 await self._sleep(delay)
@@ -1032,10 +1151,7 @@ class Downloader:
                 log.warning("downloader.range_unsatisfiable id=%s", state.id)
                 part_file.truncate_to_zero()
                 state.downloaded_bytes = 0
-        raise ModelError(
-            "the server kept answering HTTP 416 even without a Range request",
-            code="upstream_error",
-        )
+        raise error_from_status(416, host_of(self._endpoint), code="upstream_error")
 
     # Adapted from StudioForge src/studioforge/core/downloader.py (MIT, LaserLloyd).
     async def _transfer(
@@ -1052,7 +1168,7 @@ class Downloader:
                 # partial from the hash just computed and publish without a request.
                 if not state.sha256 or hasher.hexdigest() == state.sha256.lower():
                     self._set_status(state, "running")
-                    self._finish(state, part_file, have, hasher)
+                    await self._finish(state, part_file, have, hasher)
                     return
                 part_file.truncate_to_zero()
                 have = 0
@@ -1075,8 +1191,15 @@ class Downloader:
             if response.status_code >= 400:
                 await response.aread()
                 raise self._http_error(state, response)
+            if trouble.looks_like_web_page(response) and not state.filename.lower().endswith(
+                (".html", ".htm")
+            ):
+                # A Wi-Fi sign-in page: the bytes that are here already are still good.
+                told = trouble.web_page_instead(host_of(self._endpoint))
+                raise ModelError(told.message, code=told.code, hint=told.hint)
 
             resumed = have > 0 and _range_honoured(response, have)
+            part_file.resumed = part_file.resumed or resumed
             if have > 0 and not resumed:
                 # 200 (or a 206 starting elsewhere) to a Range request: the server
                 # is sending the whole object. Appending would corrupt the file.
@@ -1092,9 +1215,10 @@ class Downloader:
             if declared > 0 and total > 0 and total != declared:
                 part_file.discard()
                 raise ModelError(
-                    f"{state.filename}: size mismatch, the repository lists {declared} bytes "
-                    f"but the server is sending {total}; refusing to write it",
+                    f"{state.filename} is not the size {host_of(self._endpoint)} lists for it.",
                     code="size_mismatch",
+                    hint="The model may have just been updated. Try again to read the list of "
+                    "files again.",
                     details={"declared_bytes": declared, "server_bytes": total},
                 )
             if total > 0:
@@ -1126,21 +1250,25 @@ class Downloader:
                 self._persist()
 
         await asyncio.to_thread(part_file.sync)
-        self._finish(state, part_file, written, hasher)
+        await self._finish(state, part_file, written, hasher)
 
     # Adapted from StudioForge src/studioforge/core/downloader.py (MIT, LaserLloyd).
-    def _finish(self, state: _FileState, part_file: _PartFile, written: int, hasher: Any) -> None:
+    async def _finish(
+        self, state: _FileState, part_file: _PartFile, written: int, hasher: Any
+    ) -> None:
         """Verify on disk, publish, and mark complete."""
         dest = state.dest
         self._verify(state, part_file, written, hasher)
         try:
-            part_file.publish(dest)
+            await part_file.publish(dest)
         except OSError as exc:
             raise PublishFailedError(
-                f"{state.filename}: downloaded and verified, but it could not be moved into "
-                f"place ({type(exc).__name__}: {exc}). If the model is loaded, unload it, then "
-                "Resume; the verified partial is kept.",
-                details={"path": str(dest), "errno": exc.errno},
+                f"{state.filename} was downloaded, but another program is holding it, so it could "
+                "not be put in place.",
+                hint="If this model is loaded, unload it. Otherwise an antivirus program is "
+                "probably checking the file: wait a minute. Then try again; nothing is "
+                "downloaded twice.",
+                details={"path": str(dest), "errno": exc.errno, "error": _describe(exc)},
             ) from exc
         state.downloaded_bytes = written
         state.part_bytes = 0
@@ -1158,23 +1286,12 @@ class Downloader:
     def _http_error(self, state: _FileState, response: httpx.Response) -> ModelError:
         status = response.status_code
         details = {
-            "status": status,
             "repo_id": state.repo_id,
             "retry_after_s": _parse_retry_after(response),
         }
-        if status in (401, 403):
-            return ModelError(
-                f"HTTP {status} downloading {state.filename} from {state.repo_id}: the "
-                "repository is gated or private.",
-                code="gated_repo",
-                hint="Open the model page on huggingface.co and accept its licence.",
-                details=details,
-            )
-        return ModelError(
-            f"HTTP {status} downloading {state.filename} from {state.repo_id}",
-            code="http_error",
-            details=details,
-        )
+        code = {401: "gated_repo", 403: "gated_repo", 404: "not_found"}.get(status, "http_error")
+        log.warning("downloader.http_error id=%s status=%d", state.id, status)
+        return error_from_status(status, host_of(self._endpoint), code=code, details=details)
 
     # Adapted from StudioForge src/studioforge/core/downloader.py (MIT, LaserLloyd).
     def _verify(self, state: _FileState, part_file: _PartFile, written: int, hasher: Any) -> None:
@@ -1182,18 +1299,18 @@ class Downloader:
         if state.total_bytes > 0 and written != state.total_bytes:
             part_file.discard()
             raise ModelError(
-                f"{state.filename}: transfer ended at {written} bytes but "
-                f"{state.total_bytes} were expected; the partial file was discarded",
+                f"The download of {state.filename} ended too early.",
                 code="size_mismatch",
+                hint="Try again to download this file from the beginning.",
                 details={"expected_bytes": state.total_bytes, "actual_bytes": written},
             )
         on_disk = part_file.size
         if on_disk != written:
             part_file.discard()
             raise ModelError(
-                f"{state.filename}: {written} bytes were streamed but the partial file holds "
-                f"{on_disk}; something else wrote to it, so it was discarded.",
+                f"Another program changed {state.filename} while it was being downloaded.",
                 code="size_mismatch",
+                hint="Try again to download this file from the beginning.",
                 details={"streamed_bytes": written, "on_disk_bytes": on_disk},
             )
         if not state.sha256:
@@ -1202,8 +1319,9 @@ class Downloader:
         if actual != state.sha256.lower():
             part_file.discard()
             raise ChecksumMismatchError(
-                f"{state.filename}: sha256 mismatch, expected {state.sha256.lower()} "
-                f"but got {actual}; the downloaded file was deleted",
+                f"{state.filename} arrived damaged, so it was deleted.",
+                hint="Try again to download it from the beginning. If this keeps happening, use "
+                "another network.",
                 details={"expected_sha256": state.sha256.lower(), "actual_sha256": actual},
             )
 
@@ -1220,25 +1338,34 @@ class Downloader:
         self._persist(force=True)
         self._emit(state)
 
-    def _describe_os_error(self, state: _FileState, exc: OSError) -> str:
-        if exc.errno not in (errno.ENOSPC, getattr(errno, "EDQUOT", -1)):
-            return _describe(exc)
-        diskspace.clear_cache()
-        free = diskspace.free_bytes(state.dest.parent) or 0
-        return (
-            f"the disk is full ({free / 1024**3:.1f} GiB free); the partial is kept. "
-            "Free some space, then Resume."
-        )
+    def _explain(self, state: _FileState, exc: BaseException) -> tuple[str, str, str | None]:
+        """``(message, code, hint)`` for the user; the raw error goes to the log."""
+        if isinstance(exc, ModelError):
+            return exc.message, exc.code, exc.hint
+        if isinstance(exc, httpx.TransportError):
+            told = trouble.explain_transport(exc, host_of(self._endpoint))
+        elif isinstance(exc, OSError):
+            diskspace.clear_cache()
+            told = trouble.explain_os_error(exc, state.dest.parent)
+        else:
+            return (
+                "The download stopped because of an unexpected problem.",
+                "download_failed",
+                "Try again. If it keeps happening, use Copy diagnostics in Settings > Logs and "
+                "report it.",
+            )
+        return told.message, told.code, told.hint
 
     # Adapted from StudioForge src/studioforge/core/downloader.py (MIT, LaserLloyd).
-    def _fail(self, state: _FileState, message: str) -> None:
+    def _fail(self, state: _FileState, exc: BaseException) -> None:
         """Give up on a file, recording what a Resume would continue from."""
-        state.error = message
-        state.last_error = message
+        state.error, state.error_code, state.error_hint = self._explain(state, exc)
+        state.last_error = state.error
         state.next_retry_at = None
         state.attempt = 0
         state.part_bytes = _stat_size(_part_path(state.dest))
-        log.error("downloader.failed id=%s error=%s", state.id, message)
+        details = getattr(exc, "details", None) or ""
+        log.error("downloader.failed id=%s error=%s %s", state.id, _describe(exc), details)
         self._set_status(state, "failed")
 
     def _persist(self, *, force: bool = False) -> None:
@@ -1280,7 +1407,7 @@ class Downloader:
         self._files.clear()
         self._groups.clear()
         try:
-            data = json.loads(self.downloads_file.read_text(encoding="utf-8"))
+            data = json.loads(self.downloads_file.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
             return
         except (OSError, ValueError) as exc:
@@ -1306,12 +1433,21 @@ class Downloader:
                         downloaded_bytes=int(row.get("downloaded_bytes") or 0),
                         sha256=row.get("sha256"),
                         error=row.get("error"),
+                        error_hint=row.get("error_hint"),
+                        error_code=row.get("error_code"),
                         created_at=float(row.get("created_at") or time.time()),
                     )
                     if state.status != "completed":
                         state.downloaded_bytes = _stat_size(_part_path(state.dest))
                     states.append(state)
-            except (AttributeError, KeyError, TypeError, ValueError, ModelError) as exc:
+            except (
+                AttributeError,
+                KeyError,
+                TypeError,
+                ValueError,
+                OverflowError,
+                ModelError,
+            ) as exc:
                 log.warning("downloader.state_row_skipped error=%s", _describe(exc))
                 continue
             for state in states:

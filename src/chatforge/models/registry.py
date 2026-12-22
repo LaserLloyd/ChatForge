@@ -42,6 +42,7 @@ from chatforge.runtime.compile_cache import model_cache_root
 log = logging.getLogger(__name__)
 
 __all__ = [
+    "DOWNLOAD_MARKER_NAME",
     "GRAPH_FILE",
     "REQUIRED_FILES",
     "SIDECAR_NAME",
@@ -49,6 +50,7 @@ __all__ = [
     "Registry",
     "model_slug",
     "read_sidecar",
+    "write_download_marker",
     "write_sidecar",
 ]
 
@@ -59,11 +61,17 @@ REQUIRED_FILES: Final = (
     "openvino_detokenizer.xml",
 )
 SIDECAR_NAME: Final = ".chatforge-model.json"
+#: What a download still has to deliver, in the model's folder from its first byte to its
+#: last. The four required files alone do not make a model whole: without its tokenizer
+#: settings it loads and then answers nonsense.
+DOWNLOAD_MARKER_NAME: Final = ".chatforge-download.json"
 GRAPH_FILE: Final = "graph.pbtxt"
 SIDECAR_SCHEMA: Final = 1
 
 #: Files the registry never counts, never compares and never deletes on adopt.
-_IGNORED_FILES: Final = frozenset({SIDECAR_NAME.casefold(), GRAPH_FILE.casefold()})
+_IGNORED_FILES: Final = frozenset(
+    {SIDECAR_NAME.casefold(), DOWNLOAD_MARKER_NAME.casefold(), GRAPH_FILE.casefold()}
+)
 #: Dot/dunder dirs are tool caches (.cache/huggingface, .git, __pycache__).
 _SKIP_DIR_PREFIXES: Final = (".", "__")
 _PART_SUFFIX: Final = ".part"
@@ -104,10 +112,19 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
             tmp.unlink(missing_ok=True)
 
 
-def read_sidecar(model_dir: Path) -> dict[str, Any] | None:
+def write_download_marker(model_dir: Path, files: Sequence[RepoFile]) -> None:
+    """List what a download is going to deliver (:data:`DOWNLOAD_MARKER_NAME`)."""
+    model_dir.mkdir(parents=True, exist_ok=True)
+    _atomic_write_json(
+        model_dir / DOWNLOAD_MARKER_NAME,
+        {"schema": SIDECAR_SCHEMA, "files": [f.to_dict() for f in files]},
+    )
+
+
+def read_sidecar(model_dir: Path, name: str = SIDECAR_NAME) -> dict[str, Any] | None:
     """The parsed sidecar, or ``None`` when it is missing or unreadable."""
     try:
-        data = json.loads((model_dir / SIDECAR_NAME).read_text(encoding="utf-8"))
+        data = json.loads((model_dir / name).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -354,8 +371,9 @@ class Registry:
         local = _local_files(model_dir)
         missing = [name for name in REQUIRED_FILES if name not in local]
         sidecar = read_sidecar(model_dir)
-        if sidecar is not None:
-            for entry in sidecar.get("files") or []:
+        for listing in (sidecar, read_sidecar(model_dir, DOWNLOAD_MARKER_NAME)):
+            entries = listing.get("files") if listing is not None else None
+            for entry in entries if isinstance(entries, list) else []:
                 if not isinstance(entry, dict):
                     continue
                 rel = entry.get("path")
@@ -365,7 +383,9 @@ class Registry:
                     missing.append(rel)
                 elif isinstance(entry.get("size"), int) and local[rel] != entry["size"]:
                     missing.append(f"{rel} (size mismatch)")
-        last_used = (state.get("last_used") or {}).get(model_id)
+        missing = list(dict.fromkeys(missing))
+        used = state.get("last_used")
+        last_used = used.get(model_id) if isinstance(used, dict) else None
         # From the cache folders, not state.json: state keeps first-compile times after a
         # cache is cleared (they are the next ETA), so it cannot say what is warm now.
         compiled: dict[str, bool] = {}

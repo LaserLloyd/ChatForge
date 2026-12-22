@@ -35,6 +35,8 @@ DISK_FAIL_BYTES = 2 * 1024**3
 NPU_DEVICE_NAME = "AI Boost"
 MINIMAX_PROVIDER = "minimax"
 MINIMAX_ENV = "MINIMAX_API_KEY"
+#: What repairs a missing runtime or model for someone who used the installer.
+SETUP_STEP = 'open ChatForge and press "Set up local AI"'
 COPILOT_KEY = "Copilot"  # hotkey.COPILOT, without importing the Windows module at load
 #: The Intel NPU's device node with the Linux driver (``intel_vpu``).
 LINUX_NPU_NODES = "/dev/accel/accel*"
@@ -81,30 +83,51 @@ def check_webview2(version: str | None) -> Check:
     return Check(
         "WebView2 runtime",
         "fail",
-        "not found; install the Evergreen runtime from "
-        "https://developer.microsoft.com/microsoft-edge/webview2/",
+        "missing, so ChatForge cannot show its window. Download the Evergreen Bootstrapper from "
+        "https://developer.microsoft.com/microsoft-edge/webview2/ and run it",
     )
 
 
 def check_vcredist(present: bool, version: str | None) -> Check:
+    from chatforge.runtime.ovms_install import VCREDIST_URL
+
     if present:
         return Check("VC++ x64 runtime", "pass", version or "installed")
     return Check(
         "VC++ x64 runtime",
         "fail",
-        "missing; run: winget install --id Microsoft.VCRedist.2015+.x64 -e (needs admin)",
+        f"missing; local models need it. Download it from {VCREDIST_URL} and run it (it asks "
+        "for an administrator), or: winget install --id Microsoft.VCRedist.2015+.x64 -e",
     )
 
 
 def check_npu(device_names: list[str] | None) -> Check:
     if device_names is None:
         return Check(
-            "NPU device", "warn", f"could not enumerate PnP devices for '{NPU_DEVICE_NAME}'"
+            "NPU device",
+            "warn",
+            "Windows did not say whether there is an Intel NPU; if a model does not start on it, "
+            "ChatForge uses the CPU",
         )
     matches = [n for n in device_names if NPU_DEVICE_NAME.casefold() in n.casefold()]
-    if matches:
-        return Check("NPU device", "pass", matches[0])
-    return Check("NPU device", "fail", f"no '{NPU_DEVICE_NAME}' device; check the Intel NPU driver")
+    if not matches:
+        return Check(
+            "NPU device",
+            "warn",
+            "no Intel NPU found; local models run on the CPU (slower). If this PC has one, "
+            "install its driver from Windows Update or intel.com",
+        )
+    broken = matches[0].rstrip().endswith("]") and not any(
+        n.rstrip().endswith("[OK]") for n in matches
+    )
+    if broken:
+        return Check(
+            "NPU device",
+            "warn",
+            f"{matches[0]}: its driver is not working, so local models run on the CPU (slower). "
+            "Update the Intel NPU driver from Windows Update or intel.com",
+        )
+    return Check("NPU device", "pass", matches[0])
 
 
 def check_display(environ: Any = None) -> Check:
@@ -172,14 +195,20 @@ def check_npu_linux(nodes: list[str]) -> Check:
 
 def check_ovms(status: dict[str, Any]) -> Check:
     if not status.get("installed"):
-        return Check("OVMS runtime", "fail", "not installed; run: chatforge runtime install")
+        state = "damaged: some of its files are gone" if status.get("damaged") else "not installed"
+        return Check(
+            "OVMS runtime",
+            "fail",
+            f"{state}; {SETUP_STEP}, or run: chatforge runtime install",
+        )
     version = status.get("version") or "?"
     variant = status.get("variant") or "?"
     if not status.get("variant_matches", True):
         return Check(
             "OVMS runtime",
             "warn",
-            f"{version} ({variant}) installed but config wants {status.get('wanted_variant')}",
+            f"{version} ({variant}) is installed but the settings ask for "
+            f"{status.get('wanted_variant')}; install it in Settings > Models",
         )
     return Check("OVMS runtime", "pass", f"{version} ({variant}) at {status.get('exe')}")
 
@@ -187,11 +216,17 @@ def check_ovms(status: dict[str, Any]) -> Check:
 def check_model(model_id: str, record: Any) -> Check:
     if record is None:
         return Check(
-            "Model", "fail", f"{model_id} is not on disk; download it in Settings > Models"
+            "Model",
+            "fail",
+            f"{model_id} is not on this PC; {SETUP_STEP}, or download it in Settings > Models",
         )
     if not getattr(record, "complete", False):
         missing = ", ".join(getattr(record, "missing", []) or []) or "files"
-        return Check("Model", "fail", f"{model_id} is incomplete: missing {missing}")
+        return Check(
+            "Model",
+            "fail",
+            f"{model_id} is incomplete: missing {missing}; download it again in Settings > Models",
+        )
     size_gb = getattr(record, "size_bytes", 0) / 1e9
     source = getattr(record, "source", None) or "no sidecar"
     return Check("Model", "pass", f"{model_id} complete, {size_gb:.2f} GB, {source}")
@@ -353,7 +388,7 @@ def check_disk(free: int | None, path: Path) -> Check:
         return Check("Free disk", "warn", f"could not measure free space for {path}")
     text = f"{free / 1024**3:.1f} GB free on {path.drive or path}"
     if free < DISK_FAIL_BYTES:
-        return Check("Free disk", "fail", text + " (under 2 GB; models and caches will fail)")
+        return Check("Free disk", "fail", text + " (under 2 GB: free some space first)")
     if free < DISK_WARN_BYTES:
         return Check("Free disk", "warn", text + " (under 10 GB)")
     return Check("Free disk", "pass", text)
@@ -446,6 +481,7 @@ def list_npu_devices(timeout_s: float = 20.0) -> list[str] | None:
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout_s,
             check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -613,7 +649,7 @@ def load_config_readonly(paths: Any) -> tuple[Any, Check]:
     A missing ``config.toml`` is normal before the first run: defaults are used. An invalid
     one is reported (the app itself would rename it and reset).
     """
-    from chatforge.config import load_config, validate_config
+    from chatforge.config import read_config, validate_config
     from chatforge.errors import AppError
 
     if not paths.config_file.exists():
@@ -621,9 +657,14 @@ def load_config_readonly(paths: Any) -> tuple[Any, Check]:
             "Config", "warn", f"{paths.config_file} does not exist yet (first run writes it)"
         )
     try:
-        return load_config(paths, recover=False), Check("Config", "pass", str(paths.config_file))
+        return read_config(paths), Check("Config", "pass", str(paths.config_file))
     except AppError as exc:
-        return validate_config({}), Check("Config", "fail", f"{paths.config_file}: {exc}")
+        return validate_config({}), Check(
+            "Config",
+            "fail",
+            f"{paths.config_file}: {exc}. ChatForge keeps a copy, repairs it when it starts and "
+            "says what it changed",
+        )
 
 
 def local_model_checks(paths: Any, cfg: Any, *, catalog: Any = None) -> list[Check]:
@@ -714,7 +755,7 @@ def run_checks(paths: Any = None, cfg: Any = None) -> list[Check]:
     from chatforge import autostart, secrets
     from chatforge.models.diskspace import free_bytes
     from chatforge.paths import Paths
-    from chatforge.runtime import ovms_install
+    from chatforge.runtime import npu_detect, ovms_install
     from chatforge.runtime.jobobject import find_processes
     from chatforge.single_instance import SINGLE_INSTANCE_PORT
 
@@ -732,6 +773,12 @@ def run_checks(paths: Any = None, cfg: Any = None) -> list[Check]:
         keyring_present = secrets._keyring_get(MINIMAX_PROVIDER) is not None  # noqa: SLF001
         return check_minimax_key(env_present, keyring_present)
 
+    def npu_check() -> Check:
+        # Shared with the launch planning, so the model rows name the device a load would use.
+        devices = list_npu_devices()
+        npu_detect.remember(devices)
+        return check_npu(devices)
+
     if os.name == "nt":
         platform_rows = [
             _safe("WebView2 runtime", lambda: check_webview2(read_webview2_version())),
@@ -741,7 +788,7 @@ def run_checks(paths: Any = None, cfg: Any = None) -> list[Check]:
                     ovms_install.vcredist_present(), ovms_install.vcredist_version()
                 ),
             ),
-            _safe("NPU device", lambda: check_npu(list_npu_devices())),
+            _safe("NPU device", npu_check),
         ]
     else:  # vcredist is None off Windows: not applicable, so no WebView2/VC++/PnP rows
         platform_rows = [
@@ -845,7 +892,7 @@ def diagnostics_report(
             out.append(f"{key}: {redact_text(str(runtime[key]))}")
     out += ["", "[chat]", *_active_ids(cfg), "", "[config.toml]"]
     try:
-        raw = Path(paths.config_file).read_text(encoding="utf-8")
+        raw = Path(paths.config_file).read_text(encoding="utf-8", errors="replace")
         out.append(redact_config_text(raw).rstrip() or "(empty)")
     except OSError:
         out.append("(no config.toml)")
@@ -859,6 +906,9 @@ def main() -> int:
     """Entry point used by ``chatforge doctor``. Prints the table; 1 on any FAIL."""
     from chatforge.paths import Paths
 
+    # A folder name the console's character set lacks (redirected output) must not stop it.
+    with contextlib.suppress(AttributeError, ValueError):
+        sys.stdout.reconfigure(errors="replace")
     paths = Paths.default()
     print(f"ChatForge doctor  (home: {paths.home})")
     print()

@@ -59,18 +59,24 @@ def classify(devices: list[str] | None) -> NpuProbe:
     return NpuProbe(False, "an Intel NPU is present but its driver is not working")
 
 
+def remember(devices: list[str] | None) -> NpuProbe:
+    """:func:`classify` ``devices`` and cache the answer, unless it is "unknown"."""
+    global _cached
+    result = classify(devices)
+    if result.present is not None:
+        with _lock:
+            _cached = result
+    return result
+
+
 def probe(timeout_s: float = 20.0) -> NpuProbe:
     """Run the query now (blocking) and cache the answer. A failed query is not cached, so a
     later call tries again."""
-    global _cached
     from chatforge import doctor
 
     try:
-        result = classify(doctor.list_npu_devices(timeout_s))
-        if result.present is not None:
-            with _lock:
-                _cached = result
-            log.info("npu_probe", present=result.present, reason=result.reason)
+        result = remember(doctor.list_npu_devices(timeout_s))
+        log.info("npu_probe", present=result.present, reason=result.reason)
         return result
     finally:
         _done.set()

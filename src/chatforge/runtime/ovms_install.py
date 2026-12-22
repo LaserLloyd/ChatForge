@@ -30,14 +30,18 @@ import stat
 import sys
 import tarfile
 import time
+import weakref
 import zipfile
-from collections.abc import Callable
+import zlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 import httpx
 import structlog
+
+from chatforge.runtime import trouble
 
 log = structlog.get_logger(__name__)
 
@@ -122,6 +126,8 @@ PLATFORM_ASSETS: dict[str, dict[str, OvmsAsset]] = {
     "ubuntu24": UBUNTU24_ASSETS,
 }
 DEFAULT_VARIANT = "python_on"
+#: ``note`` of a progress report made while waiting to retry.
+RETRY_NOTE = "The connection failed. Trying again in a moment"
 ASSET = ASSETS[DEFAULT_VARIANT].filename
 ASSET_BYTES = ASSETS[DEFAULT_VARIANT].size
 ASSET_SHA256 = ASSETS[DEFAULT_VARIANT].sha256
@@ -130,10 +136,18 @@ ASSET_SHA256 = ASSETS[DEFAULT_VARIANT].sha256
 RUNTIME_MARKER = ".chatforge-runtime.json"
 
 _CHUNK = 1 << 20
+#: What is written at a time while downloading. Bytes not written yet are lost when the
+#: connection drops, so this is small: a poor connection must still get ahead.
+_STREAM_CHUNK = 1 << 16
 _EMIT_INTERVAL_S = 0.25
 _MAX_ATTEMPTS = 5
 _RETRY_BASE_S = 2.0
 _RETRY_CAP_S = 30.0
+#: A failed attempt that still moved the download on by this much does not count towards
+#: ``_MAX_ATTEMPTS``: a connection that drops every few minutes gets there in the end.
+_PROGRESS_RESETS_ATTEMPTS = 1 << 20
+#: Where the archive comes from, as the messages name it.
+DOWNLOAD_HOST = "github.com"
 _CONTENT_RANGE_RE = re.compile(r"bytes (?P<start>\d+)-(?P<end>\d+)/(?P<total>\d+|\*)")
 
 
@@ -149,13 +163,30 @@ class LocalCfgLike(Protocol):
 class InstallError(RuntimeError):
     """Runtime install failed. ``code`` is one of: ``cancelled``, ``checksum``,
     ``size``, ``http``, ``network``, ``unsafe_zip``, ``bad_zip``, ``disk``,
-    ``unknown_variant``, ``in_use``."""
+    ``unknown_variant``, ``in_use``, or a :class:`chatforge.runtime.trouble.Trouble` code.
 
-    def __init__(self, message: str, *, code: str, details: dict[str, Any] | None = None):
-        super().__init__(message)
+    ``message`` says what happened and ``hint`` what to do next, both in plain words;
+    ``str()`` is the two together, for callers that show one line. Sizes, digests and URLs
+    belong in ``details``.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str,
+        hint: str = "",
+        details: dict[str, Any] | None = None,
+    ):
+        super().__init__(f"{message} {hint}".strip())
         self.message = message
         self.code = code
+        self.hint = hint
         self.details = details or {}
+
+    @classmethod
+    def from_trouble(cls, t: trouble.Trouble, **details: Any) -> InstallError:
+        return cls(t.message, code=t.code, hint=t.hint, details=details)
 
 
 # ---------------------------------------------------------------------------
@@ -265,6 +296,46 @@ def read_runtime_marker(runtime_dir: Path, version: str = OVMS_VERSION) -> dict[
     return data if isinstance(data, dict) else None
 
 
+#: What the server cannot start without: its programs and libraries.
+_PROGRAM_SUFFIXES = (".exe", ".dll")
+
+
+def _program_files(ovms_folder: Path) -> dict[str, int]:
+    """``{name: size}`` of the programs and libraries beside the executable (one folder, so
+    it is cheap enough for every status poll)."""
+    found: dict[str, int] = {}
+    with contextlib.suppress(OSError), os.scandir(exe_in(ovms_folder).parent) as entries:
+        for entry in entries:
+            name = entry.name.lower()
+            if (name.endswith(_PROGRAM_SUFFIXES) or name == "ovms") and entry.is_file():
+                found[entry.name] = entry.stat().st_size
+    return found
+
+
+def damaged_files(runtime_dir: Path, version: str = OVMS_VERSION) -> list[str]:
+    """Programs and libraries that were installed and are gone or cut short now (an antivirus
+    took them, or a clean-up tool). Empty for an install from before the list was kept."""
+    marker = read_runtime_marker(runtime_dir, version) or {}
+    if marker.get("damaged"):
+        return ["the local runtime"]
+    expected = marker.get("files")
+    if not isinstance(expected, dict) or not expected:
+        return []
+    present = _program_files(ovms_dir(runtime_dir, version))
+    return sorted(name for name, size in expected.items() if present.get(name) != size)
+
+
+def mark_damaged(runtime_dir: Path, version: str = OVMS_VERSION) -> None:
+    """Remember that this runtime cannot start, so it counts as not installed and the next
+    install replaces it instead of returning it as it is. Never raises."""
+    marker = read_runtime_marker(runtime_dir, version) or {}
+    marker["damaged"] = True
+    with contextlib.suppress(OSError):
+        (install_dir(runtime_dir, version) / RUNTIME_MARKER).write_text(
+            json.dumps(marker, indent=2), encoding="utf-8"
+        )
+
+
 _VC_KEYS = (
     r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64",
     r"SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x64",
@@ -296,9 +367,25 @@ def vcredist_present() -> bool | None:
                 continue
     except ImportError:  # pragma: no cover - non-Windows
         return False
+    return registry_ok and bool(vcredist_dlls_present())
+
+
+def vcredist_dlls_present() -> bool | None:
+    """Whether the VC++ libraries themselves are there, whatever the registry says: without
+    them ``ovms.exe`` cannot start. ``None`` off Windows."""
+    if os.name != "nt":
+        return None
     system32 = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32"
-    dlls_ok = all((system32 / name).is_file() for name in _VC_DLLS)
-    return registry_ok and dlls_ok
+    return all((system32 / name).is_file() for name in _VC_DLLS)
+
+
+#: Microsoft's permanent address for the current VC++ x64 runtime installer.
+VCREDIST_URL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+VCREDIST_MISSING = "This PC is missing a free Microsoft component, the Visual C++ Runtime."
+VCREDIST_HINT = (
+    f"Open {VCREDIST_URL} in your browser, run the file it downloads (Windows asks for an "
+    "administrator's permission), then try again."
+)
 
 
 def vcredist_version() -> str | None:
@@ -324,14 +411,16 @@ def runtime_status(paths: PathsLike, cfg: LocalCfgLike) -> dict[str, Any]:
     """``{"installed", "version", "variant", "exe", "vcredist", ...}`` for the Settings card.
 
     ``vcredist`` is ``None`` off Windows (not applicable); ``platform`` is
-    :func:`host_platform`.
+    :func:`host_platform`. A runtime that lost files (``damaged``) is not installed: it
+    cannot start, and installing again repairs it.
     """
     version = getattr(cfg, "ovms_version", OVMS_VERSION) or OVMS_VERSION
     wanted = getattr(cfg, "ovms_variant", DEFAULT_VARIANT) or DEFAULT_VARIANT
     exe = ovms_exe(paths.runtime_dir, version)
     marker = read_runtime_marker(paths.runtime_dir, version) or {}
     variant = marker.get("variant") or detect_variant(ovms_dir(paths.runtime_dir, version))
-    installed = exe.is_file()
+    damaged = damaged_files(paths.runtime_dir, version)
+    installed = exe.is_file() and not damaged
     return {
         "installed": installed,
         "version": version if installed else None,
@@ -342,6 +431,7 @@ def runtime_status(paths: PathsLike, cfg: LocalCfgLike) -> dict[str, Any]:
         "vcredist": vcredist_present(),
         "platform": host_platform(),
         "sha256": marker.get("sha256"),
+        "damaged": damaged[:5],
     }
 
 
@@ -355,9 +445,33 @@ class _RangeUnsatisfiable(Exception):
 
 
 class _Transient(Exception):
-    def __init__(self, message: str, retry_after: float | None = None) -> None:
-        super().__init__(message)
+    def __init__(self, status: int, retry_after: float | None = None) -> None:
+        super().__init__(f"HTTP {status}")
+        self.status = status
         self.retry_after = retry_after
+
+
+def _cancelled_error() -> InstallError:
+    return InstallError("The installation was cancelled.", code="cancelled")
+
+
+async def _unless_cancelled[T](work: Awaitable[T], cancel: asyncio.Event | None) -> T:
+    """Await ``work``, but give up at once when ``cancel`` is set: a stalled connection or a
+    retry pause must not keep Cancel waiting."""
+    if cancel is None:
+        return await work
+    task = asyncio.ensure_future(work)
+    stop = asyncio.ensure_future(cancel.wait())
+    try:
+        await asyncio.wait({task, stop}, return_when=asyncio.FIRST_COMPLETED)
+        if task.done():
+            return task.result()
+        raise _cancelled_error()
+    finally:
+        stop.cancel()
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)  # closes the .part file
 
 
 # Adapted from StudioForge src/studioforge/core/downloader.py _range_honoured (MIT, LaserLloyd)
@@ -419,6 +533,8 @@ class _Progress:
         self.total = total
         self.done = 0
         self.status = "downloading"
+        #: The transfer continued a ``.part`` that was already there.
+        self.resumed = False
         self._emit = emit
         self._samples: list[tuple[float, int]] = []
         self._last = 0.0
@@ -482,16 +598,19 @@ async def _transfer(
             raise _RangeUnsatisfiable
         if response.status_code == 429 or response.status_code >= 500:
             await response.aread()
-            raise _Transient(
-                f"HTTP {response.status_code} from {url}", _parse_retry_after(response)
-            )
+            raise _Transient(response.status_code, _parse_retry_after(response))
         if response.status_code >= 400:
             await response.aread()
+            told = trouble.explain_status(response.status_code, DOWNLOAD_HOST)
             raise InstallError(
-                f"Download failed: HTTP {response.status_code} from {url}",
+                told.message,
                 code="http",
-                details={"status": response.status_code},
+                hint=told.hint,
+                details={"status": response.status_code, "url": url},
             )
+        if trouble.looks_like_web_page(response):
+            # Before the .part is opened: a Wi-Fi sign-in page must not replace good bytes.
+            raise InstallError.from_trouble(trouble.web_page_instead(DOWNLOAD_HOST), url=url)
         resumed = have > 0 and _range_honoured(response, have)
         if have and not resumed:
             # 200 to a Range request: the whole object is coming. Appending
@@ -502,17 +621,19 @@ async def _transfer(
         total = _total_size(response, have, asset.size)
         if total != asset.size:
             raise InstallError(
-                f"{asset.filename}: expected {asset.size:,} bytes but the server is "
-                f"sending {total:,}; refusing to install a file that does not match",
+                f"{DOWNLOAD_HOST} offered a different file from the one ChatForge expects.",
                 code="size",
+                hint="Something on this network may be changing downloads. Use another network, "
+                "or install the newest version of ChatForge, then try again.",
                 details={"expected": asset.size, "server": total},
             )
+        progress.resumed = progress.resumed or resumed
         with part.open("r+b" if resumed else "wb") as fh:
             if resumed:
                 fh.seek(have)
-            async for chunk in response.aiter_bytes(_CHUNK):
+            async for chunk in response.aiter_bytes(_STREAM_CHUNK):
                 if cancel is not None and cancel.is_set():
-                    raise InstallError("Runtime download cancelled", code="cancelled")
+                    raise _cancelled_error()
                 if not chunk:
                     continue
                 fh.write(chunk)
@@ -544,8 +665,10 @@ async def download_asset(
 
     An existing ``dest`` whose sha256 matches is reused without a request. A
     ``.part`` is resumed with ``Range``. A checksum mismatch deletes the
-    ``.part`` (the bytes are garbage) and raises ``InstallError(code="checksum")``.
-    A cancel keeps the ``.part`` so the next attempt resumes.
+    ``.part`` (the bytes are garbage); when they included an older ``.part`` the download
+    starts over once, otherwise it raises ``InstallError(code="checksum")``.
+    A cancel keeps the ``.part`` so the next attempt resumes, and ends a stalled
+    connection or a retry pause at once.
     """
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -562,60 +685,109 @@ async def download_asset(
     source = url or asset.url(version)
     owns_client = client is None
     http = client or httpx.AsyncClient(
-        follow_redirects=True, timeout=httpx.Timeout(30.0, read=60.0)
+        follow_redirects=True,
+        timeout=httpx.Timeout(30.0, read=60.0),
+        verify=trouble.tls_context(),
     )
+    started_over = False
     try:
-        attempt = 0
         while True:
-            attempt += 1
-            try:
-                digest = ""
-                for allow_resume in (True, False):
-                    try:
-                        digest = await _transfer(
-                            http, source, part, asset, tracker, cancel, allow_resume=allow_resume
-                        )
-                        break
-                    except _RangeUnsatisfiable:
-                        part.unlink(missing_ok=True)
-                else:  # pragma: no cover - both attempts 416
-                    raise InstallError("The server kept answering HTTP 416", code="http")
+            digest = await _fetch(http, source, part, asset, tracker, cancel)
+            tracker.status = "verifying"
+            tracker.emit(force=True)
+            size = part.stat().st_size
+            if size == asset.size and digest == asset.sha256:
                 break
-            except (httpx.TransportError, _Transient) as exc:
-                if attempt >= _MAX_ATTEMPTS:
-                    raise InstallError(
-                        f"Download failed after {attempt} attempts: {exc}", code="network"
-                    ) from exc
-                delay = _backoff_delay(attempt, retry_after=getattr(exc, "retry_after", None))
-                log.warning("ovms_download_retry", attempt=attempt, delay_s=round(delay, 1))
-                await asyncio.sleep(delay)
+            part.unlink(missing_ok=True)
+            if tracker.resumed and not started_over:
+                # The old partial was bad (a power cut can leave blank blocks in it), not the
+                # server: fetch the file once more from the beginning.
+                log.warning("ovms_partial_was_bad", asset=asset.filename)
+                started_over = True
+                tracker.resumed = False
+                tracker.status = "downloading"
+                continue
+            raise InstallError(
+                "The downloaded file arrived damaged, so it was deleted.",
+                code="size" if size != asset.size else "checksum",
+                hint="Try again to download it from the beginning. If this keeps happening, "
+                "use another network.",
+                details={
+                    "expected": asset.sha256,
+                    "actual": digest,
+                    "expected_bytes": asset.size,
+                    "actual_bytes": size,
+                },
+            )
     finally:
         if owns_client:
             await http.aclose()
-
-    tracker.status = "verifying"
-    tracker.emit(force=True)
-    size = part.stat().st_size
-    if size != asset.size:
-        part.unlink(missing_ok=True)
-        raise InstallError(
-            f"{asset.filename}: downloaded {size:,} bytes, expected {asset.size:,}",
-            code="size",
-        )
-    if digest != asset.sha256:
-        part.unlink(missing_ok=True)
-        raise InstallError(
-            f"{asset.filename}: sha256 {digest} does not match the pinned {asset.sha256}",
-            code="checksum",
-            details={"expected": asset.sha256, "actual": digest},
-        )
-    os.replace(part, dest)
+    await trouble.replace_patiently(part, dest)
     return dest
+
+
+async def _fetch(
+    http: httpx.AsyncClient,
+    source: str,
+    part: Path,
+    asset: OvmsAsset,
+    tracker: _Progress,
+    cancel: asyncio.Event | None,
+) -> str:
+    """:func:`_transfer` with retries: the sha256 of a ``.part`` the server says is whole."""
+    attempt = 0
+    furthest = part.stat().st_size if part.exists() else 0
+    while True:
+        attempt += 1
+        try:
+            for allow_resume in (True, False):
+                try:
+                    return await _unless_cancelled(
+                        _transfer(
+                            http, source, part, asset, tracker, cancel, allow_resume=allow_resume
+                        ),
+                        cancel,
+                    )
+                except _RangeUnsatisfiable:
+                    part.unlink(missing_ok=True)
+            told = trouble.explain_status(416, DOWNLOAD_HOST)
+            raise InstallError(told.message, code="http", hint=told.hint)
+        except (httpx.TransportError, _Transient) as exc:
+            told = (
+                trouble.explain_status(exc.status, DOWNLOAD_HOST)
+                if isinstance(exc, _Transient)
+                else trouble.explain_transport(exc, DOWNLOAD_HOST)
+            )
+            have = part.stat().st_size if part.exists() else 0
+            if have >= furthest + _PROGRESS_RESETS_ATTEMPTS:
+                furthest = have
+                attempt = 1
+            error = f"{type(exc).__name__}: {exc}"
+            if attempt >= _MAX_ATTEMPTS or not told.retry:
+                log.warning("ovms_download_failed", attempt=attempt, error=error)
+                raise InstallError(
+                    told.message, code=told.code, hint=told.hint, details={"error": error}
+                ) from exc
+            delay = _backoff_delay(attempt, retry_after=getattr(exc, "retry_after", None))
+            log.warning(
+                "ovms_download_retry", attempt=attempt, delay_s=round(delay, 1), error=error
+            )
+            tracker.emit(force=True, note=RETRY_NOTE)
+            await _unless_cancelled(asyncio.sleep(delay), cancel)
 
 
 # ---------------------------------------------------------------------------
 # Extraction
 # ---------------------------------------------------------------------------
+
+
+def _damaged_archive(exc: BaseException) -> InstallError:
+    return InstallError(
+        "The downloaded file is damaged and could not be unpacked.",
+        code="bad_zip",
+        hint="Try again to download it from the beginning.",
+        details={"error": f"{type(exc).__name__}: {exc}"},
+    )
 
 
 def _member_target(root: Path, name: str) -> Path:
@@ -656,7 +828,7 @@ def safe_extract(zip_path: Path, dest: Path, *, cancel: asyncio.Event | None = N
     try:
         archive = zipfile.ZipFile(zip_path)
     except zipfile.BadZipFile as exc:
-        raise InstallError(f"Corrupt runtime zip: {exc}", code="bad_zip") from exc
+        raise _damaged_archive(exc) from exc
     with archive:
         members = archive.infolist()
         plan: list[tuple[zipfile.ZipInfo, Path]] = []
@@ -669,13 +841,16 @@ def safe_extract(zip_path: Path, dest: Path, *, cancel: asyncio.Event | None = N
         written = 0
         for info, target in plan:
             if cancel is not None and cancel.is_set():
-                raise InstallError("Runtime install cancelled", code="cancelled")
+                raise _cancelled_error()
             if info.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(info) as src, target.open("wb") as out:
-                shutil.copyfileobj(src, out, _CHUNK)
+            try:
+                with archive.open(info) as src, target.open("wb") as out:
+                    shutil.copyfileobj(src, out, _CHUNK)
+            except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+                raise _damaged_archive(exc) from exc
             written += 1
     return written
 
@@ -725,7 +900,7 @@ def safe_extract_tar(tar_path: Path, dest: Path, *, cancel: asyncio.Event | None
     try:
         archive = tarfile.open(tar_path, "r:gz")  # noqa: SIM115 - closed in the with below
     except (tarfile.TarError, EOFError, OSError) as exc:
-        raise InstallError(f"Corrupt runtime archive: {exc}", code="bad_zip") from exc
+        raise _damaged_archive(exc) from exc
     with archive:
         plan: list[tuple[tarfile.TarInfo, Path, str | None]] = []
         links: set[str] = set()
@@ -754,13 +929,13 @@ def safe_extract_tar(tar_path: Path, dest: Path, *, cancel: asyncio.Event | None
                         f"Unsafe member type in runtime archive: {info.name!r}", code="unsafe_zip"
                     )
         except (tarfile.TarError, EOFError, OSError) as exc:
-            raise InstallError(f"Corrupt runtime archive: {exc}", code="bad_zip") from exc
+            raise _damaged_archive(exc) from exc
         written = 0
         made_links: list[Path] = []
         try:
             for info, target, link in plan:
                 if cancel is not None and cancel.is_set():
-                    raise InstallError("Runtime install cancelled", code="cancelled")
+                    raise _cancelled_error()
                 if info.isdir():
                     target.mkdir(parents=True, exist_ok=True)
                     target.chmod(0o700 | (info.mode & 0o755))
@@ -793,7 +968,7 @@ def safe_extract_tar(tar_path: Path, dest: Path, *, cancel: asyncio.Event | None
         except InstallError:
             raise
         except (tarfile.TarError, EOFError) as exc:
-            raise InstallError(f"Corrupt runtime archive: {exc}", code="bad_zip") from exc
+            raise _damaged_archive(exc) from exc
     return written
 
 
@@ -842,6 +1017,18 @@ def _rmtree(path: Path) -> None:
         shutil.rmtree(path, onexc=_onexc)
 
 
+#: One install at a time per folder: the set-up card and Settings can both start one, and two
+#: would write the same ``.part``.
+_install_locks: weakref.WeakKeyDictionary[Any, dict[str, asyncio.Lock]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _install_lock(folder: Path) -> asyncio.Lock:
+    locks = _install_locks.setdefault(asyncio.get_running_loop(), {})
+    return locks.setdefault(os.path.normcase(os.path.abspath(folder)), asyncio.Lock())
+
+
 async def install(
     paths: PathsLike,
     cfg: LocalCfgLike,
@@ -854,11 +1041,31 @@ async def install(
 ) -> Path:
     """Install the OVMS runtime (download, verify, extract) and return the executable.
 
-    Idempotent: an existing install of the wanted variant is returned as is.
-    Extraction goes to ``ovms-<ver>.tmp`` and is renamed into place only after
-    the executable is found inside, so a crash never leaves a half runtime that
-    looks installed.
+    Idempotent: an existing, whole install of the wanted variant is returned as is; one that
+    lost files is replaced. Extraction goes to ``ovms-<ver>.tmp`` and is renamed into place
+    only after the executable is found inside, so a crash never leaves a half runtime that
+    looks installed. Every failure is an :class:`InstallError` in plain words, leaves no
+    half-extracted folder behind, and can simply be tried again.
     """
+    lock = _install_lock(paths.runtime_dir)
+    while lock.locked():
+        if cancel.is_set():
+            raise _cancelled_error()
+        await asyncio.sleep(0.05)
+    async with lock:
+        return await _install(paths, cfg, progress, cancel, client=client, url=url, force=force)
+
+
+async def _install(
+    paths: PathsLike,
+    cfg: LocalCfgLike,
+    progress: Callable[[dict[str, Any]], None],
+    cancel: asyncio.Event,
+    *,
+    client: httpx.AsyncClient | None,
+    url: str | None,
+    force: bool,
+) -> Path:
     version = getattr(cfg, "ovms_version", OVMS_VERSION) or OVMS_VERSION
     variant = getattr(cfg, "ovms_variant", DEFAULT_VARIANT) or DEFAULT_VARIANT
     platform = host_platform()
@@ -866,17 +1073,21 @@ async def install(
     runtime_dir = Path(paths.runtime_dir)
     final = install_dir(runtime_dir, version)
     exe = ovms_exe(runtime_dir, version)
-    if not force and exe.is_file() and detect_variant(ovms_dir(runtime_dir, version)) == variant:
-        progress(
-            {
-                "status": "done",
-                "downloaded_bytes": asset.size,
-                "total_bytes": asset.size,
-                "speed_bps": 0,
-                "eta_s": 0,
-                "error": None,
-            }
-        )
+    done = {
+        "status": "done",
+        "downloaded_bytes": asset.size,
+        "total_bytes": asset.size,
+        "speed_bps": 0,
+        "eta_s": 0,
+        "error": None,
+    }
+    if (
+        not force
+        and exe.is_file()
+        and detect_variant(ovms_dir(runtime_dir, version)) == variant
+        and not damaged_files(runtime_dir, version)
+    ):
+        progress(done)
         return exe
     if final.exists() and await asyncio.to_thread(running_from, final):
         # Replacing the folder renames it, which Windows refuses while ovms runs from
@@ -884,6 +1095,7 @@ async def install(
         progress({"status": "error", "error": IN_USE_MESSAGE, "code": "in_use"})
         raise InstallError(IN_USE_MESSAGE, code="in_use")
 
+    tmp = final.with_name(final.name + ".tmp")
     try:
         zip_path = await download_asset(
             asset,
@@ -894,24 +1106,25 @@ async def install(
             cancel=cancel,
             url=url,
         )
-        progress(
-            {
-                "status": "extracting",
-                "downloaded_bytes": asset.size,
-                "total_bytes": asset.size,
-                "speed_bps": 0,
-                "eta_s": None,
-                "error": None,
-            }
-        )
-        tmp = final.with_name(final.name + ".tmp")
+        progress({**done, "status": "extracting", "eta_s": None})
         await asyncio.to_thread(_rmtree, tmp)
-        await asyncio.to_thread(extract_archive, zip_path, tmp, cancel=cancel)
+        try:
+            await asyncio.to_thread(extract_archive, zip_path, tmp, cancel=cancel)
+        except InstallError as exc:
+            if exc.code == "bad_zip":
+                zip_path.unlink(missing_ok=True)  # or every retry would unpack it again
+            raise
         wanted_exe = exe_in(tmp / "ovms", platform)
         if not wanted_exe.is_file():
-            await asyncio.to_thread(_rmtree, tmp)
-            shown = wanted_exe.relative_to(tmp).as_posix()
-            raise InstallError(f"The runtime archive does not contain {shown}", code="bad_zip")
+            # The archive's checksum was right, so the file was in it: something removed it.
+            raise InstallError(
+                f"{wanted_exe.name} disappeared while the local runtime was being unpacked.",
+                code="bad_zip",
+                hint="An antivirus program probably removed it. Open your antivirus program (or "
+                "Windows Security > Virus & threat protection > Protection history), allow "
+                "the file, then try again.",
+                details={"missing": wanted_exe.relative_to(tmp).as_posix()},
+            )
         marker = {
             "schema": 1,
             "version": version,
@@ -919,42 +1132,55 @@ async def install(
             "asset": asset.filename,
             "sha256": asset.sha256,
             "installed_at": time.time(),
+            "files": _program_files(tmp / "ovms"),
         }
         (tmp / RUNTIME_MARKER).write_text(json.dumps(marker, indent=2), encoding="utf-8")
-        if final.exists():
-            old = final.with_name(final.name + ".old")
-            await asyncio.to_thread(_rmtree, old)
-            try:
-                os.replace(final, old)
-            except PermissionError as exc:  # ovms (or another program) holds it
-                await asyncio.to_thread(_rmtree, tmp)
-                raise InstallError(IN_USE_MESSAGE, code="in_use") from exc
-            await asyncio.to_thread(_rmtree, old)
-        os.replace(tmp, final)
+        await _swap_in(tmp, final)
     except InstallError as exc:
+        await asyncio.to_thread(_rmtree, tmp)
         progress(
             {
                 "status": "cancelled" if exc.code == "cancelled" else "error",
-                "error": exc.message,
+                "error": str(exc),
                 "code": exc.code,
             }
         )
         raise
     except OSError as exc:
-        progress({"status": "error", "error": f"{type(exc).__name__}: {exc}", "code": "disk"})
-        raise InstallError(f"Could not install the runtime: {exc}", code="disk") from exc
-    progress(
-        {
-            "status": "done",
-            "downloaded_bytes": asset.size,
-            "total_bytes": asset.size,
-            "speed_bps": 0,
-            "eta_s": 0,
-            "error": None,
-        }
-    )
+        await asyncio.to_thread(_rmtree, tmp)  # up to 360 MB on a disk that may be full
+        told = trouble.explain_os_error(exc, runtime_dir)
+        log.warning("ovms_install_failed", error=f"{type(exc).__name__}: {exc}")
+        progress(
+            {"status": "error", "error": f"{told.message} {told.hint}".strip(), "code": "disk"}
+        )
+        raise InstallError(
+            told.message, code="disk", hint=told.hint, details={"error": str(exc)}
+        ) from exc
+    progress(done)
     log.info("ovms_installed", version=version, variant=variant, exe=str(exe))
     return exe
+
+
+async def _swap_in(tmp: Path, final: Path) -> None:
+    """Put the unpacked folder in place, waiting out an antivirus scan of the new files. The
+    previous install, if any, is put back when that fails."""
+    old = final.with_name(final.name + ".old")
+    replacing = final.exists()
+    if replacing:
+        await asyncio.to_thread(_rmtree, old)
+        try:
+            await trouble.replace_patiently(final, old)
+        except PermissionError as exc:  # ovms (or another program) holds it
+            raise InstallError(IN_USE_MESSAGE, code="in_use") from exc
+    try:
+        await trouble.replace_patiently(tmp, final)
+    except OSError:
+        if replacing:
+            with contextlib.suppress(OSError):
+                os.replace(old, final)
+        raise
+    if replacing:
+        await asyncio.to_thread(_rmtree, old)
 
 
 def adopt_existing(runtime_dir: Path, version: str = OVMS_VERSION) -> dict[str, Any] | None:

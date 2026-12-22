@@ -35,6 +35,7 @@ import contextlib
 import json
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,10 @@ from chatforge.logging_setup import get_logger
 log = get_logger(__name__)
 
 SCHEMA = 1
+#: Waits between attempts on a file an antivirus or backup program holds for a moment.
+LOCK_RETRY_S = (0.05, 0.1, 0.2, 0.4, 0.8)
+#: How many unreadable conversations are kept (``conversation.json.bad`` and dated ones).
+BAD_KEPT = 5
 #: Older whole turn groups are dropped past this many stored messages.
 MAX_STORED_MESSAGES = 400
 TOOL_ARGUMENTS_UI_CHARS = 300
@@ -342,7 +347,32 @@ class Conversation:
     def from_json(cls, data: Any) -> Conversation:
         if not isinstance(data, dict) or not isinstance(data.get("messages"), list):
             raise ValueError("not a conversation file")
-        return cls(data["messages"], context_start_ts=_timestamp(data.get("context_start_ts")))
+        messages = [_sane(m) for m in data["messages"] if isinstance(m, dict)]
+        return cls(messages, context_start_ts=_timestamp(data.get("context_start_ts")))
+
+
+def _sane(msg: dict) -> dict:
+    """``msg`` without a ``tool_calls`` that is not a list of calls (a damaged or hand-edited
+    file): every reader relies on that shape."""
+    calls = msg.get("tool_calls")
+    if calls is None:
+        return msg
+    good = [
+        c
+        for c in (calls if isinstance(calls, list) else [])
+        if isinstance(c, dict) and isinstance(c.get("function") or {}, dict)
+    ]
+    return {**msg, "tool_calls": good} if good != calls else msg
+
+
+def _patiently[T](work: Callable[[], T]) -> T:
+    """``work()``, waiting out a short lock by another program."""
+    for delay in LOCK_RETRY_S:
+        try:
+            return work()
+        except PermissionError:
+            time.sleep(delay)
+    return work()
 
 
 def serialize(conv: Conversation) -> str:
@@ -366,7 +396,7 @@ def write_atomic(path: Path, payload: str) -> None:
             fh.flush()
             with contextlib.suppress(OSError):
                 os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        _patiently(lambda: os.replace(tmp, path))
     finally:
         with contextlib.suppress(OSError):
             tmp.unlink()
@@ -379,17 +409,35 @@ def save(path: Path, conv: Conversation) -> None:
 
 def load(path: Path) -> Conversation:
     """Read ``path``; a missing file is an empty conversation. A corrupt file is moved
-    aside to ``<name>.bad`` (so the next save does not destroy it) and ignored."""
+    aside to ``<name>.bad`` (dated when there is one already), so that neither the next save
+    nor the next corrupt file destroys it, and ignored."""
     path = Path(path)
     if not path.exists():
         return Conversation()
     try:
-        return Conversation.from_json(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError) as exc:
+        text = _patiently(lambda: path.read_text(encoding="utf-8-sig"))
+        return Conversation.from_json(json.loads(text))
+    except (OSError, ValueError, RecursionError) as exc:
         log.warning("conversation_unreadable", path=str(path), error=str(exc)[:200])
         with contextlib.suppress(OSError):
-            os.replace(path, path.with_name(path.name + ".bad"))
+            os.replace(path, _unused_bad_name(path))
         return Conversation()
+
+
+def _unused_bad_name(path: Path) -> Path:
+    """Where to put an unreadable ``path``; the oldest of :data:`BAD_KEPT` files make room."""
+    with contextlib.suppress(OSError):
+        old = sorted(path.parent.glob(f"{path.name}*.bad"), key=lambda p: p.stat().st_mtime)
+        for extra in old[: max(0, len(old) - BAD_KEPT + 1)]:
+            extra.unlink()
+    plain = path.with_name(f"{path.name}.bad")
+    if not plain.exists():
+        return plain
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    n = 1
+    while (candidate := path.with_name(f"{path.name}.{stamp}-{n}.bad")).exists():
+        n += 1
+    return candidate
 
 
 def delete(path: Path) -> None:

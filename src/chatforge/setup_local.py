@@ -14,6 +14,9 @@ State and progress are one dict (:meth:`LocalSetup.snapshot`), pushed as ``setup
 events. Cancel works at every stage and removes the partial files of the model; starting
 again resumes what is left (the runtime download and the model both resume).
 
+A failure is ``{"message", "hint", "code"}``: what happened and what to do, in words for
+someone who has never seen an error number. The raw error goes to the log.
+
 The device is decided by :mod:`chatforge.runtime.npu_detect`: with no working NPU the
 snapshot says the model will run on the CPU (slower), which is exactly what the launch
 path will do. Nothing here rewrites ``local.device``.
@@ -30,6 +33,8 @@ from typing import Any
 
 from chatforge.logging_setup import get_logger
 from chatforge.models import diskspace
+from chatforge.runtime import trouble
+from chatforge.runtime.ovms_install import RETRY_NOTE
 
 log = get_logger(__name__)
 
@@ -44,6 +49,14 @@ FREE_SPACE_MARGIN_BYTES = 2 * 1024**3
 #: Used for the bar until the runtime archive's and the model's real sizes are known.
 RUNTIME_ARCHIVE_BYTES = 138_798_816
 DEFAULT_MODEL_BYTES = 936_000_000
+#: How long Cancel waits for a stage to stop by itself before it is stopped.
+CANCEL_GRACE_S = 5.0
+RESUME_HINT = "Press Try again; the download continues where it stopped."
+UNEXPECTED_MESSAGE = "The setup stopped because of an unexpected problem."
+UNEXPECTED_HINT = (
+    "Press Try again. If it keeps happening, restart the PC, or use Copy diagnostics in "
+    "Settings > Logs and report it."
+)
 
 
 class SetupError(Exception):
@@ -77,6 +90,7 @@ class LocalSetup:
         runtime_installed: Callable[[], bool] | None = None,
         probe_npu: Callable[[], Awaitable[Any]] | None = None,
         free_bytes: Callable[[Path], int | None] | None = None,
+        vc_runtime_present: Callable[[], bool | None] | None = None,
         on_runtime_installed: Callable[[], None] | None = None,
     ) -> None:
         self._paths = paths
@@ -90,6 +104,7 @@ class LocalSetup:
         self._runtime_installed = runtime_installed or self._default_runtime_installed
         self._probe_npu = probe_npu or self._default_probe
         self._free_bytes = free_bytes or diskspace.free_bytes
+        self._vc_runtime_present = vc_runtime_present or self._default_vc_runtime
         self._on_runtime_installed = on_runtime_installed
         self._task: asyncio.Task[None] | None = None
         self._cancel = asyncio.Event()
@@ -116,6 +131,12 @@ class LocalSetup:
 
         cfg = self._get_config()
         return bool(ovms_install.runtime_status(self._paths, cfg.local)["installed"])
+
+    @staticmethod
+    def _default_vc_runtime() -> bool | None:
+        from chatforge.runtime import ovms_install
+
+        return ovms_install.vcredist_dlls_present()
 
     @staticmethod
     async def _default_probe() -> Any:
@@ -247,6 +268,7 @@ class LocalSetup:
         if self._task is not None and not self._task.done():
             return self.snapshot()
         self._cancel = asyncio.Event()
+        self._gid = None  # an earlier run's download is not this run's to cancel
         self._error = None
         self._verified = None
         self._phase = "checking"
@@ -265,8 +287,10 @@ class LocalSetup:
         if self._gid is not None:
             with contextlib.suppress(Exception):
                 await self._downloader.cancel(self._gid, delete_partial=True)
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(asyncio.shield(task), timeout=15)
+        await asyncio.wait({task}, timeout=CANCEL_GRACE_S)
+        if not task.done():  # waiting for a server that does not answer, or for the NPU probe
+            task.cancel()
+            await asyncio.wait({task}, timeout=CANCEL_GRACE_S)
         return self.snapshot()
 
     def dismiss(self) -> None:
@@ -309,26 +333,38 @@ class LocalSetup:
             if self._cancel.is_set():
                 self._set_phase("cancelled")
                 return
-            message = getattr(exc, "message", None) or str(exc) or type(exc).__name__
-            self._error = {
-                "message": str(message)[:300],
-                "hint": str(getattr(exc, "hint", "") or ""),
-                "code": str(getattr(exc, "code", "") or "setup_failed"),
-            }
-            log.warning("setup_failed", error=type(exc).__name__, message=str(message)[:200])
+            told = self._explain(exc)
+            self._error = {"message": told.message, "hint": told.hint, "code": told.code}
+            log.warning("setup_failed", error=type(exc).__name__, message=str(exc)[:300])
             self._set_phase("error")
+
+    def _explain(self, exc: BaseException, hint: str = "") -> SetupError:
+        """``exc`` as a :class:`SetupError`. An error with its own ``message`` is already in
+        plain words; anything else is described by what it means, never by its own text."""
+        message = getattr(exc, "message", None)
+        if message:
+            return SetupError(
+                str(message)[:300],
+                str(getattr(exc, "hint", "") or hint),
+                str(getattr(exc, "code", "") or "setup_failed"),
+            )
+        if isinstance(exc, OSError):
+            told = trouble.explain_os_error(exc, self._paths.home)
+            return SetupError(told.message, told.hint, told.code)
+        return SetupError(UNEXPECTED_MESSAGE, UNEXPECTED_HINT)
 
     async def _run_steps(self) -> None:
         entry = self._entry()
         if entry is None:
             raise SetupError(
-                "No starter model is listed in this build",
+                "This copy of ChatForge has no starter model to download.",
                 "Open Settings > Models and download one.",
                 "no_catalog_model",
             )
         # 1. This PC: NPU or CPU, and disk space, before the first byte.
         await self._decide_device()
-        self._check_disk(entry)
+        self._check_vc_runtime()
+        await asyncio.to_thread(self._check_disk, entry)
         if self._cancel.is_set():
             raise SetupError("cancelled", code="cancelled")
 
@@ -367,7 +403,11 @@ class LocalSetup:
                 "slower": wanted == "CPU",
             }
             return
-        probe = await self._probe_npu()
+        try:
+            probe = await self._probe_npu()
+        except Exception as exc:  # noqa: BLE001 - "could not tell" must not stop the setup
+            log.warning("setup_npu_probe_failed", error=f"{type(exc).__name__}: {exc}"[:200])
+            probe = None
         present = getattr(probe, "present", None)
         if present is False:
             self._device_note = {
@@ -383,16 +423,33 @@ class LocalSetup:
                 "slower": False,
             }
 
+    def _check_vc_runtime(self) -> None:
+        """The runtime cannot start without Microsoft's VC++ libraries, which only an
+        administrator can add: say so before a 1 GB download, not after it."""
+        if self._vc_runtime_present() is False:
+            from chatforge.runtime import ovms_install
+
+            raise SetupError(
+                ovms_install.VCREDIST_MISSING, ovms_install.VCREDIST_HINT, "vcredist_missing"
+            )
+
+    def _already_here(self, entry: Any) -> tuple[int, int]:
+        """Bytes of the runtime archive and of the model that are on the disk already."""
+        archive = diskspace.folder_size(Path(self._paths.runtime_dir) / "downloads")
+        publisher, _, name = str(entry.id).partition("/")
+        return archive, diskspace.folder_size(Path(self._paths.models_dir) / publisher / name)
+
     def _check_disk(self, entry: Any) -> None:
         need = FREE_SPACE_MARGIN_BYTES
+        archive, model = self._already_here(entry)
         if not self._runtime_installed():
-            need += RUNTIME_ARCHIVE_BYTES + RUNTIME_EXTRACTED_BYTES
+            need += max(0, RUNTIME_ARCHIVE_BYTES - archive) + RUNTIME_EXTRACTED_BYTES
         if not self._model_complete():
-            need += int((entry.approx_gb or 1.0) * 1e9)
+            need += max(0, int((entry.approx_gb or 1.0) * 1e9) - model)
         free = self._free_bytes(Path(self._paths.home))
         if free is not None and free < need:
             raise SetupError(
-                f"Not enough disk space: {_human_gb(free)} free, {_human_gb(need)} needed",
+                f"Not enough disk space: {_human_gb(free)} free, {_human_gb(need)} needed.",
                 "Free some space on the drive that holds your ChatForge folder, then try again.",
                 "insufficient_disk",
             )
@@ -408,8 +465,10 @@ class LocalSetup:
             self._rt["eta"] = p.get("eta_s")
             if status == "extracting":
                 self._detail = "Unpacking the local runtime"
+            elif status == "verifying":
+                self._detail = "Checking the local runtime"
             elif status == "downloading":
-                self._detail = "Downloading the local runtime"
+                self._detail = str(p.get("note") or "Downloading the local runtime")
             self._push()
 
         try:
@@ -419,11 +478,14 @@ class LocalSetup:
         except Exception as exc:
             if self._cancel.is_set():
                 raise SetupError("cancelled", code="cancelled") from exc
+            raise self._explain(exc, "Then press Try again.") from exc
+        if not self._runtime_installed():
             raise SetupError(
-                str(getattr(exc, "message", None) or exc) or "The runtime could not be installed",
-                "Check the internet connection and press Try again; the download resumes.",
-                str(getattr(exc, "code", "") or "runtime_install_failed"),
-            ) from exc
+                "The local runtime was installed, but some of its files are gone again.",
+                "An antivirus program probably removed them. Allow ChatForge in your antivirus "
+                "program, then press Try again.",
+                "runtime_damaged",
+            )
         self._rt["done"] = self._rt["total"]
         if self._on_runtime_installed is not None:
             try:
@@ -436,12 +498,11 @@ class LocalSetup:
         try:
             gid = await dl.enqueue(entry.id)
         except Exception as exc:
-            raise SetupError(
-                str(getattr(exc, "message", None) or exc),
-                str(getattr(exc, "hint", "") or "Check the internet connection and try again."),
-                str(getattr(exc, "code", "") or "download_failed"),
-            ) from exc
+            raise self._explain(exc, RESUME_HINT) from exc
         self._gid = gid
+        if self._cancel.is_set():  # Cancel came while the list of files was being read
+            await dl.cancel(gid, delete_partial=True)
+            raise SetupError("cancelled", code="cancelled")
 
         def on_progress(payload: dict[str, Any]) -> None:
             if str(payload.get("group_id")) != gid:
@@ -453,6 +514,7 @@ class LocalSetup:
             self._md["total"] = int(summary.get("total_bytes") or 0)
             self._md["speed"] = float(summary.get("speed_bps") or 0.0)
             self._md["eta"] = summary.get("eta_s")
+            self._detail = RETRY_NOTE if summary.get("retrying") else ""
             self._push()
 
         unsubscribe = dl.subscribe(on_progress)
@@ -468,9 +530,9 @@ class LocalSetup:
         summary = dl.get(gid) or {}
         if summary.get("status") != "completed":
             raise SetupError(
-                str(summary.get("error") or "The model download did not finish"),
-                "Press Try again; the download resumes where it stopped.",
-                "download_failed",
+                str(summary.get("error") or "The model download did not finish."),
+                str(summary.get("error_hint") or RESUME_HINT),
+                str(summary.get("error_code") or "download_failed"),
             )
         self._md["done"] = self._md["total"] = int(summary.get("total_bytes") or self._md["total"])
 
@@ -480,10 +542,11 @@ class LocalSetup:
         await asyncio.to_thread(self._registry.scan)
         rec = self._registry.get(entry.id)
         if rec is None or not getattr(rec, "complete", False):
-            missing = ", ".join(getattr(rec, "missing", [])[:4]) if rec is not None else "all files"
+            log.warning("setup_model_incomplete", missing=getattr(rec, "missing", None))
             raise SetupError(
-                "The downloaded model is incomplete",
-                f"Missing: {missing}. Press Try again to fetch what is missing.",
+                "Some of the model's files are missing.",
+                "An antivirus or clean-up program may have removed them. Press Try again to "
+                "download what is missing.",
                 "verify_failed",
             )
         summary = (self._downloader.get(self._gid) if self._gid else None) or {}
