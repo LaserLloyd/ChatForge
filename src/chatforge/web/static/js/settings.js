@@ -1,4 +1,4 @@
-// Settings window (PLAN 2 WS8b). Four tabs: Models, Providers, General, Logs.
+// Settings window (PLAN 2 WS8b). Five tabs: Models, Providers, Keys, General, Logs.
 //
 // Consumes bridge.js (api.call / on / ready), util.js (el) and the ui-theme runtime.
 // No innerHTML anywhere: all text goes through el() / textContent. API keys are read from
@@ -8,6 +8,8 @@
 import { el } from './util.js';
 import { api, on, ready } from './bridge.js';
 import { renderExtensions } from './extensions-ui.js';
+import { createKeysPanel } from './keys.js';
+import { initContextMenu } from './contextmenu.js';
 
 const $ = (id) => document.getElementById(id);
 const REGION_URLS = {
@@ -229,7 +231,7 @@ function showFieldErrors(errors) {
 
 // --------------------------------------------------------------------- tabs ----
 
-const TAB_IDS = ['models', 'providers', 'general', 'logs'];
+const TAB_IDS = ['models', 'providers', 'keys', 'general', 'logs'];
 
 /** Show/Hide toggle state of a key field's button (text, label and pressed state). */
 function setEye(eye, show) {
@@ -275,6 +277,7 @@ function selectTab(name, focus = false) {
   restoreScroll(name);
   if (name === 'logs') { refreshLogs(); syncLogTimer(); } else { syncLogTimer(); }
   if (name === 'models') { loadModels().then(() => restoreScroll(name)); loadDisk(); refreshRuntime(); }
+  if (name === 'keys') keysPanel.refresh().then(() => restoreScroll(name));
   if (name === 'providers') loadProviders().then(() => restoreScroll(name));
   if (name === 'general') { refreshAutostart(); refreshFallbackWarning(); }
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (S.tab === name) restoreScroll(name); });
@@ -1082,6 +1085,8 @@ async function refreshAllModels() {
 }
 
 function fillLocalCard() {
+  const local = S.views.find((v) => v.kind === 'ovms');
+  if (local && local.display_name) $('h-local').textContent = local.display_name;
   const l = (S.cfg && S.cfg.local) || {};
   $('local-device').value = l.device || 'NPU';
   $('local-mpl').value = l.max_prompt_len != null ? l.max_prompt_len : '';
@@ -2203,7 +2208,7 @@ function initEvents() {
   });
   on('runtime.install', onRuntimeInstall);
   on('download.progress', onDownloadProgress);
-  on('key.status', () => { refreshKeyStatuses(); });
+  on('key.status', () => { refreshKeyStatuses(); if (S.tab === 'keys') keysPanel.refresh(); });
   on('chats.changed', () => { refreshChats(); });
   on('settings.tab', (e) => selectTab(e.tab, true));   // open_settings while this window is open
   on('settings.changed', async (e) => {
@@ -2226,7 +2231,18 @@ function initEvents() {
 
 // --------------------------------------------------------------------- init ----
 
+let keysPanel = null;
+function initKeys() {
+  keysPanel = createKeysPanel({ list: $('key-list'), where: $('keys-where'), api, confirm: confirmAction, toast });
+  $('keys-store').addEventListener('click', async () => {
+    const res = await api.call('open_key_store');
+    if (!isOk(res)) toast(errText(res), 'bad');
+  });
+}
+
 async function init() {
+  initKeys();
+  initContextMenu({ api, toast, copyText });
   initTabs(); initModels(); initProviders(); initGeneral(); initLogs(); initTheme(); initEvents();
   await ready();
   if (window.pywebview && window.pywebview.__mock) {

@@ -64,7 +64,7 @@ test('without pywebview the dev mock supplies every contract method', async () =
     'reveal_document', 'save_document', 'open_documents_folder', 'stop_generation', 'new_chat', 'drop_last_turn', 'undo_clear',
     'list_chats', 'open_chat', 'rename_chat', 'delete_chat', 'delete_all_chats', 'export_chat', 'select_model', 'load_model', 'unload_model',
     'hide_popup', 'set_sticky', 'start_resize', 'drag_resize', 'end_resize', 'reset_popup_size',
-    'open_settings', 'open_external', 'save_api_key', 'remove_api_key', 'test_provider', 'refresh_models',
+    'open_settings', 'open_external', 'save_api_key', 'remove_api_key', 'test_provider', 'list_keys', 'open_key_store', 'clipboard_text', 'refresh_models',
     'get_settings', 'update_settings', 'list_providers', 'upsert_provider', 'remove_provider', 'list_models',
     'delete_model', 'clear_compile_cache', 'search_models', 'repo_details', 'start_download', 'cancel_download',
     'resume_download', 'list_downloads', 'runtime_install', 'runtime_status', 'get_logs', 'open_logs_folder',

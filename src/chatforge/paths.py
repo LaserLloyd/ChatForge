@@ -44,6 +44,8 @@ class Paths:
     state_file: Path
     conversation_file: Path
     downloads_file: Path
+    #: When each API key was last tested and used (never the key).
+    key_log_file: Path
     models_dir: Path
     runtime_dir: Path
     cache_dir: Path
@@ -63,6 +65,7 @@ class Paths:
             state_file=home / "state.json",
             conversation_file=home / "conversation.json",
             downloads_file=home / "downloads.json",
+            key_log_file=home / "key-status.json",
             models_dir=home / "models",
             runtime_dir=home / "runtime",
             cache_dir=home / "cache",

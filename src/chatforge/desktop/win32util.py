@@ -13,6 +13,7 @@ import ctypes
 import logging
 import os
 import sys
+import time
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any
@@ -437,6 +438,56 @@ def message_box(text: str, title: str = "ChatForge", *, question: bool = False) 
     except Exception as exc:  # noqa: BLE001 - the last resort must not make things worse
         _log.warning("message box failed: %s", type(exc).__name__)
         return False
+
+
+CF_UNICODETEXT = 13
+#: More than this is not something to paste into a message box.
+CLIPBOARD_MAX_CHARS = 2_000_000
+
+
+def clipboard_text() -> str | None:
+    """The clipboard's text, or ``None`` when it holds none (or another program has it open).
+    The page cannot read the clipboard without a permission question from the browser."""
+    if not IS_WINDOWS:
+        return None
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.GetClipboardData.argtypes = [wintypes.UINT]
+    user32.GetClipboardData.restype = wintypes.HANDLE
+    kernel32.GlobalLock.argtypes = [wintypes.HANDLE]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wintypes.HANDLE]
+    kernel32.GlobalSize.argtypes = [wintypes.HANDLE]
+    kernel32.GlobalSize.restype = ctypes.c_size_t
+    for _attempt in range(10):  # another program may hold it for a moment
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(0.02)
+    else:
+        return None
+    try:
+        handle = user32.GetClipboardData(CF_UNICODETEXT)
+        address = kernel32.GlobalLock(handle) if handle else None
+        if not address:
+            return None
+        try:
+            chars = min(kernel32.GlobalSize(handle) // 2, CLIPBOARD_MAX_CHARS)
+            raw = ctypes.string_at(address, chars * 2)
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
+    text = raw.decode("utf-16-le", "replace").partition("\x00")[0]
+    return text or None
+
+
+def open_credential_manager() -> None:
+    """Windows' own list of saved credentials (Control Panel)."""
+    import subprocess
+
+    control = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "control.exe")
+    subprocess.Popen([control, "/name", "Microsoft.CredentialManager"])  # noqa: S603
 
 
 def open_path(path: os.PathLike[str] | str) -> None:

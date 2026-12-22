@@ -19,6 +19,8 @@ import { el, railIcon, RAIL_ICONS } from './util.js?v=13';
 import { renderMarkdown, enhanceContent, installMarkdownHandlers } from './markdown.js';
 import { t } from './i18n.js?v=3';
 import { createKeyCard } from './keycard.js';
+import { createServiceChooser } from './keyguide.js';
+import { initContextMenu } from './contextmenu.js';
 import { createSetupCard, createAutostartCard } from './setupcard.js';
 import { wireResize, cancelResize } from './resize.js';
 import { createHistoryPanel, problemText } from './history.js';
@@ -824,7 +826,7 @@ function errorRow(err) {
     btn('Set up local AI', () => { row.remove(); showSetupRow(); });
   } else if (KEY_CODES.has(err.code) && !isLocalProvider(providerById(providerId))) {
     btn('Change key', () => { row.remove(); showKeyCard(providerId, '', [], null, { retry: true }); });
-    btn('Open settings', () => openSettings('providers'));
+    btn('Open keys', () => openSettings('keys'));
     if (pending) retryButton();
   } else if (err.action === 'open_settings') {
     btn('Open settings', () => openSettings(isLocalProvider(providerById(providerId)) ? 'models' : 'providers'));
@@ -894,11 +896,13 @@ function showKeyCard(providerId, pendingText, pendingFiles = [], pendingAction =
     const action = pendingAction;
     if (action && S.action && S.action.id === action.id) setComposerAction(null, { focus: false });
     if (text || files.length) send(text, { files, action });
+    else toast(`${provider.display_name || 'The key'} is ready. Ask anything.`);
     input.focus();
   };
   const card = createKeyCard({
     api,
     provider,
+    pending: again || !!pendingText || pendingFiles.length > 0,
     onSuccess: finish,
     onCancel: () => { closeKeyCard(); $('input').focus(); },
   });
@@ -1739,6 +1743,7 @@ on('chats.changed', () => { if (S.history) S.history.refresh(); });
 
 on('runtime.status', (e) => {
   const before = S.runtime.state;
+  if (e.state === 'ready' && e.device && e.device !== S.runtime.device) refreshProviders();
   const could = canAnswer();
   S.runtime = { ...S.runtime, ...e };
   if (could !== canAnswer()) renderEmpty();   // the examples come and go with it
@@ -1753,6 +1758,9 @@ on('runtime.status', (e) => {
 
 on('setup.progress', (e) => {
   const before = setupVisible();
+  // What this PC runs models on is now known: "Local" becomes "Local (CPU)" or "(NPU)".
+  const device = (n) => (n && n.device) || '';
+  if (e.device_note && device(e.device_note) !== device(S.setup && S.setup.device_note)) refreshProviders();
   S.setup = { ...S.setup, ...e };
   if (S.setupCard) S.setupCard.update(S.setup);
   if (e.phase === 'done') {
@@ -2006,11 +2014,41 @@ function showSetupCard() {
 
 function setupCardNode() {
   if (!S.setupCard) {
-    S.setupCard = createSetupCard({ api, onUseStudioForge: useStudioForge, onUseKey: () => openSettings('providers') });
+    S.setupCard = createSetupCard({ api, onUseStudioForge: useStudioForge, onUseKey: showServiceChooser });
     S.setupCard.onDismiss = () => { S.setup = { ...S.setup, needed: false, dismissed: true }; closeSetupRow(); renderEmpty(); renderStatus(); };
   }
   S.setupCard.update(S.setup);
   return S.setupCard.node;
+}
+
+/** "Use an API key" on the setup card: which service, then how to get its key. */
+function showServiceChooser() {
+  closeServiceChooser();
+  const chooser = createServiceChooser({
+    providers: S.providers.filter((p) => !isLocalProvider(p) && p.id !== 'studioforge'),
+    onPick: (p) => { closeServiceChooser(); useOnline(p); },
+    onCancel: () => { closeServiceChooser(); if (S.setupCard) S.setupCard.focus(); },
+    onManage: () => { closeServiceChooser(); openSettings('providers'); },
+  });
+  S.chooserRow = el('div', { class: 'msg card' }, [chooser.node]);
+  addRow(S.chooserRow, { assistant: true });
+  chooser.focus();
+}
+
+function closeServiceChooser() {
+  if (!S.chooserRow) return;
+  S.chooserRow.remove();
+  S.chooserRow = null;
+  renderEmpty();
+  renderStatus();
+}
+
+/** Switch to an online service; without a key, ask for one on the spot. */
+async function useOnline(p) {
+  const model = p.default_model || (p.models || [])[0];
+  if (!model) { openSettings('providers'); return; }
+  await chooseModel(p.id, model);
+  if (S.selected.provider === p.id && !isConfigured(p)) showKeyCard(p.id, '');
 }
 
 /** "Use StudioForge" on the setup card: switch to it, and ask for its key when it needs one. */
@@ -2613,6 +2651,7 @@ async function boot() {
   wire();
   installMarkdownHandlers(toast);
   reflectComposer();
+  initContextMenu({ api, toast, copyText: async (text) => { try { await writeClipboard(text); return true; } catch { return false; } } });
   await ready();
   const r = await api.call('get_state');
   if (!r || !r.ok) {

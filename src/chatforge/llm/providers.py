@@ -117,7 +117,7 @@ def no_key_error(spec: ProviderSpec) -> LLMError:
         f"Add your {spec.display_name} API key",
         code="no_key",
         action="add_key",
-        hint=f"Paste the key here or in Settings → Providers{env}.{help_text}",
+        hint=f"Paste the key here or in Settings → Keys{env}.{help_text}",
     )
 
 

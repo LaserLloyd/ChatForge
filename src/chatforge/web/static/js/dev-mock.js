@@ -59,7 +59,7 @@
 // No secret is ever stored: the mock remembers only THAT a key was saved.
 
 const MOCK_KEY = 'chatforge.mock.v1';
-const STUDIOFORGE_KEY_HELP = 'StudioForge 2.0 needs an API key whenever the server is not on this PC. On the StudioForge machine run `studioforge keys create`, then paste the key in Settings → Providers → StudioForge.';
+const STUDIOFORGE_KEY_HELP = 'StudioForge 2.0 needs an API key whenever the server is not on this PC. On the StudioForge machine run `studioforge keys create`, then paste the key in Settings → Keys.';
 const TIME_SCALE_FIRST_COMPILE_S = 12;   // real seconds a "6 minute" first compile takes
 const TIME_SCALE_CACHED_S = 3;           // real seconds a cached load takes
 
@@ -322,6 +322,33 @@ function keyRequired(spec) {
   if (!spec || spec.kind === 'ovms') return false;
   if (spec.key_required != null) return !!spec.key_required;
   return !isLoopbackUrl(spec.base_url);
+}
+
+/** llm/probe.test_provider. */
+async function mockProbe(provider_id, key_or_null, model_or_null) {
+  const spec = S.config.providers[provider_id];
+  if (!spec) return fail('not_found', `Unknown provider ${provider_id}.`);
+  await sleep(700);
+  const seeded = [...(spec.models || [])];
+  // llm/probe.test_provider: the same failure shape for every refusal.
+  const probeFail = (code, error, hint, action = null, latency_s = null) => ({ ok: false, models: seeded, latency_s, error, hint, code, action });
+  if (spec.kind === 'ovms') {
+    return probeFail('bad_request', 'The local runtime is tested by loading a model', 'Use Load in Settings → Models.');
+  }
+  const typed = key_or_null != null && String(key_or_null).trim() !== '';
+  const have = typed || keyStatus(provider_id).source !== 'none';
+  if (!have && keyRequired(spec)) {
+    const env = spec.api_key_env ? ` (or set ${spec.api_key_env})` : '';
+    return probeFail('no_key', `Add your ${spec.display_name} API key`, `Paste the key here or in Settings → Keys${env}.`, 'add_key');
+  }
+  const bad = typed ? String(key_or_null).toLowerCase().startsWith('bad') : (have && !!S.__lastKeyWasBad);
+  if (bad) {
+    return probeFail('region_or_key', 'MiniMax rejected the key (status 2049).',
+      'International keys use api.minimax.io; China keys use api.minimaxi.com.', null, 0.31);
+  }
+  const chosen = (model_or_null || '').trim() || spec.default_model || seeded[0] || '';
+  return ok({ models: seeded, models_source: 'api', model: chosen, served_model: chosen, latency_s: 0.42,
+    error: null, hint: null, code: null });
 }
 
 function keyStatus(pid) {
@@ -1166,7 +1193,7 @@ async function runChat(text, req) {
     const extra = undo(req, text);
     const env = spec.api_key_env ? ` (or set ${spec.api_key_env})` : '';
     emit({ type: 'chat.error', request_id: req.id, code: 'no_key', message: `Add your ${spec.display_name} API key`,
-      hint: `Paste the key here or in Settings → Providers${env}.`, action: 'add_key', provider: pid, ...extra });
+      hint: `Paste the key here or in Settings → Keys${env}.`, action: 'add_key', provider: pid, ...extra });
     return;
   }
 
@@ -1674,6 +1701,8 @@ function makeApi() {
       if (/[\r\n]/.test(key) || key.length > 512) return fail('bad_request', 'That does not look like an API key.');
       S.keySaved[provider_id] = true;          // remember THAT, never the value
       S.__lastKeyWasBad = key.toLowerCase().startsWith('bad');
+      (S.keyEnds ||= {})[provider_id] = key.length >= 16 ? key.slice(-4) : null;
+      delete (S.keyLog ||= {})[provider_id];
       persist();
       const st = keyStatus(provider_id);
       emit({ type: 'key.status', provider_id, source: st.source, env_name: st.env_name });
@@ -1687,30 +1716,25 @@ function makeApi() {
       return ok({ key: st });
     },
 
+    async list_keys() {
+      const about = { openai: "Chat with OpenAI's models, the ones behind ChatGPT", minimax: "Chat with MiniMax's models", deepseek: "Chat with DeepSeek's models", studioforge: 'Chat with the models on your own StudioForge server' };
+      const keys = Object.values(S.config.providers).filter((p) => p.kind !== 'ovms').map((p) => ({
+        provider_id: p.id, name: p.display_name, purpose: about[p.id] || `Chat with the models of ${p.display_name}`,
+        key: { ...keyStatus(p.id), ends_with: ((S.keyEnds || {})[p.id]) || undefined }, docs_url: p.docs_url || null, region: p.region || null,
+        in_use: S.config.chat.provider === p.id, tested_at: null, test_ok: null, used_at: null, ...((S.keyLog || {})[p.id] || {}),
+      }));
+      return ok({ keys, store: 'Windows Credential Manager', service: 'ChatForge' });
+    },
+    async open_key_store() { log('INFO', 'open_key_store'); return ok({}); },
+    async clipboard_text() {
+      try { const text = await navigator.clipboard.readText(); if (text) return ok({ text }); } catch { /* no permission */ }
+      return fail('empty', 'There is no text to paste.', 'For a picture press Ctrl+V.');
+    },
     async test_provider(provider_id, key_or_null, model_or_null) {
-      const spec = S.config.providers[provider_id];
-      if (!spec) return fail('not_found', `Unknown provider ${provider_id}.`);
-      await sleep(700);
-      const seeded = [...(spec.models || [])];
-      // llm/probe.test_provider: the same failure shape for every refusal.
-      const probeFail = (code, error, hint, action = null, latency_s = null) => ({ ok: false, models: seeded, latency_s, error, hint, code, action });
-      if (spec.kind === 'ovms') {
-        return probeFail('bad_request', 'The local runtime is tested by loading a model', 'Use Load in Settings → Models.');
-      }
-      const typed = key_or_null != null && String(key_or_null).trim() !== '';
-      const have = typed || keyStatus(provider_id).source !== 'none';
-      if (!have && keyRequired(spec)) {
-        const env = spec.api_key_env ? ` (or set ${spec.api_key_env})` : '';
-        return probeFail('no_key', `Add your ${spec.display_name} API key`, `Paste the key here or in Settings → Providers${env}.`, 'add_key');
-      }
-      const bad = typed ? String(key_or_null).toLowerCase().startsWith('bad') : (have && !!S.__lastKeyWasBad);
-      if (bad) {
-        return probeFail('region_or_key', 'MiniMax rejected the key (status 2049).',
-          'International keys use api.minimax.io; China keys use api.minimaxi.com.', null, 0.31);
-      }
-      const chosen = (model_or_null || '').trim() || spec.default_model || seeded[0] || '';
-      return ok({ models: seeded, models_source: 'api', model: chosen, served_model: chosen, latency_s: 0.42,
-        error: null, hint: null, code: null });
+      const r = await mockProbe(provider_id, key_or_null, model_or_null);
+      if (!key_or_null && S.config.providers[provider_id] && keyStatus(provider_id).source !== 'none') (S.keyLog ||= {})[provider_id] = { ...((S.keyLog || {})[provider_id] || {}), tested_at: Date.now() / 1000, test_ok: !!r.ok };
+      const name = (S.config.providers[provider_id] || {}).display_name;
+      return { ...r, summary: r.ok ? `It works: ${name} answered in 0.4 seconds with ${r.model}.` : `${typeof r.error === 'string' ? r.error : 'The test failed'}. ${r.hint || ''}`.trim() };
     },
 
     // Mock: a provider with a key "publishes" its list plus one new model; no key = skipped

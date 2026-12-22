@@ -29,7 +29,7 @@ def test_set_list_remove(monkeypatch, capsys, chatforge_home) -> None:
     assert _keys("list") == 0
     out = capsys.readouterr().out
     row = next(ln for ln in out.splitlines() if ln.startswith("openai"))
-    assert row.endswith("saved, ends in WXYZ") and KEY not in out
+    assert row.endswith("saved, ends in WXYZ; not tested or used yet") and KEY not in out
     assert "local-npu" not in out
     assert _keys("remove", "openai") == 0 and _keys("list") == 0
     assert "saved, ends" not in capsys.readouterr().out

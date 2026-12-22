@@ -301,7 +301,7 @@ STUDIOFORGE_DEFAULT_URL = "http://localhost:1234/v1"
 STUDIOFORGE_KEY_HELP = (
     "StudioForge 2.0 needs an API key whenever the server is not on this PC. "
     "On the StudioForge machine run `studioforge keys create`, then paste the key in "
-    "Settings → Providers → StudioForge."
+    "Settings → Keys."
 )
 
 

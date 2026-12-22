@@ -323,7 +323,7 @@ def check_minimax_key(env_present: bool, keyring_present: bool) -> Check:
     detail = f"{MINIMAX_ENV} set: {env_present}; keyring entry: {keyring_present}"
     if env_present or keyring_present:
         return Check("MiniMax key", "pass", detail)
-    return Check("MiniMax key", "warn", detail + " (enter it in Settings > Providers > MiniMax)")
+    return Check("MiniMax key", "warn", detail + " (enter it in Settings > Keys)")
 
 
 def check_hotkey(spec: str, outcome: str, app_running: bool) -> Check:

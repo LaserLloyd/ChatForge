@@ -2114,3 +2114,33 @@ test('Regenerate on a provider without a key: the old reply stays, and adding th
   emit({ type: 'chat.done', request_id: 'req_g3', content: 'New reply.', model: 'MiniMax-M3', provider: 'minimax' });
   assert.match(lastAssistant().textContent, /New reply/);
 });
+
+test('"Use an API key": what a key is, which service, how to get its key, then chat', async () => {
+  await fresh();
+  emit({ type: 'setup.progress', ...SETUP, phase: 'idle', needed: true, dismissed: false });
+  await settle();
+  buttonIn($('messages'), 'Use an API key').click();
+  const card = $('messages').querySelector('.key-card');
+  assert.match(card.textContent, /like a password.*Your messages then go to that service/);
+  const offered = [...card.querySelectorAll('.sv-item')].map((b) => b.dataset.provider);
+  assert.deepEqual(offered, ['minimax'], 'not the local AI, and StudioForge has its own button');
+  card.querySelector('.sv-item').click();
+  await settle();
+  const keyCard = $('messages').querySelector('.key-card');
+  assert.match(keyCard.textContent, /Add your MiniMax API key/);
+  assert.match(keyCard.querySelector('.kc-steps').textContent, /platform\.minimax\.io.*copy it.*Paste it below/);
+  assert.ok(!/Your message is sent/.test(keyCard.textContent), 'no message is waiting');
+  buttonIn(keyCard, 'China').click();
+  assert.match(keyCard.querySelector('.kc-steps').textContent, /platform\.minimaxi\.com/);
+});
+
+test('"Use an API key" can be backed out of', async () => {
+  await fresh();
+  emit({ type: 'setup.progress', ...SETUP, phase: 'idle', needed: true, dismissed: false });
+  await settle();
+  buttonIn($('messages'), 'Use an API key').click();
+  buttonIn($('messages'), 'Cancel').click();
+  await settle();
+  assert.equal($('messages').querySelector('.key-card'), null);
+  assert.ok(buttonIn($('messages'), 'Set up local AI'));
+});

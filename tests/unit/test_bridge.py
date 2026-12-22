@@ -240,6 +240,7 @@ def test_test_provider_failure_shape(api: Api, services: Services, loop, monkeyp
         "error": "bad",
         "hint": "h",
         "code": "region_or_key",
+        "summary": "bad. h",
     }
 
 

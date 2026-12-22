@@ -28,6 +28,7 @@
     <div class="ui-tabs s-tabs" role="tablist" aria-label="Settings sections" aria-orientation="horizontal">
       <button type="button" role="tab" id="tab-models" class="ui-tab" aria-selected="true" aria-controls="panel-models" tabindex="0">Models</button>
       <button type="button" role="tab" id="tab-providers" class="ui-tab" aria-selected="false" aria-controls="panel-providers" tabindex="-1">Providers</button>
+      <button type="button" role="tab" id="tab-keys" class="ui-tab" aria-selected="false" aria-controls="panel-keys" tabindex="-1">Keys</button>
       <button type="button" role="tab" id="tab-general" class="ui-tab" aria-selected="false" aria-controls="panel-general" tabindex="-1">General</button>
       <button type="button" role="tab" id="tab-logs" class="ui-tab" aria-selected="false" aria-controls="panel-logs" tabindex="-1">Logs</button>
     </div>
@@ -140,7 +141,7 @@
       <section id="panel-providers" class="ui-stack panel" role="tabpanel" aria-labelledby="tab-providers" tabindex="0" hidden>
         <section class="ui-card" aria-labelledby="h-local">
           <div class="ui-card__header">
-            <h2 id="h-local" class="ui-card__title">Local (NPU)</h2>
+            <h2 id="h-local" class="ui-card__title">Local</h2>
             <span class="ui-badge">Built in</span>
           </div>
           <div class="grid2">
@@ -223,6 +224,19 @@
       </section>
 
       <!-- ============================== General ============================= -->
+      <!-- ================================ Keys ============================== -->
+      <section id="panel-keys" class="ui-stack panel" role="tabpanel" aria-labelledby="tab-keys" tabindex="0" hidden>
+        <section class="ui-card" aria-labelledby="h-keys">
+          <h2 id="h-keys" class="ui-card__title">API keys</h2>
+          <p class="ui-text-secondary">An API key is like a password that lets ChatForge use your account with an online AI service. The local AI needs none.</p>
+          <p id="keys-where" class="ui-help"></p>
+          <div class="ui-row">
+            <button type="button" id="keys-store" class="ui-btn ui-btn--sm">Open Credential Manager</button>
+          </div>
+        </section>
+        <ul id="key-list" class="ui-stack key-list" aria-label="API keys"></ul>
+      </section>
+
       <section id="panel-general" class="ui-stack panel" role="tabpanel" aria-labelledby="tab-general" tabindex="0" hidden>
         <form id="general-form" class="ui-stack general" autocomplete="off" novalidate>
 

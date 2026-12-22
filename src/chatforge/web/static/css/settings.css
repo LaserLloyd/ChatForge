@@ -323,6 +323,31 @@
 .qa-flags { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-top: var(--space-1); }
 .qa-flags .ui-check { font-size: var(--fs-xs); }
 
+/* ------------------------------------------------------------------- Keys tab -- */
+
+.key-list { margin: 0; padding: 0; list-style: none; }
+.key-row { display: flex; flex-direction: column; gap: var(--space-2); }
+.key-row p { margin: 0; }
+.key-editor { display: flex; flex-direction: column; gap: var(--space-2); }
+.key-editor[hidden] { display: none; }
+.key-steps { margin: 0; padding-inline-start: var(--space-5, 20px); line-height: 1.5; }
+.key-editor .key-line { display: flex; gap: var(--space-2); }
+.key-editor .key-line .ui-input { flex: 1 1 auto; min-width: 0; }
+.key-result:empty { display: none; }
+
+/* The right-click menu (contextmenu.js). */
+.ctx-menu {
+  position: fixed; z-index: var(--z-modal); display: flex; flex-direction: column; min-width: 180px; padding: 4px;
+  background: var(--surface-overlay); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2);
+}
+.ctx-item {
+  display: flex; justify-content: space-between; gap: 24px; padding: 6px 10px; background: transparent; border: 0; border-radius: var(--radius-sm);
+  color: var(--text-primary); font-size: var(--fs-sm); text-align: start;
+}
+.ctx-item:hover:not(:disabled), .ctx-item:focus-visible { background: var(--surface-3); }
+.ctx-item:disabled { color: var(--text-disabled); }
+.ctx-keys { color: var(--text-tertiary); font-size: var(--fs-xs); }
+
 /* ------------------------------------------------------------ narrow windows -- */
 
 @media (max-width: 720px) {

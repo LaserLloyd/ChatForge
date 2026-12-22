@@ -79,9 +79,9 @@ test('the page finished loading against dev-mock', () => {
   assert.match($('s-sub').textContent, /Development mock/);
 });
 
-test('four tabs render with the ARIA tabs pattern', () => {
+test('five tabs render with the ARIA tabs pattern', () => {
   const tabs = [...doc.querySelectorAll('[role="tab"]')];
-  assert.deepEqual(tabs.map((t) => t.textContent.trim()), ['Models', 'Providers', 'General', 'Logs']);
+  assert.deepEqual(tabs.map((t) => t.textContent.trim()), ['Models', 'Providers', 'Keys', 'General', 'Logs']);
   assert.equal(doc.querySelector('[role="tablist"]').getAttribute('aria-label'), 'Settings sections');
   for (const t of tabs) {
     const panel = $(t.getAttribute('aria-controls'));
@@ -1067,4 +1067,67 @@ test('Past chats: turning them off is saved and offers to delete the old ones', 
   await save();
   assert.equal((await api.get_settings()).config.chat.keep_history, true);
   api.list_chats = real.list; api.delete_all_chats = real.del;
+});
+
+// ------------------------------------------------------------------- Keys ----
+
+const keyRow = (id) => $('key-list').querySelector(`[data-provider="${id}"]`);
+const rowBtn = (id, text) => [...keyRow(id).querySelectorAll('button')].find((b) => b.textContent === text);
+
+test('Keys lists every online service, what its key is for and where keys are kept', async () => {
+  $('tab-keys').click();
+  assert.ok(await until(() => keyRow('openai')));
+  assert.equal(keyRow('local-npu'), null);
+  assert.match(keyRow('openai').textContent, /ChatGPT/);
+  assert.match($('keys-where').textContent, /Windows Credential Manager/);
+  assert.match(keyRow('openai').textContent, /No key is set/);
+  assert.equal(rowBtn('openai', 'Test').disabled, true);
+  assert.equal(rowBtn('openai', 'Remove').hidden, true);
+});
+
+test('setting a key: steps, save and test, then only its ending is shown', async () => {
+  rowBtn('openai', 'Set key').click();
+  const input = keyRow('openai').querySelector('input');
+  assert.equal(doc.activeElement, input);
+  assert.match(keyRow('openai').querySelector('.key-steps').textContent, /platform\.openai\.com/);
+  const secret = 'sk-test-0123456789abcdefWXYZ';
+  input.value = secret;
+  rowBtn('openai', 'Save and test').click();
+  assert.equal(input.value, '', 'the field is cleared as soon as the key is handed over');
+  assert.ok(await until(() => /It works/.test(keyRow('openai').querySelector('.key-result').textContent)));
+  assert.match(keyRow('openai').textContent, /Ends in …WXYZ · tested just now/);
+  assert.equal(keyRow('openai').querySelector('.ui-badge').textContent, 'Works');
+  assert.ok(rowBtn('openai', 'Replace key'));
+  assert.ok(!doc.body.innerHTML.includes(secret));
+});
+
+test('a key that does not work says so and what to do', async () => {
+  rowBtn('openai', 'Replace key').click();
+  keyRow('openai').querySelector('input').value = 'bad-0123456789abcdefgh';
+  rowBtn('openai', 'Save and test').click();
+  assert.ok(await until(() => keyRow('openai').querySelector('.ui-badge').textContent === 'Did not work'));
+  assert.ok(keyRow('openai').querySelector('.key-result.danger-text').textContent.length > 20);
+});
+
+test('removing a key asks first', async () => {
+  const UC = window.UIComponents;
+  let asked = 0;
+  window.UIComponents = { ...(UC || {}), confirm: async () => { asked += 1; return asked > 1; } };
+  rowBtn('openai', 'Remove').click();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(rowBtn('openai', 'Replace key'), 'No keeps the key');
+  rowBtn('openai', 'Remove').click();
+  assert.ok(await until(() => rowBtn('openai', 'Set key')));
+  assert.match(keyRow('openai').textContent, /The key was removed/);
+  window.UIComponents = UC;
+});
+
+test('a half-typed key survives a refresh of the list', async () => {
+  rowBtn('deepseek', 'Set key').click();
+  keyRow('deepseek').querySelector('input').value = 'half';
+  window.__chatforge.emit({ type: 'key.status', provider_id: 'openai', source: 'none', env_name: null });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(keyRow('deepseek').querySelector('input').value, 'half');
+  rowBtn('deepseek', 'Cancel').click();
+  assert.equal(keyRow('deepseek').querySelector('input').value, '');
 });

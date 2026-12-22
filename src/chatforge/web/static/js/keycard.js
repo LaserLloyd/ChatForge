@@ -11,10 +11,11 @@
 // field is cleared straight away, and it is never logged, stored in a variable that
 // outlives the call, or written anywhere else.
 import { el, railIcon } from './util.js?v=13';
+import { guideFor, keySite as siteOf, siteName, stepsList } from './keyguide.js';
 
 const REGIONS = [
-  { id: 'international', label: 'International', base: 'https://api.minimax.io/v1', site: 'https://platform.minimax.io' },
-  { id: 'china', label: 'China', base: 'https://api.minimaxi.com/v1', site: 'https://platform.minimaxi.com' },
+  { id: 'international', label: 'International', base: 'https://api.minimax.io/v1' },
+  { id: 'china', label: 'China', base: 'https://api.minimaxi.com/v1' },
 ];
 
 const EYE = ['M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'];
@@ -24,12 +25,13 @@ const EYE_OFF = ['M3 3l18 18', 'M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17
  * @param {object} opts
  * @param {{call: Function}} opts.api      the bridge api
  * @param {object} opts.provider           provider view: {id, display_name, region}
+ * @param {boolean} [opts.pending]         a message waits for the key (it is sent afterwards)
  * @param {Function} opts.onSuccess        called after the key was saved AND tested OK
  * @param {Function} opts.onCancel         called when the user dismisses the card
  * @param {Function} [opts.onOpenLink]     called with a URL to open (defaults to api open_external)
  * @returns {{node: HTMLElement, focus: Function, destroy: Function}}
  */
-export function createKeyCard({ api, provider, onSuccess, onCancel, onOpenLink }) {
+export function createKeyCard({ api, provider, onSuccess, onCancel, onOpenLink, pending = true }) {
   const pid = provider.id;
   const name = provider.display_name || pid;
   const hasRegions = provider.region === 'international' || provider.region === 'china';
@@ -83,10 +85,15 @@ export function createKeyCard({ api, provider, onSuccess, onCancel, onOpenLink }
     region = id;
     for (const b of regionBtns) b.setAttribute('aria-checked', String(b.dataset.region === id));
     linkA.textContent = siteLabel();
+    const next = stepsList(guideFor(provider, region), 'kc-steps');
+    steps.replaceWith(next);
+    steps = next;
   }
   // Where to get one: MiniMax per region, the others from the provider's docs_url (if any).
-  const keySite = () => (hasRegions ? (REGIONS.find((r) => r.id === region) || REGIONS[0]).site : String(provider.docs_url || ''));
-  const siteLabel = () => `Get a key at ${keySite().replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`;
+  const keySite = () => siteOf(provider, region);
+  const siteLabel = () => `Get a key at ${siteName(keySite())}`;
+  const guide = guideFor(provider, region);
+  let steps = stepsList(guide, 'kc-steps');
   const linkA = el('a', { class: 'kc-link', href: '#', text: siteLabel() });
   linkA.addEventListener('click', (e) => {
     e.preventDefault();
@@ -147,7 +154,7 @@ export function createKeyCard({ api, provider, onSuccess, onCancel, onOpenLink }
         show(hint ? `${msg} ${hint}` : msg, 'bad');
         return;
       }
-      show('Key works. Sending your message…', 'good');
+      show(pending ? 'Key works. Sending your message…' : 'Key works.', 'good');
       if (!destroyed) onSuccess();
     } finally {
       key = '';
@@ -163,9 +170,10 @@ export function createKeyCard({ api, provider, onSuccess, onCancel, onOpenLink }
 
   const node = el('section', { class: 'key-card', 'aria-labelledby': `${uid}-title` }, [
     el('h2', { class: 'kc-title', id: `${uid}-title`, text: `Add your ${name} API key` }),
-    el('p', { class: 'kc-body', text: 'Stored in Windows Credential Manager, never in a file. Your message is sent as soon as the key works.' }),
-    provider.key_help ? el('p', { class: 'kc-body kc-help', text: provider.key_help }) : null,
+    el('p', { class: 'kc-body', text: `Stored in Windows Credential Manager, never in a file.${pending ? ' Your message is sent as soon as the key works.' : ''}` }),
     regionRow,
+    steps,
+    guide.note ? el('p', { class: 'kc-body', text: guide.note }) : null,
     el('label', { class: 'kc-label', for: `${uid}-key`, text: 'API key' }),
     el('div', { class: 'kc-field' }, [input, eye]),
     status,

@@ -125,7 +125,7 @@ function Test-IsInstall([string]$dir) {
 
 # What ChatForge keeps in its data folder. A folder chosen with CHATFORGE_HOME can hold other things as well.
 $DataItems = @('models', 'runtime', 'cache', 'logs', 'webview', 'attachments', 'chats', 'extensions')
-$DataFiles = @('config.toml*', 'state.json*', 'conversation.json*', 'downloads.json*', 'ChatForge.vbs', 'ChatForge-task.xml', 'AIChat.vbs', 'app-icon-*.ico', 'app-icon-*.png')
+$DataFiles = @('config.toml*', 'state.json*', 'conversation.json*', 'downloads.json*', 'key-status.json*', 'ChatForge.vbs', 'ChatForge-task.xml', 'AIChat.vbs', 'app-icon-*.ico', 'app-icon-*.png')
 function Remove-Data([string]$dir, [bool]$whole) {
   # The default folder is only ever ChatForge's: all of it goes. Returns what was kept.
   if ($whole) { Remove-Item -LiteralPath $dir -Recurse -Force; return @() }

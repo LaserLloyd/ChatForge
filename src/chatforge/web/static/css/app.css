@@ -740,3 +740,27 @@ details.json-collapse .code-block-wrapper { margin: 0; border: 0; border-top: 1p
 .sc-later { margin-left: auto; }
 .setup-card [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .sc-fill { transition: none; } }
+
+.kc-steps { margin: 0; padding-inline-start: 20px; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-secondary); }
+/* "Use an API key": which service (keyguide.js). */
+.sv-list { display: flex; flex-direction: column; gap: 6px; }
+.sv-item {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; background: var(--surface-sunken); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); color: var(--text-primary); text-align: start;
+}
+.sv-item:hover { background: var(--surface-3); border-color: var(--border-strong); }
+.sv-name { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.sv-about { font-size: var(--fs-xs); color: var(--text-secondary); }
+
+/* The right-click menu (contextmenu.js). */
+.ctx-menu {
+  position: fixed; z-index: var(--z-modal); display: flex; flex-direction: column; min-width: 180px; padding: 4px;
+  background: var(--surface-overlay); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2);
+}
+.ctx-item {
+  display: flex; justify-content: space-between; gap: 24px; padding: 6px 10px; background: transparent; border: 0; border-radius: var(--radius-sm);
+  color: var(--text-primary); font-size: var(--fs-sm); text-align: start;
+}
+.ctx-item:hover:not(:disabled), .ctx-item:focus-visible { background: var(--surface-3); }
+.ctx-item:disabled { color: var(--text-disabled); }
+.ctx-keys { color: var(--text-tertiary); font-size: var(--fs-xs); }

@@ -8,6 +8,7 @@ the user's: none of these puts one in a log line or an error message.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Callable
 from typing import Any
@@ -107,6 +108,10 @@ class PastChats:
             self._past_chats()
             try:
                 deleted = self._run(self._s.engine.delete_chats())
+                # Copies of unreadable chats kept beside the current one hold text as well.
+                for kept in self._s.paths.home.glob("conversation.json*.bad"):
+                    with contextlib.suppress(OSError):
+                        kept.unlink()
             finally:
                 self._chats_changed()  # also when some would not go
             return {"ok": True, "deleted": deleted}

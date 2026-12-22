@@ -33,7 +33,7 @@ from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
-from chatforge import attachments, autostart, doctor, images, secrets
+from chatforge import attachments, autostart, doctor, images, key_log, secrets
 from chatforge.chat import actions as quick_actions
 from chatforge.config import (
     RECENT_MODELS_KEPT,
@@ -45,6 +45,7 @@ from chatforge.config import (
     update_config,
 )
 from chatforge.desktop.bridge_chats import PastChats
+from chatforge.desktop.bridge_keys import ProviderKeys
 from chatforge.desktop.popup import MIN_SIZE, RESIZE_EDGES
 from chatforge.errors import AppError, ConfigError
 from chatforge.logging_setup import RING_BUFFER
@@ -88,6 +89,9 @@ CONTRACT_METHODS: tuple[str, ...] = (
     "save_api_key",
     "remove_api_key",
     "test_provider",
+    "list_keys",
+    "open_key_store",
+    "clipboard_text",
     "refresh_models",
     "get_settings",
     "update_settings",
@@ -126,7 +130,7 @@ CONTRACT_METHODS: tuple[str, ...] = (
 LOCAL_ID = "local-npu"
 SEED_IDS = frozenset(seed_providers())
 #: The Settings page's tabs (``open_settings``).
-SETTINGS_TABS = ("models", "providers", "general", "logs")
+SETTINGS_TABS = ("models", "providers", "keys", "general", "logs")
 DOWNLOAD_HEADROOM_BYTES = 2 * 1024**3
 CALL_TIMEOUT_S = 30.0
 PROBE_TIMEOUT_S = 90.0
@@ -325,6 +329,8 @@ class Services:
         self.manager: Any = None  # runtime.manager.LocalModelManager (WS6)
         self.engine: Any = None  # chat.engine.ChatEngine (WS6)
         self.history: Any = None  # chat.history_store.HistoryStore (past chats)
+        #: When each API key was last tested and used (Settings > Keys).
+        self.key_log = key_log.KeyLog(paths.key_log_file)
         self.setup: Any = None  # setup_local.LocalSetup (the first-run card)
         self.extensions: Any = None  # extensions.ExtensionHost
         #: Called with the new config after every persisted change.
@@ -347,7 +353,7 @@ class Services:
 # --------------------------------------------------------------------------- #
 
 
-class Api(PastChats):
+class Api(PastChats, ProviderKeys):
     """The ``js_api`` object. Public attributes == :data:`CONTRACT_METHODS`, nothing else."""
 
     def __init__(self, services: Services) -> None:
@@ -449,6 +455,28 @@ class Api(PastChats):
         status["required"] = True
         return status
 
+    def _shown_name(self, spec: ProviderSpec) -> str:
+        """The name the pages show. The local provider's says what it runs on: the CPU on a PC
+        without an NPU, plain "Local" until that is known. A name the user gave it stays."""
+        if spec.kind != "ovms" or spec.display_name != seed_providers()[LOCAL_ID].display_name:
+            return spec.display_name
+        device = str(self._cfg.local.device or "").upper()
+        manager = self._s.manager
+        if manager is not None:
+            with contextlib.suppress(Exception):
+                status = manager.status()
+                if status.get("state") in ("ready", "busy", "starting", "compiling"):
+                    device = str(status.get("device") or device).upper()
+        if device == "NPU" and sys.platform == "win32":
+            from chatforge.runtime import npu_detect
+
+            found = npu_detect.cached()
+            if found is None or found.present is None:
+                device = ""
+            elif not found.present:
+                device = "CPU"
+        return f"Local ({device})" if device in ("NPU", "CPU", "GPU") else "Local"
+
     def _provider_view(self, spec: ProviderSpec) -> dict[str, Any]:
         cfg = self._cfg
         if spec.kind == "ovms":
@@ -464,7 +492,7 @@ class Api(PastChats):
         vision = {m: spec.vision_for(m) for m in dict.fromkeys(n for n in named if n)}
         return {
             "id": spec.id,
-            "display_name": spec.display_name,
+            "display_name": self._shown_name(spec),
             "kind": spec.kind,
             "models": models,
             "default_model": default,
@@ -750,6 +778,8 @@ class Api(PastChats):
             etype = evt.get("type")
             if etype in ("chat.done", "chat.error"):
                 self._notify_turn(request_id, user_text, evt)
+            if etype == "chat.done":
+                self._key_was_used(evt.get("provider") or self._cfg.chat.provider)
             if etype == "chat.done" or (etype == "chat.error" and evt.get("code") != "cancelled"):
                 hook = self._s.on_reply_end
                 if hook is None or request_id in self._stopped_ids:
@@ -1269,6 +1299,7 @@ class Api(PastChats):
             if spec.kind == "ovms":
                 return fail("bad_request", "The local runtime needs no API key.")
             secrets.set_api_key(spec.id, key)  # validates, registers for redaction, stores
+            self._key_log().forget(spec.id)
             status = self._key_status(spec)
             self._emit(
                 {
@@ -1286,6 +1317,7 @@ class Api(PastChats):
         def impl() -> dict[str, Any]:
             spec = self._spec(str(provider_id))
             removed = secrets.delete_api_key(spec.id)
+            self._key_log().forget(spec.id)
             status = self._key_status(spec)
             self._emit(
                 {
@@ -1316,9 +1348,25 @@ class Api(PastChats):
             result = dict(result)
             result.pop("api_key", None)
             result.pop("key", None)
+            result["summary"] = key_log.describe_test(result, spec.display_name)
+            if not typed and key:  # a key that is only being tried is not the saved one
+                self._key_log().tested(spec.id, bool(result.get("ok")))
             return result
 
         return self._guard(impl, "test_provider")
+
+    def clipboard_text(self) -> dict[str, Any]:
+        """The text on the clipboard, for Paste in the right-click menu. ``{ok, text}``."""
+
+        def impl() -> dict[str, Any]:
+            from chatforge.desktop import win32util
+
+            text = win32util.clipboard_text()
+            if text is None:
+                return fail("empty", "There is no text to paste.", "For a picture press Ctrl+V.")
+            return ok(text=text)
+
+        return self._guard(impl, "clipboard_text")
 
     def refresh_models(self, provider_id_or_null: str | None = None) -> dict[str, Any]:
         """Re-read the model list of one remote provider, or of every configured one, and
@@ -1396,6 +1444,8 @@ class Api(PastChats):
                     self._apply_patch({"providers": {spec.id: patch}})
                     changed = True
             results[spec.id] = entry
+            if fetched.ok and key:
+                self._key_was_used(spec.id)
         if changed:
             self._emit({"type": "settings.changed", "config": ui_config(self._cfg)})
         _log.info(

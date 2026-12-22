@@ -165,6 +165,7 @@ def _remember_autostart_answer(want: bool) -> None:
 def _cmd_keys(action: str, provider: str | None) -> int:
     from chatforge import keys_cli
     from chatforge.config import AppConfig, read_config
+    from chatforge.key_log import KeyLog
     from chatforge.paths import Paths
 
     paths = Paths.default()
@@ -173,7 +174,7 @@ def _cmd_keys(action: str, provider: str | None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(getattr(exc, "message", None) or "The settings could not be read.", file=sys.stderr)
         return 1
-    return keys_cli.run(action, provider, cfg)
+    return keys_cli.run(action, provider, cfg, KeyLog(paths.key_log_file))
 
 
 def _cmd_doctor() -> int:
