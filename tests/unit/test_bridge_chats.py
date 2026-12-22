@@ -44,6 +44,7 @@ def test_a_round_trip(chats: Api) -> None:
         "enabled": True,
         "off_reason": None,
         "limit": 500,
+        "limit_mb": 500,
     }
     say(chats, "Alpha", 1_700_000_000.0)
     assert chats.new_chat() == {"ok": True, "kept": True}

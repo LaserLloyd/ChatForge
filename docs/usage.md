@@ -89,6 +89,9 @@ Installed with the double-click installer: use the Start menu or desktop **ChatF
 | `Ctrl+M` | Open the model menu |
 | `Up` in an empty box | Bring back your last message to edit and send again |
 
+Right-click (or the Menu key, or `Shift+F10`) has Cut, Copy, Paste and Select all in text boxes, Copy and Select all in
+replies, and Copy link on a link, in both windows. For a picture on the clipboard press `Ctrl+V`.
+
 ### Past chats
 
 **Past chats**, beside **Clear chat**, lists the chats you put away, newest first. A chat goes there when you press

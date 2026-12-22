@@ -4,7 +4,7 @@
 
 | Provider | Base URL | API key | Default model |
 | --- | --- | --- | --- |
-| **Local (NPU)** | OVMS on `127.0.0.1`, started by the app | none | `OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov` |
+| **Local** (shown as *Local (NPU)* or *Local (CPU)*, by what this PC runs it on) | OVMS on `127.0.0.1`, started by the app | none | `OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov` |
 | **StudioForge** | `http://localhost:1234/v1` by default; point it at your GPU server (`http://<host>:1234/v1`) in Settings > Providers | **required unless the server is on this PC** (`STUDIOFORGE_API_KEY`, or paste it in Settings; create one with `studioforge keys create` on the StudioForge machine) | any model the server lists |
 | **MiniMax** | `api.minimax.io/v1` (International), `api.minimaxi.com/v1` (China) or a custom URL | `MINIMAX_API_KEY` | `MiniMax-M3` |
 | **OpenAI** | `api.openai.com/v1` | `OPENAI_API_KEY` | `gpt-4o-mini` |
@@ -45,17 +45,20 @@ but a 128-token margin and the reply is not counted against it.
 
 ### API keys
 
-1. Open Settings > Providers and the provider's card (MiniMax: pick the region that issued the
-   key first).
-2. Paste the key, click **Test**, then **Save key**. The status line reads "Saved in Windows
-   Credential Manager".
-3. Choosing a provider in the popup before its key is saved shows an inline "Add your key" card;
-   after **Save & test** the pending message is sent.
+**Settings > Keys** lists every key: what it is for, whether it works, its last four characters, and when it was last
+tested and used. **Set key** (or **Replace key**) shows where to get one, saves it and tests it; **Test** says in plain
+words whether it works; **Remove** makes ChatForge forget it (delete it at the service as well if it should stop working
+everywhere). MiniMax: pick the region that issued the key on its card in Settings > Providers first.
 
-Keys are stored with `keyring`, one Credential Manager entry per provider. An environment
-variable named on the card (`MINIMAX_API_KEY`, `OPENAI_API_KEY`, …) takes precedence over the
-saved key, and the card says so. Keys are registered with the log redactor, so they never appear
-in logs, config or the JS side. MiniMax error 1004 or 2049 means the key and the region do not
+New to this? **Use an API key** on the first-run card explains what a key is, lets you pick a service and walks you
+through it. A provider chosen before its key is saved shows the same steps in the chat, and a message that waited is
+sent once the key works. A key that is refused has **Change key** and **Open keys** under the error.
+
+Keys are stored with `keyring`, one Windows Credential Manager entry per provider, never in a file. (The dates are in
+`key-status.json` in the data folder; that file holds no key and no part of one.) An environment
+variable (`MINIMAX_API_KEY`, `OPENAI_API_KEY`, …) takes precedence over the
+saved key, and the list says so. Keys are registered with the log redactor, so they never appear
+in logs or config. MiniMax error 1004 or 2049 means the key and the region do not
 match.
 
 ### Fallback for the local model

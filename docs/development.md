@@ -76,7 +76,10 @@ Everything the app writes lives outside the repo, in `%LOCALAPPDATA%\ChatForge` 
 | `state.json` | Last-used times, compile records, launch hashes |
 | `conversation.json` | The current conversation, with the text of attached files and where the model's view of it starts |
 | `chats\` | Past chats, one JSON file each: a first line with title, dates and pictures, then the conversation ([`chat/history_store.py`](../src/chatforge/chat/history_store.py)) |
-| `attachments\` | Pictures attached to the current and past chats; one that none of them uses is deleted |
+| `chats\pictures\` | Copies of the pictures past chats use; one that none of them uses is deleted |
+| `attachments\` | Pictures attached to the chat on screen (a version before past chats empties it of all others) |
+| `key-status.json` | When each API key was last tested and used (never the key) |
+| `running.lock` | Held by the running copy, so two never write in one data folder |
 | `downloads.json` | Model downloads in progress, so they resume after a restart |
 | `models\` | Models and their JSON sidecars |
 | `runtime\` | OVMS and its downloaded zip |

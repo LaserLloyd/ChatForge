@@ -9,14 +9,27 @@ A review of installing, the first run and everyday use; the findings are in
 [`docs/REVIEW-20261222.md`](docs/REVIEW-20261222.md).
 
 ### Added
+- **Past chats**, beside Clear chat (`Ctrl+H`): search, open and continue, rename, save as a file, delete. Kept on this PC
+  only, the newest 500 (up to 500 MB). Turn it off or delete them all in Settings > General.
+- **Settings > Keys**: every API key in one place, with what it is for, whether it works, its last four characters, last
+  tested and last used; Set, Replace, Test, Remove. **Use an API key** on the first-run card explains what a key is and
+  how to get one.
+- A right-click menu in both windows: Cut, Copy, Paste, Select all, Copy link (also on the Menu key).
+- The empty chat offers examples that suit the model in use, and says which hotkey opens ChatForge and where it waits.
+- `Install ChatForge.bat --autostart`.
 - Settings > General > **About ChatForge**: the version and **Check for updates** (asks github.com only when pressed).
-- **Open documents folder** in Settings > General; the last four characters of a saved key on its card.
+- **Open documents folder** in Settings > General.
 - `chatforge keys list|set|test|remove`: the API keys from a terminal, never shown and never taken from the command line.
 - **Set up local AI**, **Change key** and **Clear chat, keep my message** on the error row, when they are the way out.
 - `Install ChatForge.bat --help`; a mistyped option stops instead of being ignored.
 
 ### Fixed
 - **Start at login** of one copy was deleted when another copy was installed with "no", uninstalled or switched off.
+- An upgrade asked about starting at sign-in again after a "no", and `--yes` or Enter switched a task back on that was
+  turned off in Task Scheduler. An answer once given is kept.
+- The install failed when Python is in a folder with characters outside the console's character set (`C:\Users\Zoë`).
+- A message sent while the window was still starting was answered but vanished from the screen.
+- Two copies could end up running on one data folder; a chat file another program held at the start was written over.
 - The installer overwrote a folder called `app` that was not ChatForge's, stopped when a path had characters outside the
   PC's character set, refused to upgrade a folder with an extra file in it, and failed with an old uv.
 - `--purge` deleted everything in a data folder chosen with `CHATFORGE_HOME`, and keys another copy still used.
@@ -30,7 +43,16 @@ A review of installing, the first run and everyday use; the findings are in
 - Error messages for the set-up, downloads and providers are plain sentences with a next step.
 
 ### Changed
+- **Clear chat** keeps the chat in Past chats; if it cannot be saved, it stays open.
+- The local provider is called Local (NPU), Local (CPU) or Local, by what the PC runs it on. Saved settings are unchanged.
+- When the local AI set-up finishes, the card says so and suggests something to try. The empty chat shows the first quick
+  actions; **All quick actions…** has the rest.
 - The doctor no longer warns that start at login is off (it is optional), and no NPU is a warning, not a failure.
+
+### Going back to 0.2.1
+It starts on the same data folder and leaves the past chats alone, but does not show them. It forgets that past chats were
+switched off, so they are on again after the next upgrade; its uninstaller does not know the `chats` folder in a data
+folder chosen with `CHATFORGE_HOME`.
 
 ## [0.2.1] - 2026-11-01
 

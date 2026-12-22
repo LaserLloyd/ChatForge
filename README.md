@@ -30,7 +30,8 @@ A chat assistant for the Windows notification area: press a key, ask a question,
 - Long chats keep going: the oldest turns are left out and a divider shows where ([Using ChatForge](docs/usage.md#long-conversations))
 - Regenerate, quick actions, a personality and standing instructions ([Using ChatForge](docs/usage.md))
 - Themes and a Settings page ([Settings and themes](docs/settings.md))
-- API keys kept in Windows Credential Manager, never in `config.toml` ([Settings](docs/settings.md))
+- Past chats: search, reopen, rename or export them; kept on your PC only, and easy to switch off ([Using ChatForge](docs/usage.md#past-chats))
+- API keys kept in Windows Credential Manager, never in a file. **Settings > Keys** lists, sets, tests and removes them; so does `chatforge keys` ([API keys](docs/providers.md#api-keys))
 - Optional offline voice: hold a key, speak, hear the answer ([Voice](docs/voice.md))
 - Add-ons through Python entry points ([Writing an add-on](docs/extensions.md))
 

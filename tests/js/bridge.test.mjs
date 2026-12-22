@@ -661,7 +661,7 @@ test('past chats in the mock follow the bridge: clear, undo, open, rename, delet
   assert.equal((await api.call('new_chat')).kept, true);
   assert.equal((await api.call('new_chat')).kept, undefined);
   let list = await api.call('list_chats', '');
-  assert.deepEqual(Object.keys(list).sort(), ['chats', 'enabled', 'limit', 'off_reason', 'ok', 'total', 'unreadable']);
+  assert.deepEqual(Object.keys(list).sort(), ['chats', 'enabled', 'limit', 'limit_mb', 'off_reason', 'ok', 'total', 'unreadable']);
   assert.deepEqual(Object.keys(list.chats[0]).sort(), ['created', 'id', 'messages', 'open', 'snippet', 'title', 'updated']);
   assert.match(list.chats[0].id, /^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$/);
   assert.equal((await api.call('undo_clear')).conversation[0].content, 'what time is it');

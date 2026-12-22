@@ -46,8 +46,7 @@ PNG, JPEG, GIF (its first frame), BMP, WebP, TIFF and AVIF are read; HEIC only w
 a picture, turns it upright, shrinks it to 1568 pixels on the long side and keeps a clean copy
 (JPEG, or PNG when it has transparency) **with no metadata**: the camera, GPS position and time
 are dropped. The copy is kept in `%LOCALAPPDATA%\ChatForge\attachments` (the conversation stores
-only its name and a small thumbnail) and deleted once no message needs it: when the past chat it
-is in is deleted, or a long conversation is trimmed.
+only its name and a small thumbnail) while the chat on screen needs it, and in `chats\pictures` while a past chat does.
 
 - **Models that see pictures** get them as images: OpenAI's GPT-4o, GPT-4.1, GPT-5 and later and
   the o-series (not o1-mini or o3-mini), MiniMax-M3 and M3.1, DeepSeek's `deepseek-flash`, and

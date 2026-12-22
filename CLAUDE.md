@@ -63,6 +63,10 @@ Windows APIs must stay behind a platform check so the Ubuntu CI job still import
   the PC: never delete or replace one without the ownership check (`_is_foreign_task`). Before running the installer,
   the uninstaller or the app on a PC with a real install, set `CHATFORGE_HOME`, `-InstallDir`, `-ShortcutDir`, `-DataHome`
   and `-UninstallKeyName`; never `-Purge` there.
+- Chats: `chat/engine.py` puts chats on and off the screen, `chat/history_store.py` keeps the past ones. A chat is written to
+  its new place before its old one is touched, and a save that failed must be seen to have failed (`_write` returns it).
+  Never log a title or text. A new file or folder in the data folder goes in `paths.py`, in the uninstaller's `$DataItems` /
+  `$DataFiles` and in the table in `docs/development.md`.
 - Failures a user sees are a plain sentence plus the next step: `runtime/trouble.py` for downloads and installs,
   `llm/errors.py` for providers, `app.tell_start_failure` when there is no window yet.
 - `extensions.py` is the add-on socket (`chatforge.extensions` entry points); its API is documented in

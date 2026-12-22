@@ -442,7 +442,7 @@ class App:
                 lambda: s.popup.show(source="instance"),
                 key=single_instance.home_key(self.paths.home),
             )
-        if getattr(s.engine, "unread", False):
+        if getattr(getattr(s, "engine", None), "unread", False):
             self.tray.notify(
                 "Your last chat could not be opened: another program is using its file. It is "
                 "safe, and will be in Past chats."
