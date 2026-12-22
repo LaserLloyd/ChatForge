@@ -41,6 +41,8 @@ A review of installing, the first run and everyday use; the findings are in
 - **Edit** after a failed message deleted the previous question and answer; **Clear chat** then **Undo** lost a partial reply.
 - Web search words, keys the app had not loaded itself and the Windows user name were written to the log.
 - Error messages for the set-up, downloads and providers are plain sentences with a next step.
+- Installing from a git worktree copied its `.git` file, which names the developer's repository folder, into the
+  installed app. Neither a `.git` folder nor file is copied now, and running the installer again removes one left behind.
 
 ### Changed
 - **Clear chat** keeps the chat in Past chats; if it cannot be saved, it stays open.

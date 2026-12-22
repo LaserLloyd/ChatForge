@@ -346,6 +346,34 @@ def test_the_installer_refuses_a_folder_that_holds_other_files(tmp_path: Path) -
     assert sorted(p.name for p in inst.iterdir()) == ["my-other-app"]  # no logs folder either
 
 
+@windows_ps
+@pytest.mark.parametrize("git_is", ["file", "folder", "absent"])
+def test_the_app_copy_never_takes_git_and_removes_a_stray_one(tmp_path: Path, git_is: str) -> None:
+    """In a git worktree ``.git`` is a file, which robocopy's /XD does not match: the pointer
+    to the developer's repository was copied into the installed app folder. The real copy step."""
+    source, app = tmp_path / "source", tmp_path / "ChatForge [new]" / "app"
+    (source / "src").mkdir(parents=True)
+    (source / "pyproject.toml").write_text('name = "chatforge"\n', encoding="utf-8")
+    (source / "src" / "main.py").write_text("new", encoding="utf-8")
+    if git_is == "file":
+        (source / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    elif git_is == "folder":
+        (source / ".git").mkdir()
+        (source / ".git" / "config").write_text("x", encoding="utf-8")
+    # what an earlier install left behind, hidden as git makes it on Windows
+    (app / ".venv").mkdir(parents=True)
+    (app / ".venv" / "keep").write_text("x", encoding="utf-8")
+    (app / "gone.py").write_text("old", encoding="utf-8")
+    (app / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    subprocess.run(["attrib", "+h", str(app / ".git")], check=True, timeout=60)
+    names = ["Set-Utf8Output", "Invoke-Native", "Copy-App"]
+    body = f"Copy-App '{source}' '{app}'"
+    assert int(_run_ps_functions(WIN / "Install-ChatForge.ps1", names, body)) < 8
+    copied = sorted(p.relative_to(app).as_posix() for p in app.rglob("*") if p.is_file())
+    assert copied == [".venv/keep", "pyproject.toml", "src/main.py"]
+    assert not (app / ".git").exists()
+
+
 def test_paths_never_go_into_code_strings() -> None:
     """A quote in a profile path (C:\\Users\\O'Brien) broke the PowerShell download command and
     the Python icon one-liner; both now take the path as data."""

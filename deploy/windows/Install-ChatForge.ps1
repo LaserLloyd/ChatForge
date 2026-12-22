@@ -287,6 +287,17 @@ function Get-AutostartStep([string]$plan, [bool]$wantOn, [bool]$wantOff, [bool]$
   return 'skip'
 }
 
+function Copy-App([string]$source, [string]$dest) {
+  # /MIR makes app\ an exact copy but keeps .venv (excluded on both sides); never copies .git or test data.
+  # .git is a folder in a clone (/XD) and a one-line file in a git worktree (/XF). Returns robocopy's exit code.
+  # /XF also shields the destination from /MIR, so a .git file copied by an earlier install is removed here.
+  $stray = Join-Path $dest '.git'
+  if (Test-Path -LiteralPath $stray -PathType Leaf) { Remove-Item -LiteralPath $stray -Force }
+  return (Invoke-Native 'robocopy.exe' @($source, $dest, '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:2', '/W:1',
+    '/XD', '.venv', '.git', 'node_modules', '.scratch-data', '__pycache__', '.pytest_cache', '.ruff_cache',
+    '/XF', '*.pyc', '.git') -Quiet)
+}
+
 function Add-ToProcessPath([string]$dir) {
   if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$dir;$env:Path" }
 }
@@ -481,10 +492,7 @@ try {
       Fail "The install folder is inside the folder ChatForge is copied from ($source). Choose another one with --install-dir."
     }
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-    # /MIR makes app\ an exact copy but keeps .venv (excluded on both sides); never copies .git or test data.
-    $rc = Invoke-Native 'robocopy.exe' @($source, $AppDir, '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:2', '/W:1',
-      '/XD', '.venv', '.git', 'node_modules', '.scratch-data', '__pycache__', '.pytest_cache', '.ruff_cache',
-      '/XF', '*.pyc') -Quiet
+    $rc = Copy-App $source $AppDir
     if ($rc -ge 8) { Fail "Copying the app failed (robocopy exit code $rc). Close programs that may be using files in $AppDir (an antivirus scan, an editor, a terminal opened there), then run the installer again." }
   }
   if (-not (Test-Path -LiteralPath (Join-Path $AppDir 'pyproject.toml'))) { Fail 'The app folder is empty after copying.' }
