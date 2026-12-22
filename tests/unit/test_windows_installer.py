@@ -92,7 +92,7 @@ def test_the_installer_asks_instead_of_enabling_silently() -> None:
 def test_the_uninstaller_keeps_data_unless_asked() -> None:
     text = (WIN / "Uninstall-ChatForge.ps1").read_text(encoding="utf-8")
     assert "[switch]$Purge" in text
-    assert text.count("Remove-Item $dataDir") == 1 and "if ($Purge)" in text
+    assert text.count("Remove-Data $dataDir") == 1 and "if ($Purge)" in text
     assert "Assert-SafeToDelete" in text
     assert "autostart disable --no-record" in text  # must not create a data folder
 
@@ -396,3 +396,183 @@ def test_the_ci_autostart_probe_resets_the_exit_code() -> None:
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     probe = ci.index('cmd /c "schtasks /Query /TN ChatForge >nul 2>nul"')
     assert "$global:LASTEXITCODE = 0" in ci[probe : probe + 600]
+
+
+# --------------------------------------------------------------------------- #
+# Folders with common names, other copies, and what the user types
+# --------------------------------------------------------------------------- #
+
+
+def _conflicts(inst: Path) -> list[str]:
+    names = ["Test-ChatForgeApp", "Test-EarlierInstall", "Get-ForeignItems", "Get-Conflicts"]
+    body = f"@(Get-Conflicts '{inst}') -join '|'"
+    got = _run_ps_functions(WIN / "Install-ChatForge.ps1", names, body)
+    return sorted(x for x in got.split("|") if x)
+
+
+@windows_ps
+def test_a_folder_with_someone_elses_app_folder_is_refused(tmp_path: Path) -> None:
+    """D:\\Tools with its own "app" and "logs" passed the check (the names are on the
+    installer's list), and the copy step then mirrored ChatForge over that "app"."""
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "thesis.docx").write_bytes(b"precious")
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "server.log").write_text("theirs", encoding="utf-8")
+    assert _conflicts(tmp_path) == ["app", "logs"]
+
+
+@windows_ps
+def test_an_earlier_install_can_be_upgraded_whatever_else_is_in_the_folder(tmp_path: Path) -> None:
+    """A desktop.ini or a note beside the app blocked every later upgrade."""
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "pyproject.toml").write_text('name = "chatforge"\n', encoding="utf-8")
+    (tmp_path / "desktop.ini").write_text("", encoding="utf-8")
+    assert _conflicts(tmp_path) == []
+
+
+@windows_ps
+def test_an_install_that_stopped_early_can_be_run_again(tmp_path: Path) -> None:
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "install-20261222-101500.log").write_text("x", encoding="utf-8")
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "uv.exe").write_bytes(b"MZ")
+    (tmp_path / "app").mkdir()
+    assert _conflicts(tmp_path) == []
+
+
+@windows_ps
+def test_uninstall_deletes_nothing_from_a_folder_that_is_no_install(tmp_path: Path) -> None:
+    inst = tmp_path / "Tools"
+    for name in ("app", "logs"):
+        (inst / name).mkdir(parents=True)
+        (inst / name / "theirs.txt").write_text("precious", encoding="utf-8")
+    out = _uninstall(tmp_path, inst)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert (inst / "app" / "theirs.txt").is_file() and (inst / "logs" / "theirs.txt").is_file()
+    assert "does not hold a ChatForge install" in out.stdout
+    assert "ChatForge is removed" not in out.stdout
+
+
+def _remove_data(folder: Path, whole: str) -> str:
+    """Remove-Data with the script's own lists."""
+    text = (WIN / "Uninstall-ChatForge.ps1").read_text(encoding="ascii")
+    lists = "\n".join(re.findall(r"^\$Data(?:Items|Files) = .*$", text, re.M))
+    body = lists + f"\n@(Remove-Data '{folder}' {whole}) -join '|'"
+    return _run_ps_functions(WIN / "Uninstall-ChatForge.ps1", ["Remove-Data"], body)
+
+
+@windows_ps
+def test_purge_spares_other_files_in_a_data_folder_the_user_chose(tmp_path: Path) -> None:
+    """CHATFORGE_HOME=D:\\Stuff: purge deleted everything in D:\\Stuff."""
+    home = tmp_path / "Stuff"
+    (home / "models" / "a").mkdir(parents=True)
+    (home / "photos").mkdir()
+    (home / "photos" / "cat.jpg").write_bytes(b"precious")
+    for name in ("config.toml", "config.toml.20261222.bad", "conversation.json"):
+        (home / name).write_text("x", encoding="utf-8")
+    assert _remove_data(home, "$false") == "photos"
+    assert [p.name for p in home.iterdir()] == ["photos"]
+    assert (home / "photos" / "cat.jpg").read_bytes() == b"precious"
+
+
+@windows_ps
+def test_purge_removes_a_data_folder_that_only_holds_chatforge(tmp_path: Path) -> None:
+    from chatforge.paths import Paths
+
+    home = tmp_path / "home"
+    paths = Paths.from_home(home)
+    paths.ensure_dirs()  # a new folder in paths.py must be added to the uninstaller's list
+    for f in (paths.config_file, paths.state_file, paths.conversation_file, paths.downloads_file):
+        f.write_text("x", encoding="utf-8")
+    assert _remove_data(home, "$false") == ""
+    assert not home.exists()
+
+
+def test_purging_a_second_copy_keeps_the_keys_the_first_one_uses() -> None:
+    """Credential Manager has one set of entries for every copy on the account. (Read, not run:
+    a test must never get near the real entries.)"""
+    text = (WIN / "Uninstall-ChatForge.ps1").read_text(encoding="ascii")
+    guard = text.index("if (-not $isDefault -and (Test-Path -LiteralPath $defaultData))")
+    assert guard < text.index("} else {", guard) < text.index("'cmdkey.exe' @('/list')")
+
+
+def test_the_installers_no_changes_nothing_in_windows() -> None:
+    """ "n" ran `autostart disable`, which deleted the start-at-login entry of another copy."""
+    text = (WIN / "Install-ChatForge.ps1").read_text(encoding="ascii")
+    calls = [ln for ln in text.splitlines() if "'autostart', 'disable'" in ln]
+    assert len(calls) == 2 and all("'--record-only'" in ln for ln in calls)
+
+
+def _bat(folder: Path, name: str, *args: str) -> subprocess.CompletedProcess:
+    """The real batch file in ``folder`` beside a stand-in script that prints its parameters."""
+    win = folder / "deploy" / "windows"
+    win.mkdir(parents=True)
+    shutil.copy(ROOT / name, folder / name)
+    (folder / "pyproject.toml").write_text('name = "chatforge"\n', encoding="utf-8")
+    script = "Install-ChatForge.ps1" if name.startswith("Install") else "Uninstall-ChatForge.ps1"
+    (win / script).write_text(
+        "param([string]$InstallDir,[string]$SourceDir,[string]$Ref,[switch]$Yes,[switch]$Purge,"
+        "[switch]$NoAutostart,[switch]$NoLaunch,[switch]$NoShortcuts)\n"
+        "foreach($k in $PSBoundParameters.Keys){'ARG ' + $k + '=' + $PSBoundParameters[$k]}\n",
+        encoding="ascii",
+    )
+    line = subprocess.list2cmdline([str(folder / name), *args])
+    return subprocess.run(
+        f'cmd.exe /d /s /c "{line}"',
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+        check=False,
+    )
+
+
+def _args(out: subprocess.CompletedProcess) -> dict[str, str]:
+    lines = [ln[4:] for ln in out.stdout.splitlines() if ln.startswith("ARG ")]
+    given = dict(ln.split("=", 1) for ln in lines)
+    return {k: v for k, v in given.items() if v}  # an empty one means "the default"
+
+
+@windows_ps
+@pytest.mark.parametrize("folder", ["ChatForge main", "O'Brien (new)", "R&D 100% done", "a!b"])
+def test_the_installer_starts_from_any_folder_name(tmp_path: Path, folder: str) -> None:
+    here = tmp_path / folder
+    here.mkdir()
+    out = _bat(here, "Install ChatForge.bat", "--no-launch")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert _args(out) == {"SourceDir": str(here), "Ref": "main", "NoLaunch": "True"}
+
+
+@windows_ps
+def test_the_installer_options_reach_the_script(tmp_path: Path) -> None:
+    out = _bat(
+        tmp_path, "Install ChatForge.bat", "--install-dir", "D:\\My Apps\\Chat & Co\\", "--yes"
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+    got = _args(out)
+    assert got["InstallDir"] == "D:\\My Apps\\Chat & Co" and got["Yes"] == "True"
+
+
+@windows_ps
+@pytest.mark.parametrize(
+    ("bat", "arg"),
+    [("Install ChatForge.bat", "--no-autostrat"), ("Uninstall ChatForge.bat", "--pruge")],
+)
+def test_a_mistyped_option_stops_instead_of_being_ignored(
+    tmp_path: Path, bat: str, arg: str
+) -> None:
+    """`--no-autostrat` was dropped without a word, and the install went on with the default."""
+    out = _bat(tmp_path, bat, arg)
+    assert out.returncode == 2 and f"Unknown option: {arg}" in out.stdout
+    assert _args(out) == {}
+
+
+@windows_ps
+def test_uninstall_finds_the_install_folder_whatever_its_name(tmp_path: Path) -> None:
+    """Settings > Installed apps runs the copy in <install folder>\\uninstall."""
+    inst = tmp_path / "Chat & Co (new)"
+    here = inst / "uninstall"
+    here.mkdir(parents=True)
+    (inst / "install.json").write_text("{}", encoding="utf-8")
+    out = _bat(here, "Uninstall ChatForge.bat", "--yes")
+    assert _args(out) == {"InstallDir": str(inst), "Yes": "True"}, out.stdout + out.stderr

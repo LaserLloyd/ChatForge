@@ -86,7 +86,8 @@ function Get-Download([string]$url, [string]$dest) {
       Start-Sleep -Seconds (2 * $attempt)
     }
   }
-  Fail ("Could not download $url`n      $($last.Exception.Message)`n      Check the internet connection (a proxy or a firewall can block it) and run the installer again.")
+  $from = ([Uri]$url).Host
+  Fail ("A file could not be downloaded from $from ($($last.Exception.Message))`n  Check the internet connection. On a work or school network, $from may be blocked: try another network. Then run the installer again.")
 }
 
 function Get-FileSha256([string]$path) {
@@ -153,12 +154,102 @@ function Get-InstallProcesses([string]$dir) {
   return @(Select-InstallProcesses $dir @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue) $PID)
 }
 
-# What the installer puts in the install folder. Anything else there is not ours: the installer refuses such a
-# folder and the uninstaller never deletes it.
+# Whether a folder holds the ChatForge app itself: "app" is a common folder name, and the copy step makes
+# app\ an exact mirror (it deletes whatever else is in there).
+function Test-ChatForgeApp([string]$dir) {
+  $toml = Join-Path $dir 'pyproject.toml'
+  if (-not (Test-Path -LiteralPath $toml -PathType Leaf)) { return $false }
+  return [bool](Select-String -LiteralPath $toml -Pattern '^name\s*=\s*"chatforge"' -Quiet)
+}
+
+# An earlier install, finished or not: it has our install.json (written before anything else), or, from an
+# installer that wrote it last, the app itself.
+function Test-EarlierInstall([string]$dir) {
+  $info = Join-Path $dir 'install.json'
+  if ((Test-Path -LiteralPath $info -PathType Leaf) -and (Select-String -LiteralPath $info -Pattern 'install_dir' -SimpleMatch -Quiet)) { return $true }
+  return (Test-ChatForgeApp (Join-Path $dir 'app'))
+}
+
+# Names in the install folder that the installer would overwrite or delete although they are not ChatForge's.
+function Get-Conflicts([string]$dir) {
+  if (Test-EarlierInstall $dir) { return @() }   # anything else in there is left alone, also by the uninstaller
+  $found = @(Get-ForeignItems $dir)
+  # What an install that stopped early leaves behind: its logs and its copy of uv.
+  $ours = @{ app = ''; uninstall = ''; tools = 'uv.exe'; logs = 'install-*.log' }
+  foreach ($name in $ours.Keys) {
+    $item = Join-Path $dir $name
+    if ((Test-Path -LiteralPath $item) -and @(Get-ChildItem -LiteralPath $item -Force | Where-Object { $_.Name -notlike $ours[$name] }).Count) { $found += $name }
+  }
+  return $found
+}
+
+# What the installer puts in the install folder. Anything else there is not ours: the uninstaller never deletes it.
 $OwnItems = @('app', 'tools', 'logs', 'uninstall', 'ChatForge.ico', 'install.json')
 function Get-ForeignItems([string]$dir) {
   if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return @() }
   return @(Get-ChildItem -LiteralPath $dir -Force | Where-Object { $OwnItems -notcontains $_.Name } | ForEach-Object { $_.Name })
+}
+
+function Install-PrivateUv {
+  # Our own pinned copy of uv in the install folder; returns its path, or throws.
+  New-Item -ItemType Directory -Force -Path $TempDir, $ToolsDir | Out-Null
+  $zip = Join-Path $TempDir 'uv.zip'
+  Note "Downloading uv $UvVersion (about 18 MB) from github.com/astral-sh/uv ..."
+  Get-Download $UvUrl $zip
+  if (-not (Test-Sha256 $zip $UvSha256)) { Fail 'The downloaded uv file does not match its published SHA-256 checksum, so it was not used. Try again; if it keeps happening, something on this network is changing downloads, so use another one.' }
+  $out = Join-Path $TempDir 'uv'
+  Expand-Archive -LiteralPath $zip -DestinationPath $out -Force
+  $found = Get-ChildItem -Path $out -Recurse -Filter 'uv.exe' | Select-Object -First 1
+  if (-not $found) { Fail 'uv.exe was not in the downloaded archive.' }
+  Copy-Item $found.FullName (Join-Path $ToolsDir 'uv.exe') -Force
+  Note 'Checked the SHA-256 of the download before using it.'
+  return (Join-Path $ToolsDir 'uv.exe')
+}
+
+function Invoke-Uv([string]$exe, [string[]]$arguments) {
+  # uv trusts its own list of certificates. Antivirus programs and work networks that inspect HTTPS add theirs
+  # to Windows instead, so a failure is tried once more with the Windows list (both names of the setting: it was
+  # renamed in uv 0.11).
+  $code = Invoke-Native $exe $arguments
+  if ($code -ne 0 -and -not $env:UV_SYSTEM_CERTS) {
+    Warn 'That did not work. Trying once more with the certificates Windows trusts ...'
+    $env:UV_SYSTEM_CERTS = 'true'
+    $env:UV_NATIVE_TLS = 'true'
+    $code = Invoke-Native $exe $arguments
+    if ($code -ne 0) { Remove-Item Env:UV_SYSTEM_CERTS, Env:UV_NATIVE_TLS }
+  }
+  return $code
+}
+
+function Find-Python([string]$exe) {
+  # --system: a real Python, never the virtual environment of whatever folder this was started from (a git
+  # clone's .venv). A very old uv has no such option.
+  $found = Get-NativeOutput $exe @('python', 'find', '--system', $PythonSeries)
+  if (-not $found) { $found = Get-NativeOutput $exe @('python', 'find', $PythonSeries) }
+  return $found
+}
+
+function New-Shortcut([string]$lnk, [string]$target, [string]$arguments, [string]$workDir, [string]$about, [string]$iconFile) {
+  # Through the Explorer shell: the usual WScript.Shell cannot write a path with characters outside the PC's own
+  # character set (a user called Tanaka in kanji on an English Windows), which stopped the whole install.
+  # It needs an existing shortcut to fill in, made under a plain name first.
+  $seed = Join-Path ([IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'Windows\System32\cmd.exe'
+  $dir = Split-Path -Parent $lnk
+  $wsh = New-Object -ComObject WScript.Shell
+  $blank = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ('chatforge-' + [Guid]::NewGuid().ToString('N') + '.lnk')
+  try {
+    $s = $wsh.CreateShortcut($blank)
+    $s.TargetPath = $seed
+    $s.Save()
+    Copy-Item -LiteralPath $blank -Destination $lnk -Force
+  } finally { if (Test-Path -LiteralPath $blank) { Remove-Item -LiteralPath $blank -Force } }
+  $link = (New-Object -ComObject Shell.Application).NameSpace($dir).ParseName((Split-Path -Leaf $lnk)).GetLink
+  $link.Path = $target
+  $link.Arguments = $arguments
+  $link.WorkingDirectory = $workDir
+  $link.Description = $about
+  if ($iconFile) { $link.SetIconLocation($iconFile, 0) }
+  $link.Save($lnk)
 }
 
 function Add-ToProcessPath([string]$dir) {
@@ -167,7 +258,11 @@ function Add-ToProcessPath([string]$dir) {
 
 # --- 0. paths --------------------------------------------------------------------------------------
 if (-not $InstallDir) { $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\ChatForge' }
-$InstallDir = [IO.Path]::GetFullPath($InstallDir)
+try { $InstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\') }
+catch {
+  Write-Host "The install folder '$InstallDir' is not a usable folder name. Nothing was changed." -ForegroundColor Red
+  exit 1
+}
 $AppDir   = Join-Path $InstallDir 'app'
 $ToolsDir = Join-Path $InstallDir 'tools'
 $LogDir   = Join-Path $InstallDir 'logs'
@@ -176,15 +271,36 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ($DataHome) { $env:CHATFORGE_HOME = [IO.Path]::GetFullPath($DataHome) }
 if ($ForceManagedPython) { $env:UV_PYTHON_PREFERENCE = 'only-managed' }
 
-# Never install into a folder that holds other things: the uninstaller removes the install folder.
-$foreign = @(Get-ForeignItems $InstallDir)
+# One installer at a time: a second double-click would copy into the same folder.
+$script:OnlyOne = New-Object Threading.Mutex($false, 'Local\ChatForgeInstaller')
+$first = $false
+try { $first = $script:OnlyOne.WaitOne(0) } catch [Threading.AbandonedMutexException] { $first = $true }
+if (-not $first) {
+  Write-Host ''
+  Write-Host 'The ChatForge installer is already running in another window. Let that one finish.' -ForegroundColor Yellow
+  exit 1
+}
+
+# Never install into a folder that holds other things: they would be overwritten, or removed by the uninstaller.
+$foreign = @(Get-Conflicts $InstallDir)
 if ($foreign.Count -gt 0) {
   Write-Host ''
   Write-Host "The folder $InstallDir already holds files that are not ChatForge's ($(($foreign | Select-Object -First 3) -join ', '))." -ForegroundColor Red
   Write-Host ('  Choose an empty or new folder, for example --install-dir "' + (Join-Path $InstallDir 'ChatForge') + '". Nothing was changed.') -ForegroundColor Red
   exit 1
 }
-New-Item -ItemType Directory -Force -Path $InstallDir, $LogDir | Out-Null
+try { New-Item -ItemType Directory -Force -Path $InstallDir, $LogDir | Out-Null }
+catch {
+  Write-Host ''
+  Write-Host "The folder $InstallDir could not be created: $($_.Exception.Message)" -ForegroundColor Red
+  Write-Host '  Choose a folder on a drive you can write to with --install-dir, or leave that option out. Nothing was changed.' -ForegroundColor Red
+  exit 1
+}
+$infoFile = Join-Path $InstallDir 'install.json'
+if (-not (Test-EarlierInstall $InstallDir)) {
+  # Mark the folder as ours before anything else goes in, so an interrupted install can be run again.
+  try { @{ state = 'installing'; install_dir = $InstallDir } | ConvertTo-Json | Set-Content -LiteralPath $infoFile -Encoding UTF8 } catch { }
+}
 $Transcript = Join-Path $LogDir ('install-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 try { Start-Transcript -Path $Transcript | Out-Null } catch { $Transcript = $null }
 
@@ -203,11 +319,15 @@ try {
   if ($arch -ne 'AMD64') {
     Fail "This PC is $arch. ChatForge's local AI runtime (OpenVINO Model Server) only has 64-bit Intel/AMD Windows builds, so the installer stops here."
   }
-  $drive = (Get-Item $InstallDir).PSDrive
-  if ($drive.Free -lt $MinFreeBytes) {
-    Fail ("Not enough free disk space on {0}: {1:N1} GB free, 1.5 GB needed for the app (the AI model needs about 1.1 GB more)." -f $drive.Name, ($drive.Free / 1GB))
+  $drive = (Get-Item -LiteralPath $InstallDir).PSDrive
+  if ($drive -and $null -ne $drive.Free) {
+    if ($drive.Free -lt $MinFreeBytes) {
+      Fail ("Not enough free disk space on {0}: {1:N1} GB free, 1.5 GB needed for the app (the AI model needs about 4 GB more on the drive with your user folder). Free some space, then run the installer again." -f $drive.Name, ($drive.Free / 1GB))
+    }
+    Note ('Windows, 64-bit, {0:N0} GB free on {1}:' -f ($drive.Free / 1GB), $drive.Name)
+  } else {
+    Note 'Windows, 64-bit. The free space of this folder could not be read.'   # a network folder has no drive letter
   }
-  Note ('Windows, 64-bit, {0:N0} GB free on {1}:' -f ($drive.Free / 1GB), $drive.Name)
 
   # Stop a running ChatForge that lives in this install folder (its files would be locked).
   $running = @(Get-InstallProcesses $InstallDir)
@@ -231,18 +351,8 @@ try {
     if ($have -and $have -match [regex]::Escape($UvVersion)) { $uv = $private }
   }
   if (-not $uv) {
-    New-Item -ItemType Directory -Force -Path $TempDir, $ToolsDir | Out-Null
-    $zip = Join-Path $TempDir 'uv.zip'
-    Note "Downloading uv $UvVersion (about 18 MB) from github.com/astral-sh/uv ..."
     try {
-      Get-Download $UvUrl $zip
-      if (-not (Test-Sha256 $zip $UvSha256)) { Fail 'The downloaded uv file does not match its published SHA-256 checksum, so it was not used.' }
-      Expand-Archive -LiteralPath $zip -DestinationPath $TempDir -Force
-      $found = Get-ChildItem -Path $TempDir -Recurse -Filter 'uv.exe' | Select-Object -First 1
-      if (-not $found) { Fail 'uv.exe was not in the downloaded archive.' }
-      Copy-Item $found.FullName $private -Force
-      $uv = $private
-      Note 'Checked the SHA-256 of the download before using it.'
+      $uv = Install-PrivateUv
     } catch {
       Warn "Direct download failed: $($_.Exception.Message)"
       $winget = Get-Command winget -ErrorAction SilentlyContinue
@@ -255,24 +365,29 @@ try {
     }
   }
   $uvVer = Get-NativeOutput $uv @('--version')
-  if (-not $uvVer) { Fail "uv was found at $uv but does not run." }
+  if (-not $uvVer -and $uv -ne $private) {
+    Warn "The uv at $uv does not run, so ChatForge gets its own copy."
+    $uv = Install-PrivateUv
+    $uvVer = Get-NativeOutput $uv @('--version')
+  }
+  if (-not $uvVer) { Fail "uv was found at $uv but does not run. An antivirus program may be blocking it; allow it there, then run the installer again." }
   Add-ToProcessPath (Split-Path -Parent $uv)
   Note "$uvVer  ($uv)"
 
   # ---- 3. Python -------------------------------------------------------------------------------------
   Step 3 "Finding or installing Python $PythonSeries"
-  $python = Get-NativeOutput $uv @('python', 'find', $PythonSeries)
+  $python = Find-Python $uv
   if (-not $python) {
     Note 'Python 3.12 is not on this PC. Letting uv fetch a private copy (about 30 MB, no admin, nothing else on the PC changes) ...'
-    $code = Invoke-Native $uv @('python', 'install', $PythonSeries)
-    $python = Get-NativeOutput $uv @('python', 'find', $PythonSeries)
+    $code = Invoke-Uv $uv @('python', 'install', $PythonSeries)
+    $python = Find-Python $uv
     if ($code -ne 0 -or -not $python) {
       Warn 'uv could not fetch Python.'
       $winget = Get-Command winget -ErrorAction SilentlyContinue
       if ($winget) {
         Note 'Trying winget (Python.Python.3.12, current user) ...'
         [void](Invoke-Native $winget.Source @('install', '--id', 'Python.Python.3.12', '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements'))
-        $python = Get-NativeOutput $uv @('python', 'find', $PythonSeries)
+        $python = Find-Python $uv
       }
       if (-not $python) {
         Note 'Trying the python.org installer (current user only, signature checked) ...'
@@ -284,7 +399,7 @@ try {
           Fail 'The python.org installer did not carry a valid Python Software Foundation signature, so it was not run.'
         }
         [void](Invoke-Native $exe @('/quiet', 'InstallAllUsers=0', 'PrependPath=0', 'Include_launcher=0', 'Include_test=0'))
-        $python = Get-NativeOutput $uv @('python', 'find', $PythonSeries)
+        $python = Find-Python $uv
       }
       if (-not $python) { Fail 'Python 3.12 could not be installed. See docs\SETUP.md for installing it by hand, then run this installer again.' }
     }
@@ -324,14 +439,18 @@ try {
       $sourceNote = "source archive of $Repo ($Ref)"
     }
   }
+  if (-not (Test-ChatForgeApp $source)) { Fail "$source is not a ChatForge folder (its pyproject.toml is for something else)." }
   $sameFolder = ([IO.Path]::GetFullPath($source).TrimEnd('\') -ieq [IO.Path]::GetFullPath($AppDir).TrimEnd('\'))
   if (-not $sameFolder) {
+    if (($AppDir + '\').StartsWith([IO.Path]::GetFullPath($source).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+      Fail "The install folder is inside the folder ChatForge is copied from ($source). Choose another one with --install-dir."
+    }
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
     # /MIR makes app\ an exact copy but keeps .venv (excluded on both sides); never copies .git or test data.
     $rc = Invoke-Native 'robocopy.exe' @($source, $AppDir, '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:2', '/W:1',
       '/XD', '.venv', '.git', 'node_modules', '.scratch-data', '__pycache__', '.pytest_cache', '.ruff_cache',
       '/XF', '*.pyc') -Quiet
-    if ($rc -ge 8) { Fail "Copying the app failed (robocopy exit code $rc)." }
+    if ($rc -ge 8) { Fail "Copying the app failed (robocopy exit code $rc). Close programs that may be using files in $AppDir (an antivirus scan, an editor, a terminal opened there), then run the installer again." }
   }
   if (-not (Test-Path (Join-Path $AppDir 'pyproject.toml'))) { Fail 'The app folder is empty after copying.' }
   $version = '0.0.0'
@@ -341,16 +460,28 @@ try {
 
   # ---- 5. its environment --------------------------------------------------------------------------------
   Step 5 'Installing the app''s libraries (about 150 MB, one to three minutes the first time)'
-  Push-Location $AppDir
+  Push-Location -LiteralPath $AppDir
   try {
     # --inexact: libraries someone added to this environment (an add-on) survive an upgrade.
-    $code = Invoke-Native $uv @('sync', '--locked', '--no-dev', '--inexact', '--python', $python)
+    $sync = @('sync', '--locked', '--no-dev', '--inexact', '--python', $python)
+    $code = Invoke-Uv $uv $sync
+    if ($code -ne 0 -and $uv -ne $private -and $uvVer -notmatch [regex]::Escape($UvVersion)) {
+      # A uv that was already on this PC can be too old to read this version's lock file.
+      Warn "Trying again with the version of uv ChatForge is tested with (this PC has $uvVer) ..."
+      $own = $null
+      try { $own = Install-PrivateUv } catch { Warn $_.Exception.Message }
+      if ($own) {
+        $uv = $own
+        $uvVer = Get-NativeOutput $uv @('--version')
+        $code = Invoke-Uv $uv $sync
+      }
+    }
   } finally { Pop-Location }
-  if ($code -ne 0) { Fail "Installing the app's libraries failed (uv sync exit code $code). The lines above say why; a network problem is the usual cause, and running the installer again resumes." }
+  if ($code -ne 0) { Fail "Installing the app's libraries failed (uv sync exit code $code). The lines above say why. Usually it is the internet connection, or an antivirus program holding a file: wait a moment and run the installer again, it continues where it stopped." }
   $venvPy  = Join-Path $AppDir '.venv\Scripts\python.exe'
   $venvPyw = Join-Path $AppDir '.venv\Scripts\pythonw.exe'
   $check = Get-NativeOutput $venvPy @('-I', '-c', 'import chatforge; print(chatforge.__version__)')
-  if (-not $check) { Fail 'The app was installed but "import chatforge" fails. See the log for details.' }
+  if (-not $check) { Fail 'The app was copied but does not start. An antivirus program may have removed one of its files; allow the install folder there, then run the installer again.' }
   Note "ChatForge $check is ready."
 
   # ---- 6. shortcuts and the Installed-apps entry ---------------------------------------------------------------
@@ -370,20 +501,19 @@ try {
       $desktop = [Environment]::GetFolderPath('Desktop')
     }
     New-Item -ItemType Directory -Force -Path $startMenu, $desktop | Out-Null
-    $shell = New-Object -ComObject WScript.Shell
     $targets = @($startMenu)
     if (-not $NoDesktopIcon) { $targets += $desktop }
     foreach ($dir in $targets) {
       $lnk = Join-Path $dir 'ChatForge.lnk'
-      $s = $shell.CreateShortcut($lnk)
-      $s.TargetPath = $venvPyw
-      $s.Arguments = '-P -m chatforge --show'
-      $s.WorkingDirectory = $AppDir
-      $s.Description = 'ChatForge - a small AI assistant in your tray (Ctrl+Alt+C)'
-      if (Test-Path $icon) { $s.IconLocation = $icon }
-      $s.Save()
-      $shortcuts += $lnk
-      Note "Created $lnk"
+      $iconFile = if (Test-Path -LiteralPath $icon) { $icon } else { '' }
+      try {
+        New-Shortcut $lnk $venvPyw '-P -m chatforge --show' $AppDir 'ChatForge - a small AI assistant in your tray (Ctrl+Alt+C)' $iconFile
+        $shortcuts += $lnk
+        Note "Created $lnk"
+      } catch {
+        # Everything else is in place: a missing shortcut must not undo that.
+        Warn "Could not create $lnk ($($_.Exception.Message))"
+      }
     }
   }
 
@@ -404,6 +534,9 @@ try {
       DisplayVersion  = $version
       InstallLocation = $InstallDir
       UninstallString = ('"{0}"' -f $uninstallCmd)
+      QuietUninstallString = ('"{0}" --yes' -f $uninstallCmd)
+      Publisher       = 'LaserLloyd'
+      URLInfoAbout    = $Repo
       NoModify        = 1
       NoRepair        = 1
     }
@@ -418,10 +551,12 @@ try {
   $status = Get-NativeOutput $venvPy @('-I', '-m', 'chatforge', 'autostart', 'status')
   if ($status -and $status -match 'autostart enabled') {
     $autostartEnabled = $true
-    Note 'ChatForge already starts when you sign in; leaving that as it is.'
+    if ($status -match 'another copy of ChatForge') { Note 'Another copy of ChatForge already starts when you sign in; leaving that as it is.' }
+    else { Note 'ChatForge already starts when you sign in; leaving that as it is.' }
   } elseif ($NoAutostart) {
     Note 'Not starting at sign-in (-NoAutostart). You can turn it on later in the tray menu.'
-    [void](Invoke-Native $venvPy @('-I', '-m', 'chatforge', 'autostart', 'disable') -Quiet)  # records "asked: no" so the app does not ask again
+    # --record-only: remember "asked: no" so the app does not ask again, and change nothing in Windows.
+    [void](Invoke-Native $venvPy @('-I', '-m', 'chatforge', 'autostart', 'disable', '--record-only') -Quiet)
   } else {
     $answer = $null
     if ($Yes) { $answer = $true }
@@ -436,7 +571,7 @@ try {
       if ($code -eq 0) { $autostartEnabled = $true } else { Warn 'Could not register the sign-in entry. You can try again from the tray menu.' }
     } elseif ($null -ne $answer) {
       Note 'OK, ChatForge will only start when you open it.'
-      [void](Invoke-Native $venvPy @('-I', '-m', 'chatforge', 'autostart', 'disable') -Quiet)  # also records "asked: no" in config.toml, so the app does not ask again
+      [void](Invoke-Native $venvPy @('-I', '-m', 'chatforge', 'autostart', 'disable', '--record-only') -Quiet)
     }
   }
 
@@ -445,17 +580,25 @@ try {
     uv = $uvVer; python = $python; shortcuts = $shortcuts; uninstall_key = $regPath
     data_home = $env:CHATFORGE_HOME; autostart_registered = $autostartEnabled
   }
-  $info | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $InstallDir 'install.json') -Encoding UTF8
+  $info | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $infoFile -Encoding UTF8
 
   if (-not $NoLaunch) {
     Say ''
     Say 'Opening ChatForge ...'
-    Start-Process -FilePath $venvPyw -ArgumentList @('-P', '-m', 'chatforge', '--show') -WorkingDirectory $AppDir
+    $app = Start-Process -FilePath $venvPyw -ArgumentList @('-P', '-m', 'chatforge', '--show') -WorkingDirectory $AppDir -PassThru
+    # It has no console, so look whether it stayed up (exit code 0: a running copy was brought forward).
+    if ($app.WaitForExit(6000) -and $app.ExitCode -ne 0) {
+      $data = if ($env:CHATFORGE_HOME) { $env:CHATFORGE_HOME } else { Join-Path $env:LOCALAPPDATA 'ChatForge' }
+      Warn 'ChatForge is installed, but it closed again right after it was opened.'
+      Warn "Restart the PC and open it from the Start menu. If it still closes, the reason is in $data\logs."
+    }
   }
 
   Say ''
   Write-Host "Done. ChatForge $version is installed." -ForegroundColor Green
-  Say '  Open it from the Start menu or the desktop icon, or press Ctrl+Alt+C.'
+  if ($shortcuts.Count) { Say '  Open it from the Start menu or the desktop icon, or press Ctrl+Alt+C.' }
+  else { Say "  There is no shortcut. To open it, double-click ChatForge in $AppDir\launchers, or press Ctrl+Alt+C while it runs." }
+  Say '  Its icon sits next to the clock (click the ^ arrow there if you do not see it).'
   Say '  First time: click "Set up local AI" in the window to download the starter model (about 1.1 GB),'
   Say '  or choose StudioForge / an API key instead.'
   Say '  To upgrade later, run this installer again. To remove ChatForge, run "Uninstall ChatForge".'
@@ -466,10 +609,11 @@ catch {
   Write-Host 'The installation did not finish.' -ForegroundColor Red
   Write-Host ('  ' + $_.Exception.Message) -ForegroundColor Red
   if ($Transcript) { Write-Host "  Details: $Transcript" }
-  Write-Host '  Nothing was deleted. You can run the installer again; it picks up where it stopped.'
+  Write-Host '  Your settings, chats and models were not touched. Run the installer again; it picks up where it stopped.'
 }
 finally {
   if (Test-Path $TempDir) { Remove-Item $TempDir -Recurse -Force -ErrorAction SilentlyContinue }
   try { Stop-Transcript | Out-Null } catch { }
+  try { $script:OnlyOne.ReleaseMutex() } catch { }
 }
 exit $exitCode

@@ -397,12 +397,15 @@ def _same_path(a: Path, b: Path) -> bool:
 
 
 def _is_foreign_task(task: TaskInfo, home: Path | None) -> bool:
-    """Whether ``task`` starts a copy of ChatForge other than the one with ``home``. A task whose
-    script is gone starts nothing, so it is anybody's to replace or remove."""
+    """Whether ``task`` starts something other than the ChatForge with ``home``: another copy,
+    or whatever a hand-made task with our name runs."""
     script = task.script
-    if script is None:
-        return bool(task.command)  # made by hand, or by another program
-    return not _same_path(script, task_script(home)) and script.is_file()
+    return script is None or not _same_path(script, task_script(home))
+
+
+def _starts_nothing(task: TaskInfo) -> bool:
+    """A task whose script is gone, with the copy that made it: free to be replaced."""
+    return task.script is not None and not task.script.is_file()
 
 
 def _is_foreign_shim(shim: Path, home: Path | None) -> bool:
@@ -411,7 +414,7 @@ def _is_foreign_shim(shim: Path, home: Path | None) -> bool:
     if found is None:
         return False
     owner = Path(found.group(1).replace('""', '"'))
-    return not _same_path(owner, home if home is not None else app_home()) and owner.is_dir()
+    return not _same_path(owner, home if home is not None else app_home())
 
 
 def _runs_another_interpreter(script: Path) -> bool:
@@ -580,7 +583,7 @@ def enable(argv: Sequence[str] | None = None, *, home: Path | None = None) -> Au
         task = query_task()
     except AutostartError:
         task = None  # creating it will say why
-    if task is not None and _is_foreign_task(task, home):
+    if task is not None and _is_foreign_task(task, home) and not _starts_nothing(task):
         raise _foreign_error(task.script, enabling=True)
     _write_script(script, build_shim(command, home, for_task=True))
     try:

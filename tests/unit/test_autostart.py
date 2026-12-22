@@ -452,6 +452,9 @@ def test_enabling_does_not_take_over_another_copys_task(
 
 def test_the_task_of_a_copy_that_is_gone_can_be_replaced(appdata, tmp_path, schtasks):
     _other_copy(tmp_path, schtasks).unlink()
+    with pytest.raises(autostart.AutostartError):
+        autostart.disable()  # still never deleted, only replaced by an entry that works
+    assert "/Delete" not in schtasks.verbs()
     assert autostart.enable(["pythonw.exe", "-m", "chatforge", "--hidden"]).enabled
     assert schtasks.verbs()[-1] == "/Create"
 

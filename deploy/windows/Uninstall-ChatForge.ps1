@@ -113,6 +113,40 @@ function Select-ChatForgeCredentials([string]$listing) {
   return $out
 }
 
+# Whether the folder holds a ChatForge install: "app", "tools" and "logs" are common names, so without proof
+# nothing in it is deleted.
+function Test-IsInstall([string]$dir) {
+  $info = Join-Path $dir 'install.json'
+  if (Test-Path -LiteralPath $info -PathType Leaf) { return $true }
+  $toml = Join-Path $dir 'app\pyproject.toml'
+  if (-not (Test-Path -LiteralPath $toml -PathType Leaf)) { return $false }
+  return [bool](Select-String -LiteralPath $toml -Pattern '^name\s*=\s*"chatforge"' -Quiet)
+}
+
+# What ChatForge keeps in its data folder. A folder chosen with CHATFORGE_HOME can hold other things as well.
+$DataItems = @('models', 'runtime', 'cache', 'logs', 'webview', 'attachments', 'extensions')
+$DataFiles = @('config.toml*', 'state.json*', 'conversation.json*', 'downloads.json*', 'ChatForge.vbs', 'ChatForge-task.xml', 'AIChat.vbs', 'app-icon-*.ico', 'app-icon-*.png')
+function Remove-Data([string]$dir, [bool]$whole) {
+  # The default folder is only ever ChatForge's: all of it goes. Returns what was kept.
+  if ($whole) { Remove-Item -LiteralPath $dir -Recurse -Force; return @() }
+  foreach ($name in $DataItems) {
+    $item = Join-Path $dir $name
+    if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse -Force }
+  }
+  foreach ($file in @(Get-ChildItem -LiteralPath $dir -Force -File)) {
+    if (@($DataFiles | Where-Object { $file.Name -like $_ }).Count) { Remove-Item -LiteralPath $file.FullName -Force }
+  }
+  $left = @(Get-ChildItem -LiteralPath $dir -Force | ForEach-Object { $_.Name })
+  if ($left.Count -eq 0) { Remove-Item -LiteralPath $dir -Force }
+  return $left
+}
+
+function Get-ShortcutTarget([string]$lnk) {
+  # Through the Explorer shell, which reads every character (WScript.Shell turns foreign ones into "?").
+  $item = (New-Object -ComObject Shell.Application).NameSpace((Split-Path -Parent $lnk)).ParseName((Split-Path -Leaf $lnk))
+  return $item.GetLink.Path
+}
+
 # Never delete something that is not plausibly ours.
 function Assert-SafeToDelete([string]$path, [string]$what) {
   $full = [IO.Path]::GetFullPath($path).TrimEnd('\')
@@ -124,8 +158,11 @@ function Assert-SafeToDelete([string]$path, [string]$what) {
 Say ''
 Say 'ChatForge uninstaller'
 Say '---------------------'
-if (-not (Test-Path $InstallDir)) {
+$installed = (Test-Path -LiteralPath $InstallDir) -and (Test-IsInstall $InstallDir)
+if (-not (Test-Path -LiteralPath $InstallDir)) {
   Say "ChatForge is not installed in $InstallDir (nothing to remove there)."
+} elseif (-not $installed) {
+  Warn "The folder $InstallDir does not hold a ChatForge install, so nothing in it is touched."
 } else {
   Say "Removing the app from: $InstallDir"
 }
@@ -139,7 +176,7 @@ if ($Purge -and -not $Yes -and (Test-Interactive)) {
 $exitCode = 0
 try {
   # 1. Stop ChatForge if it runs from the install folder.
-  $running = @(Get-InstallProcesses $InstallDir)
+  $running = @(if ($installed) { Get-InstallProcesses $InstallDir })
   if ($running.Count -gt 0) {
     Note "Closing ChatForge ($($running.Count) process(es))."
     $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -156,7 +193,9 @@ try {
     # runs THIS data folder's ChatForge.vbs (never another copy's).
     $xml = (Get-Quiet 'schtasks.exe' @('/Query', '/TN', 'ChatForge', '/XML')).Trim()
     $vbs = Join-Path $dataDir 'ChatForge.vbs'
-    if ($xml -and $xml.IndexOf($vbs, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+    $runs = if (Test-Path -LiteralPath $vbs) { Get-Content -LiteralPath $vbs -Raw } else { '' }
+    $elsewhere = $runs -and $runs.IndexOf($InstallDir + '\', [StringComparison]::OrdinalIgnoreCase) -lt 0   # a git clone with the same data
+    if ($xml -and -not $elsewhere -and $xml.IndexOf($vbs, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
       [void](Get-Quiet 'schtasks.exe' @('/Delete', '/TN', 'ChatForge', '/F'))
       Note 'Sign-in entry: removed the ChatForge logon task.'
     } elseif ($xml) {
@@ -170,11 +209,10 @@ try {
   $dirs = @()
   if ($ShortcutDir) { $dirs = @((Join-Path $ShortcutDir 'StartMenu'), (Join-Path $ShortcutDir 'Desktop')) }
   else { $dirs = @((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'), [Environment]::GetFolderPath('Desktop')) }
-  $shell = New-Object -ComObject WScript.Shell
   foreach ($d in $dirs) {
     $lnk = Join-Path $d 'ChatForge.lnk'
     if (Test-Path $lnk) {
-      $target = $shell.CreateShortcut($lnk).TargetPath
+      $target = try { Get-ShortcutTarget $lnk } catch { '' }
       if ($target -and $target.StartsWith($InstallDir + '\', [StringComparison]::OrdinalIgnoreCase)) {
         Remove-Item $lnk -Force
         Note "Removed $lnk"
@@ -199,21 +237,30 @@ try {
   # 5. The data, only with -Purge.
   if ($Purge) {
     Assert-SafeToDelete $dataDir 'the data folder'
-    if (Test-Path $dataDir) {
-      Remove-Item $dataDir -Recurse -Force
-      Note "Deleted $dataDir"
+    $defaultData = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'ChatForge')).TrimEnd('\')
+    $isDefault = $dataDir -ieq $defaultData
+    if (Test-Path -LiteralPath $dataDir) {
+      $left = @(Remove-Data $dataDir $isDefault)
+      if ($left.Count) { Warn "Kept the folder ${dataDir}: it also holds files that are not ChatForge's ($(($left | Select-Object -First 3) -join ', '))." }
+      else { Note "Deleted $dataDir" }
     }
-    $listing = Get-Quiet 'cmdkey.exe' @('/list')
-    foreach ($target in @(Select-ChatForgeCredentials $listing)) {
-      [void](Get-Quiet 'cmdkey.exe' @("/delete:$target"))
-      Note 'Deleted a saved API key from Windows Credential Manager.'
+    if (-not $isDefault -and (Test-Path -LiteralPath $defaultData)) {
+      # The saved keys are one set for every copy of ChatForge on this account.
+      Warn "Kept the saved API keys: another copy of ChatForge (its data is in $defaultData) uses them too."
+      Say '    To remove them: Windows Credential Manager > Windows Credentials, the entries with "ChatForge" in the name.'
+    } else {
+      $listing = Get-Quiet 'cmdkey.exe' @('/list')
+      foreach ($target in @(Select-ChatForgeCredentials $listing)) {
+        [void](Get-Quiet 'cmdkey.exe' @("/delete:$target"))
+        Note 'Deleted a saved API key from Windows Credential Manager.'
+      }
     }
   }
 
   # 6. The app. This script may itself run from inside the folder, so delete after a short pause, from a copy.
   # Only what the installer put there ($OwnItems); the folder itself goes only when nothing else is left in it
   # (an install into an existing folder such as D:\Apps must never take that folder's other contents along).
-  if (Test-Path -LiteralPath $InstallDir) {
+  if ($installed) {
     Assert-SafeToDelete $InstallDir 'the install folder'
     $foreign = @(Get-ForeignItems $InstallDir)
     $self = $MyInvocation.MyCommand.Path
@@ -245,7 +292,7 @@ try {
   }
 
   Say ''
-  Write-Host 'ChatForge is removed.' -ForegroundColor Green
+  if ($installed) { Write-Host 'ChatForge is removed.' -ForegroundColor Green } else { Say 'Done.' }
   if (-not $Purge) {
     Say "Your settings, chats and models are still in $dataDir."
     Say 'Delete that folder by hand, or run "Uninstall ChatForge.bat --purge", if you want them gone too.'
