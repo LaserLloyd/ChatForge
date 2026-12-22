@@ -409,7 +409,7 @@ async def test_new_chat_clears_and_persists(tmp_path) -> None:
         h = Harness(tmp_path, srv.base_url)
         await h.send("Hi")
     assert h.engine.conversation_items()
-    h.engine.new_chat()
+    await h.engine.clear_chat()
     assert h.engine.conversation_items() == []
     saved = json.loads(h.paths.conversation_file.read_text(encoding="utf-8"))
     assert saved["messages"] == []
@@ -447,7 +447,7 @@ async def test_two_rapid_saves_end_with_the_later_content_on_disk(tmp_path, monk
         # And a clear right after a save in flight wins over it.
         engine.conversation.append({"role": "user", "content": "third"})
         engine._submit()  # noqa: SLF001
-        engine.new_chat()
+        await engine.clear_chat()
         await engine.flush()
         saved = json.loads(h.paths.conversation_file.read_text(encoding="utf-8"))
         assert saved["messages"] == []
@@ -1260,7 +1260,7 @@ async def test_the_style_guard_leaves_plain_messages_and_non_rewrites_alone(tmp_
 
 
 # --------------------------------------------------------------------------- #
-# Prompt-injection markers, drop_last_turn, restore_cleared
+# Prompt-injection markers, drop_last_turn, undo_clear
 # --------------------------------------------------------------------------- #
 
 
@@ -1347,25 +1347,24 @@ async def test_drop_last_turn_reports_a_quick_actions_typed_text(tmp_path) -> No
     assert removed["action"] == {"id": "proof", "label": "Proofread"}
 
 
-async def test_restore_cleared_brings_back_the_last_cleared_chat(tmp_path) -> None:
+async def test_undo_clear_brings_back_the_last_cleared_chat(tmp_path) -> None:
     with fake_openai_server(sse(text_chunks("ok", 1)), sse(text_chunks("again", 1))) as srv:
         h = Harness(tmp_path, srv.base_url)
-        assert h.engine.restore_cleared() is False  # nothing cleared yet
+        assert await h.engine.undo_clear() is False  # nothing cleared yet
         await h.send("Hi")
         before = h.engine.conversation_items()
-        h.engine.new_chat()
+        await h.engine.clear_chat()
         assert h.engine.conversation_items() == []
-        h.engine.new_chat()  # clearing an empty chat keeps the earlier snapshot
-        assert h.engine.can_restore_cleared()
-        assert h.engine.restore_cleared() is True
+        await h.engine.clear_chat()  # clearing an empty chat keeps the earlier snapshot
+        assert await h.engine.undo_clear() is True
         assert h.engine.conversation_items() == before
         saved = json.loads(h.paths.conversation_file.read_text(encoding="utf-8"))
         assert [m["role"] for m in saved["messages"]] == ["user", "assistant"]
-        assert h.engine.restore_cleared() is False  # one snapshot, used up
+        assert await h.engine.undo_clear() is False  # one snapshot, used up
         # A message sent after a clear drops the snapshot for good.
-        h.engine.new_chat()
+        await h.engine.clear_chat()
         await h.send("Something else", "r2")
-        assert h.engine.restore_cleared() is False
+        assert await h.engine.undo_clear() is False
         assert [i["content"] for i in h.engine.conversation_items()][0] == "Something else"
 
 
@@ -1391,7 +1390,7 @@ async def _clear_while_running(h: Harness, start: Any, until: str, rid: str) -> 
         while not [e for e in h.of(until) if e["request_id"] == rid]:
             await asyncio.sleep(0.01)
     h.engine.cancel(rid)  # what the popup does: stop, then clear
-    h.engine.new_chat()
+    await h.engine.clear_chat()
     await task
     assert h.engine.conversation_items() == []
 
@@ -1405,7 +1404,7 @@ async def test_undo_after_clearing_during_a_regenerate_brings_the_old_reply_back
         await _clear_while_running(
             h, h.engine.regenerate("rg", h.events.append), "chat.delta", "rg"
         )
-        assert h.engine.restore_cleared() is True
+        assert await h.engine.undo_clear() is True
     assert h.engine.conversation_items() == before
 
 
@@ -1416,7 +1415,7 @@ async def test_undo_after_clearing_mid_reply_keeps_what_was_written(tmp_path) ->
         await _clear_while_running(
             h, h.engine.send("Count", "r1", h.events.append), "chat.delta", "r1"
         )
-        assert h.engine.restore_cleared() is True
+        assert await h.engine.undo_clear() is True
     user, reply = h.engine.conversation_items()
     assert user["content"] == "Count"
     assert reply["stopped"] is True and reply["content"].startswith("one")
@@ -1433,7 +1432,7 @@ async def test_undo_after_clearing_during_a_tool_call_leaves_a_valid_history(tmp
         await _clear_while_running(
             h, h.engine.send("2+2?", "r1", h.events.append), "chat.tool_call", "r1"
         )
-        assert h.engine.restore_cleared() is True
+        assert await h.engine.undo_clear() is True
     # An unanswered tool call would make every later request a 400.
     roles = [m["role"] for m in h.engine.conversation.messages]
     assert roles == ["user", "assistant", "tool"]

@@ -23,7 +23,8 @@ model = "OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov" # the catalog starter model (0.
 temperature = 0.7
 max_output_tokens = 1024
 # max_prompt_chars = 4000
-# persist_conversation = true                   # false: the chat is not written to disk
+# persist_conversation = true                   # false: the chat is not written to disk (and no past chats)
+# keep_history = true                           # false: a chat you clear is not kept in Past chats
 
 [local]
 # NPU = the Intel NPU (fast, needs a Core Ultra PC with the Intel AI Boost driver).

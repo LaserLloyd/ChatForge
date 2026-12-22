@@ -206,11 +206,11 @@ async def test_pictures_no_message_needs_are_removed(tmp_path) -> None:
         await send_with(h, "third", [])
         assert stored(h) == [second.image.file]
         # New chat keeps the pictures for Undo; the next message's cleanup removes them.
-        h.engine.new_chat()
+        await h.engine.clear_chat()
         assert stored(h) == [second.image.file]
-        assert h.engine.restore_cleared()
+        assert await h.engine.undo_clear()
         assert stored(h) == [second.image.file]
-        h.engine.new_chat()
+        await h.engine.clear_chat()
         await send_with(h, "after", [])
         assert stored(h) == []
 

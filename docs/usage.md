@@ -25,7 +25,7 @@ Installed with the double-click installer: use the Start menu or desktop **ChatF
   4000-character limit on the typed text (`chat.max_prompt_chars`; attached files have their own
   limit). The **Clear chat** button at the bottom of the popup, in the composer's footer row
   beside that counter, starts over with an empty conversation and puts the popup back at its
-  default size; a toast offers **Undo** for 6 seconds (not once you have sent a new message).
+  default size; the old chat goes to [Past chats](#past-chats), and a toast offers **Undo** for 6 seconds (not once you have sent a new message).
   A paste that takes the box past the limit is kept, with a toast offering **Attach as text**
   to move the pasted part into a `pasted-text.txt` attachment instead. With the local
   model selected, opening the popup starts loading it in the background.
@@ -80,18 +80,47 @@ Installed with the double-click installer: use the Start menu or desktop **ChatF
 | Keys | In the popup |
 | --- | --- |
 | `Enter` / `Shift+Enter` | Send / new line |
-| `Esc` | Close an open menu; else stop a running reply; else hide the popup (so a second press hides it after a stop) |
+| `Esc` | Close an open menu or Past chats; else stop a running reply; else hide the popup (so a second press hides it after a stop) |
 | `Ctrl+N` | Clear chat (with Undo) |
+| `Ctrl+H` | Open Past chats; `Up` and `Down` go through the list |
 | `Ctrl+L`, or `/` outside a text box | Focus the message box |
 | `Ctrl+Shift+C` | Copy the latest reply, formatted |
 | `Ctrl+,` | Open Settings |
 | `Ctrl+M` | Open the model menu |
 | `Up` in an empty box | Bring back your last message to edit and send again |
 
+### Past chats
+
+**Past chats**, beside **Clear chat**, lists the chats you put away, newest first. A chat goes there when you press
+**Clear chat** or open another one; a reply that is still being written is stopped, and what it said so far is kept.
+
+- **Open** one by clicking it: it is the chat on screen again, and you can go on with it. It stays in the list, marked
+  *Open now*.
+- **Search** looks for every word you type in the titles and the messages (and in the names of attached files, not in
+  their text).
+- The **⋯** button has **Rename** (an empty name goes back to the first words of the chat), **Save as file** (a Markdown
+  file in your documents folder, with the usual **Open** and **Show in folder**) and **Delete** (it asks first, and
+  there is no undo).
+- **Undo** after **Clear chat** puts the chat back on screen and takes it out of the list.
+
+They are kept on this PC only, one file per chat, with their pictures: the newest 500 chats and at most 500 MB, and the
+oldest go first. A file that is damaged is counted at the bottom of the list and left alone; the others are not
+affected. If a chat cannot be saved (a full disk), **Clear chat** says so and leaves it on screen.
+
+Settings > General > *Past chats* turns this off and has **Delete all past chats**. Off, a chat you clear is gone once
+**Undo** is; the chats kept so far stay, and stay as they are, until you delete them (ChatForge offers that when you turn it off).
+
+### The empty chat
+
+An empty chat offers three or four examples that suit the model in use: writing, explaining and a sum for a small local
+model; also a document, a web search and a file for a cloud or larger one, as far as those tools are on. A click puts the
+example in the message box, to change or send. A line under it names your hotkey and says where ChatForge waits: next
+to the clock, behind the **^** arrow.
+
 ### Quick actions
 
-An empty chat (at start and after every **Clear chat**) shows one-tap prompts; the lightning button
-next to the paperclip opens the same list at any time. Pick one, paste your text (or a link for
+An empty chat (at start and after every **Clear chat**) shows the first few one-tap prompts; the lightning button
+next to the paperclip opens the whole list at any time. Pick one, paste your text (or a link for
 the news and fact-check actions) and press Enter. Your message shows only what you pasted, under
 the action's name; the model gets the action's instructions with it.
 

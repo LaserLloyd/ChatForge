@@ -201,6 +201,7 @@ $env:CHATFORGE_LIVE_NPU = "1"; py -3.12 -m uv run pytest -m live_npu -s
 | `%LOCALAPPDATA%\ChatForge\config.toml` | settings (no secrets); `CHATFORGE_HOME` moves the whole folder |
 | `%LOCALAPPDATA%\ChatForge\state.json` | last-used times, compile records, launch hashes |
 | `%LOCALAPPDATA%\ChatForge\conversation.json` | the current conversation |
+| `%LOCALAPPDATA%\ChatForge\chats\` | past chats, one file each |
 | `%LOCALAPPDATA%\ChatForge\downloads.json` | model downloads in progress |
 | `%LOCALAPPDATA%\ChatForge\models\` | models and their sidecars |
 | `%LOCALAPPDATA%\ChatForge\runtime\` | OVMS and the downloaded zip |

@@ -23,6 +23,7 @@ downloads.json
 *.log
 /logs/
 /models/
+/chats/
 /runtime/
 .claude/settings.local.json
 scratch/

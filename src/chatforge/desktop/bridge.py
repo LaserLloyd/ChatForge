@@ -1031,7 +1031,7 @@ class Api(PastChats):
         text as typed (for a quick action, what the user typed), ``attachments`` the files'
         views (``name, kind, chars, truncated``, a picture also ``width, height, thumb``;
         metadata only, the page cannot attach them again), ``action`` ``{id, label}`` or
-        ``null``. Pictures only that turn used are deleted, as New chat does. ``busy`` while
+        ``null``. Pictures only that turn used are deleted. ``busy`` while
         a reply is being written, ``empty`` when there is no user message."""
 
         def impl() -> dict[str, Any]:

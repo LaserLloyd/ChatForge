@@ -33,8 +33,8 @@ attached files and can write documents for you.
 
 **What it is not.** It is not an agent. The tools look things up; the one that writes,
 `create_document`, can only add a new file to its documents folder and never overwrites one, and
-no tool can run a program or change a setting. It keeps one conversation, not a history of chats,
-and it does not summarise: when a chat outgrows the model's context window, the oldest turns are
+no tool can run a program or change a setting. Past chats are kept on this PC only, and
+it does not summarise: when a chat outgrows the model's context window, the oldest turns are
 left out of the prompt. It needs no admin rights and sends nothing anywhere except to the
 provider you chose and the public services its tools call.
 

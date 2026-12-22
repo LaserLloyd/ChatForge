@@ -47,7 +47,8 @@ One process, several threads:
   `llm/model_refresh.py` reads and merges the providers' model lists.
 - `chat/engine.py` is the agent loop (events `chat.start` … `chat.done`, with `chat.context` when
   the conversation is fitted, and Regenerate), `chat/history.py` fits a conversation into a
-  model's window, `chat/conversation.py` keeps and saves it, `chat/research.py` holds the
+  model's window, `chat/conversation.py` keeps and saves it, `chat/history_store.py` keeps the past chats,
+  `chat/research.py` holds the
   look-it-up-first and refusal rules, and `chat/prompts.py` builds the system prompt
   (personality, date, tool guidance, home location, your instructions).
 - `attachments.py` reads attached files as text and holds them until the message is sent;
@@ -60,20 +61,22 @@ One process, several threads:
 - `autostart.py` registers the start-at-login task; `desktop/icon.py` draws the app and tray
   icons.
 - `web/` is the UI: `chat.js` (the popup, attachments, document cards and the context divider),
-  `keycard.js`, `settings.js`, DisPatch's `markdown.js`, the vendored marked, DOMPurify and
+  `keycard.js`, `history.js` (past chats), `welcome.js` (the empty chat's examples), `settings.js`, DisPatch's `markdown.js`, the vendored marked, DOMPurify and
   highlight.js, and the `ui-theme` bundle.
 
 ### Data folder
 
 Everything the app writes lives outside the repo, in `%LOCALAPPDATA%\ChatForge` (or
 `CHATFORGE_HOME`). The repo's `.gitignore` also blocks stray copies of `config.toml`,
-`conversation.json`, `state.json`, logs and models, so personal settings never get committed.
+`conversation.json`, `chats/`, `state.json`, logs and models, so personal settings never get committed.
 
 | Path | What lives there |
 | --- | --- |
 | `config.toml` | Settings, including the recently used models (no secrets) |
 | `state.json` | Last-used times, compile records, launch hashes |
 | `conversation.json` | The current conversation, with the text of attached files and where the model's view of it starts |
+| `chats\` | Past chats, one JSON file each: a first line with title, dates and pictures, then the conversation ([`chat/history_store.py`](../src/chatforge/chat/history_store.py)) |
+| `attachments\` | Pictures attached to the current and past chats; one that none of them uses is deleted |
 | `downloads.json` | Model downloads in progress, so they resume after a restart |
 | `models\` | Models and their JSON sidecars |
 | `runtime\` | OVMS and its downloaded zip |

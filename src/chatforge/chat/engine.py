@@ -64,8 +64,8 @@ size and thumbnail. A model that can see pictures (``PromptBudget.vision``) gets
 that cannot, the text in the latest message's pictures is first read with ``ocr`` (Windows
 OCR, in a worker thread; stored on the record as ``ocr`` so it runs once) and the model
 gets a note plus that text. Stored pictures that no message refers to any more are removed
-when the engine starts, after a turn (the conversation may have been trimmed) and on New
-chat.
+when the engine starts, after a turn (the conversation may have been trimmed) and when a
+past chat is deleted.
 
 Quick actions (``send(..., action=id)``, ``chat.actions``): the user message is stored with
 the typed text as ``_text``, the action as ``_action`` and the expanded prompt the model sees
@@ -356,7 +356,7 @@ class ChatEngine:
         self._write_lock = threading.Lock()
         self._saves: set[asyncio.Future[None]] = set()
         self._conv = Conversation()
-        #: What the last New chat cleared, for :meth:`restore_cleared`; dropped by the next
+        #: What the last Clear chat took away, for :meth:`undo_clear`; dropped by the next
         #: ``send``.
         self._cleared: _Cleared | None = None
         self._history = history
@@ -418,23 +418,6 @@ class ChatEngine:
         for rid in list(self._active):
             self.cancel(rid, reason)
 
-    def new_chat(self) -> None:
-        """Stop anything running and start an empty conversation. What was cleared is kept
-        (one snapshot) for :meth:`restore_cleared` until the next message is sent; its
-        stored pictures stay on disk meanwhile, and go with the next turn's cleanup (or at
-        the next start) if the clear is not undone. It does not become a past chat: that is
-        :meth:`clear_chat`."""
-        self.cancel_all("new_chat")
-        chat = self._as_stopped()
-        if len(chat):  # clearing an empty chat must not forget an earlier clear
-            self._cleared = _Cleared(chat)
-        self._conv = Conversation()
-        # Synchronous (a click, not the end of a turn): done when this returns. It takes the
-        # next sequence number, so a save still in flight can never overwrite it.
-        self._write(*self._snapshot())
-        if self._cleared is None:
-            self._clean_pictures()
-
     def _as_stopped(self) -> Conversation:
         """A copy of the conversation as it is once the running reply has stopped: with the
         message being answered and what was written so far, every tool call answered, and the
@@ -461,19 +444,9 @@ class ChatEngine:
         chat.ensure_id()
         return chat
 
-    def can_restore_cleared(self) -> bool:
-        return self._cleared is not None and not self._active
-
-    def restore_cleared(self) -> bool:
-        """Undo the last New chat: put back the conversation it cleared, if no message was
-        sent since and the chat is still empty. Persists. False when there is nothing to
-        restore."""
-        if not self._put_cleared_back():
-            return False
-        self._write(*self._snapshot())
-        return True
-
     def _put_cleared_back(self) -> bool:
+        """The last cleared chat is on screen again, if no message was sent since and the
+        screen is still empty."""
         if self._cleared is None or self._active or len(self._conv):
             return False
         self._conv, self._cleared = self._cleared.conv, None
@@ -495,7 +468,8 @@ class ChatEngine:
     async def clear_chat(self) -> bool:
         """Clear chat: stop anything running and start an empty chat. The one on screen
         becomes a past chat (True) unless those are off. Raises :class:`AppError` and
-        changes nothing when it could not be saved. :meth:`undo_clear` takes it back."""
+        changes nothing when it could not be saved. :meth:`undo_clear` takes it back until
+        the next message is sent; its stored pictures stay on disk until then."""
         return await self._switch(None)
 
     async def open_chat(self, chat_id: str, *, discard: bool = False) -> None:
@@ -561,8 +535,9 @@ class ChatEngine:
         return not await asyncio.to_thread(self._history.is_saved, self._conv)
 
     async def undo_clear(self) -> bool:
-        """:meth:`restore_cleared` after :meth:`clear_chat`: the chat is back on screen and,
-        if clearing had just made it a past chat, no longer one."""
+        """Undo the last Clear chat, if no message was sent since: the chat is back on screen
+        and, if clearing had just made it a past chat, no longer one. False when there is
+        nothing to undo."""
         async with self._switch_lock:
             cleared = self._cleared
             if cleared is None or not self._put_cleared_back():
@@ -634,7 +609,7 @@ class ChatEngine:
         and ``{id, label}`` of its quick action or ``None``. Raises ``AppError`` ``busy``
         while a reply is running and ``empty`` when there is no user message.
 
-        Pictures only that turn used are deleted (``_clean_pictures``, as New chat does):
+        Pictures only that turn used are deleted (``_clean_pictures``):
         the page gets the files' metadata, not the files, so it cannot attach them again."""
         if self._active:
             raise AppError("A reply is still being written.", code="busy", hint="Stop it first.")
