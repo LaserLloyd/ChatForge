@@ -27,10 +27,10 @@ from pathlib import Path
 from typing import Any
 
 from chatforge import autostart, legacy, single_instance
-from chatforge.config import AppConfig, load_config
+from chatforge.config import AppConfig, load_config, take_load_notice
 from chatforge.desktop import xutil
 from chatforge.logging_setup import configure_logging, flush_logging, get_logger
-from chatforge.paths import Paths, home_overridden
+from chatforge.paths import HOME_ENV, Paths, home_overridden
 
 log = get_logger(__name__)
 
@@ -434,8 +434,12 @@ class App:
             log.info("hotkey ready", status=self.hotkey.status)
         if self.instance_sock is not None:
             self.instance_server = single_instance.start_server(
-                self.instance_sock, lambda: s.popup.show(source="instance")
+                self.instance_sock,
+                lambda: s.popup.show(source="instance"),
+                key=single_instance.home_key(self.paths.home),
             )
+        if notice := take_load_notice():
+            self.tray.notify(notice)  # settings were repaired: never change them silently
         if s.manager is not None:
             with contextlib.suppress(Exception):
                 self._on_runtime_status(s.manager.status())
@@ -453,6 +457,7 @@ class App:
         except Exception:  # noqa: BLE001
             log.exception("startup failed")
             self.exit_code = 1
+            tell_start_failure(self.paths)
             self.quit()
 
     # --- run / quit ----------------------------------------------------------------------
@@ -675,15 +680,63 @@ def _bootstrap_logging(paths: Paths, cfg: AppConfig | None) -> None:
 
 def _migrate_legacy(paths: Paths, cfg: AppConfig) -> None:
     """The rest of an AI Chat install (the app's earlier name): its documents folder and
-    its sign-in task. Never fatal."""
+    its sign-in task. Never fatal. Not for a copy with its own ``CHATFORGE_HOME`` (a test or
+    portable copy), which must not take over what the user's main copy will want."""
     from chatforge.tools import documents
 
+    if (os.environ.get(HOME_ENV) or "").strip():
+        return
     try:
         if not str(cfg.tools.documents_dir or "").strip():
             legacy.migrate_documents(documents.default_documents_dir(), paths.conversation_file)
         legacy.migrate_autostart(paths.home)
     except Exception as exc:  # noqa: BLE001
         log.warning("AI Chat migration step failed", error=str(exc))
+
+
+WEBVIEW2_DOWNLOAD_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"
+
+
+def tell_start_failure(paths: Paths, reason: str = "") -> None:
+    """Say that ChatForge could not start. It has no console, so without this a double-click
+    on the icon simply did nothing."""
+    from chatforge.desktop import win32util
+
+    why = f"{reason}\n\n" if reason else ""
+    win32util.message_box(
+        f"ChatForge could not start.\n\n{why}"
+        "Restart the PC and try again. If that does not help, run 'Install ChatForge' again: it "
+        "repairs the app and keeps your settings and chats.\n\n"
+        f"The details are in this folder:\n{paths.logs_dir}"
+    )
+
+
+def _webview2_ready() -> bool:
+    """Whether the window can be shown. Without Microsoft's WebView2 (part of Windows 11, but
+    removable) the app would fail with nothing on screen: offer its download page instead."""
+    if os.name != "nt" or os.environ.get("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"):
+        return True
+    from chatforge import doctor
+    from chatforge.desktop import win32util
+
+    try:
+        if doctor.read_webview2_version():
+            return True
+    except Exception as exc:  # noqa: BLE001 - cannot tell: let it try
+        log.warning("webview2 check failed", error=type(exc).__name__)
+        return True
+    log.error("webview2 missing")
+    if win32util.message_box(
+        "ChatForge needs a free Microsoft component to show its window, the WebView2 Runtime, "
+        "and this PC does not have it.\n\n"
+        "Open Microsoft's download page now? Choose 'Evergreen Bootstrapper', run it, then "
+        "start ChatForge again.",
+        question=True,
+    ):
+        import webbrowser
+
+        webbrowser.open(WEBVIEW2_DOWNLOAD_URL)
+    return False
 
 
 def main(mode: Mode = "show", *, paths: Paths | None = None) -> int:
@@ -703,17 +756,36 @@ def main(mode: Mode = "show", *, paths: Paths | None = None) -> int:
         if not home_overridden():
             # An install from before the rename (AI Chat): its data folder becomes ours.
             paths = Paths.from_home(legacy.migrate_home(paths.home))
-    paths.ensure_dirs()
-    _bootstrap_logging(paths, None)
-    cfg = load_config(paths, recover=True)
-    _bootstrap_logging(paths, cfg)
+    try:
+        paths.ensure_dirs()
+        _bootstrap_logging(paths, None)
+        cfg = load_config(paths, recover=True)
+        _bootstrap_logging(paths, cfg)
+    except Exception as exc:  # noqa: BLE001 - no log file and no window yet: say it
+        from chatforge.runtime import trouble
+
+        log.exception("fatal error before start", home=str(paths.home))
+        if isinstance(exc, OSError):
+            told = trouble.explain_os_error(exc, paths.home)
+            reason = f"Its data folder cannot be used: {paths.home}\n{told.message} {told.hint}"
+        else:
+            reason = "Its settings could not be read."
+        tell_start_failure(paths, reason)
+        return 1
     logging.getLogger("pywebview").setLevel(logging.WARNING)
 
-    sock = single_instance.acquire_single_instance()
+    sock, running = single_instance.claim(paths.home)
     if sock is None:
-        delivered = single_instance.signal_existing()
-        log.info("another instance is running", signalled=delivered)
-        return 0
+        if running:
+            log.info("another instance is running")
+            return 0
+        log.error("no free single-instance port", ports=single_instance.PORTS)
+        tell_start_failure(paths, "Other programs are using every network port it tries.")
+        return 1
+    if not _webview2_ready():
+        with contextlib.suppress(OSError):
+            sock.close()
+        return 1
 
     _migrate_legacy(paths, cfg)
 
@@ -726,6 +798,7 @@ def main(mode: Mode = "show", *, paths: Paths | None = None) -> int:
         return app.run()
     except Exception:  # noqa: BLE001
         log.exception("fatal error")
+        tell_start_failure(paths)
         return 1
     finally:
         flush_logging()

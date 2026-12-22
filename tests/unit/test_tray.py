@@ -68,7 +68,7 @@ def calls() -> Calls:
 
 @pytest.fixture
 def tray(calls: Calls, tmp_path: Path) -> Tray:
-    return Tray(
+    made = Tray(
         on_open=calls.record("open"),
         on_settings=calls.record("settings"),
         on_load=calls.record("load"),
@@ -79,6 +79,8 @@ def tray(calls: Calls, tmp_path: Path) -> Tray:
         autostart_enabled=lambda: False,
         set_autostart=lambda _want: None,
     )
+    made._ready.set()  # these tests have no icon loop
+    return made
 
 
 def items(tray: Tray) -> dict[str, Any]:
@@ -188,3 +190,16 @@ def test_restart_is_hidden_without_a_callback(calls, tmp_path):
     assert "Restart" not in labels(tray)
     tray._menu_restart()
     assert tray._quitting is False
+
+
+def test_a_balloon_waits_for_the_icon_and_fits_windows_limit(tray):
+    """Sent before the icon was on the taskbar, or longer than 255 characters, Windows refuses
+    it: "the hotkey is in use" was never seen."""
+    sent: list[tuple[bool, str]] = []
+    tray._ready.clear()
+    icon = type("Icon", (), {"HAS_NOTIFICATION": True, "visible": False})()
+    icon.notify = lambda message, _title=None: sent.append((icon.visible, message))
+    tray.icon = icon
+    threading.Timer(0.2, tray._on_icon_ready, args=(icon,)).start()
+    tray.notify("word " * 100)
+    assert sent[0][0] is True and len(sent[0][1]) <= 255 and sent[0][1].endswith("...")

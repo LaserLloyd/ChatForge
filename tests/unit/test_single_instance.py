@@ -5,6 +5,7 @@ import threading
 
 import pytest
 
+from chatforge import single_instance
 from chatforge.single_instance import (
     SINGLE_INSTANCE_PORT,
     acquire_single_instance,
@@ -101,3 +102,88 @@ def test_stop_ends_accept_thread(tmp_path):
     server.stop()
     assert not thread.is_alive()
     assert signal_existing(port=port, timeout_s=0.5) is False
+
+
+# --------------------------------------------------------------------------- #
+# claim(): a taken port is not proof of a running copy
+# --------------------------------------------------------------------------- #
+
+
+@pytest.fixture
+def two_ports():
+    """Two free ports in a row of our own choosing."""
+    socks = [socket.socket() for _ in range(2)]
+    for s in socks:
+        s.bind(("127.0.0.1", 0))
+    ports = [s.getsockname()[1] for s in socks]
+    for s in socks:
+        s.close()
+    return ports
+
+
+def test_a_second_start_wakes_the_running_copy(two_ports, tmp_path):
+    sock, running = single_instance.claim(tmp_path, two_ports)
+    assert sock is not None and running is False
+    shown = threading.Event()
+    server = start_server(sock, shown.set, key=single_instance.home_key(tmp_path))
+    try:
+        assert single_instance.claim(tmp_path, two_ports) == (None, True)
+        assert shown.wait(3)
+    finally:
+        server.stop()
+
+
+def test_a_port_another_program_holds_does_not_stop_the_start(two_ports, tmp_path, monkeypatch):
+    """The app exited without a word: it took any listener on the port for itself."""
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", two_ports[0]))
+        other.listen(4)
+        monkeypatch.setattr(single_instance, "_held_by_chatforge", lambda _port: False)
+        sock, running = single_instance.claim(tmp_path, two_ports)
+        assert sock is not None and running is False
+        assert sock.getsockname()[1] == two_ports[1]
+        sock.close()
+
+
+def test_another_users_copy_is_neither_woken_nor_in_the_way(two_ports, tmp_path):
+    """The port belongs to the PC, not to the user: with two people signed in, the second
+    one's start opened the first one's window and showed them nothing."""
+    first, _ = single_instance.claim(tmp_path / "ann", two_ports)
+    shown = threading.Event()
+    server = start_server(first, shown.set, key=single_instance.home_key(tmp_path / "ann"))
+    try:
+        sock, running = single_instance.claim(tmp_path / "bob", two_ports)
+        assert sock is not None and running is False
+        sock.close()
+        assert not shown.wait(0.3)
+    finally:
+        server.stop()
+
+
+def test_a_copy_too_old_to_answer_is_still_woken(two_ports, tmp_path, monkeypatch):
+    got: list[bytes] = []
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", two_ports[0]))
+    listener.listen(4)
+
+    def old_server() -> None:
+        for _ in range(2):
+            conn, _addr = listener.accept()
+            with conn:
+                got.append(conn.recv(64))
+
+    thread = threading.Thread(target=old_server, daemon=True)
+    thread.start()
+    monkeypatch.setattr(single_instance, "_held_by_chatforge", lambda _port: True)
+    try:
+        assert single_instance.claim(tmp_path, two_ports) == (None, True)
+        thread.join(3)
+        assert got[1] == b"SHOW\n"
+    finally:
+        listener.close()
+
+
+def test_every_port_taken_is_reported_as_such(two_ports, tmp_path, monkeypatch):
+    monkeypatch.setattr(single_instance, "acquire_single_instance", lambda _port: None)
+    monkeypatch.setattr(single_instance, "_ask", lambda *_a: None)
+    assert single_instance.claim(tmp_path, two_ports) == (None, False)

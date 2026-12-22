@@ -32,6 +32,18 @@ APP_NAME = "ChatForge"
 LOADING_STATES = frozenset({"starting", "compiling"})
 
 
+#: How long a balloon waits for the icon at start-up.
+NOTIFY_WAIT_S = 5.0
+#: Windows' limit for the text of a balloon is 255 characters; a longer one is refused whole.
+NOTIFY_MAX_CHARS = 250
+
+
+def _short(message: str) -> str:
+    if len(message) <= NOTIFY_MAX_CHARS:
+        return message
+    return message[: NOTIFY_MAX_CHARS - 3].rsplit(" ", 1)[0] + "..."
+
+
 def choose_backend(environ: MutableMapping[str, str] | None = None) -> str | None:
     """Linux: pin pystray's backend before it is imported, and return the choice.
 
@@ -89,6 +101,8 @@ class Tray:
         self._thread: threading.Thread | None = None
         self._quitting = False
         self._lock = threading.Lock()
+        #: Set once the icon is on the taskbar: a balloon sent before that is lost.
+        self._ready = threading.Event()
 
     # --- lifecycle ------------------------------------------------------------------
 
@@ -112,9 +126,14 @@ class Tray:
 
     def _run(self) -> None:
         try:
-            self.icon.run()
+            self.icon.run(setup=self._on_icon_ready)
         except Exception:  # noqa: BLE001 - a dead tray thread must be visible in the log
             _log.exception("tray icon loop failed")
+
+    def _on_icon_ready(self, icon: Any) -> None:
+        """pystray's ``setup`` (its own thread): show the icon, then let the balloons out."""
+        icon.visible = True
+        self._ready.set()
 
     def stop(self, timeout: float = 3.0) -> None:
         icon, thread = self.icon, self._thread
@@ -177,7 +196,8 @@ class Tray:
         # Adapted from StudioForge src/studioforge/tray/tray_app.py `_notify` (MIT, LaserLloyd)
         try:
             if self.icon is not None and getattr(self.icon, "HAS_NOTIFICATION", False):
-                self.icon.notify(message, title or self._app_name)
+                self._ready.wait(NOTIFY_WAIT_S)
+                self.icon.notify(_short(message), title or self._app_name)
                 return
         except Exception as exc:  # noqa: BLE001
             _log.warning("notification failed: %s", type(exc).__name__)

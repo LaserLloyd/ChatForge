@@ -421,6 +421,24 @@ def window_pid(hwnd: int) -> int:
     return int(pid.value)
 
 
+def message_box(text: str, title: str = "ChatForge", *, question: bool = False) -> bool:
+    """A plain Windows message box, for what must be said when there is no window or tray icon
+    to say it (the app runs without a console, so anything else would be silence). ``question``
+    shows Yes and No; returns whether Yes (or OK) was pressed. Never raises."""
+    if not IS_WINDOWS:
+        print(f"{title}: {text}", file=sys.stderr)
+        return False
+    # MB_ICONERROR or MB_YESNO | MB_ICONQUESTION, with MB_SETFOREGROUND | MB_TOPMOST
+    flags = (0x04 | 0x20 if question else 0x10) | 0x10000 | 0x40000
+    try:
+        box = ctypes.WinDLL("user32", use_last_error=True).MessageBoxW
+        box.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        return int(box(None, text, title, flags)) in (1, 6)  # IDOK, IDYES
+    except Exception as exc:  # noqa: BLE001 - the last resort must not make things worse
+        _log.warning("message box failed: %s", type(exc).__name__)
+        return False
+
+
 def open_path(path: os.PathLike[str] | str) -> None:
     """Open a folder in Explorer (``os.startfile``)."""
     # Adapted from StudioForge src/studioforge/tray/tray_app.py `_open_path` (MIT, LaserLloyd)

@@ -263,3 +263,74 @@ def test_core_loop_is_never_blocked_by_the_popup(app):
         assert popup.shown.wait(2)
     finally:
         loop.stop()
+
+
+# --- a start that fails says so -------------------------------------------------------------
+
+
+@pytest.fixture
+def start(monkeypatch, tmp_path: Path):
+    """``app.main`` with nothing real behind it; ``boxes`` collects the message boxes."""
+    from chatforge.desktop import win32util
+
+    boxes: list[str] = []
+    monkeypatch.setattr(win32util, "message_box", lambda text, *a, **k: bool(boxes.append(text)))
+    monkeypatch.setattr(win32util, "ensure_dpi_awareness", lambda: None)
+    monkeypatch.setattr(app_mod, "_bootstrap_logging", lambda *a, **k: None)
+    monkeypatch.setattr(app_mod, "_migrate_legacy", lambda *a: None)
+    monkeypatch.setattr(app_mod, "_webview2_ready", lambda: True)
+    sock = SimpleNamespace(close=lambda: None)
+    monkeypatch.setattr(app_mod.single_instance, "claim", lambda _home: (sock, False))
+    paths = Paths.from_home(tmp_path / "home")
+    return SimpleNamespace(boxes=boxes, paths=paths, run=lambda: app_mod.main("show", paths=paths))
+
+
+def test_a_crash_while_starting_is_shown_not_only_logged(start, monkeypatch):
+    """pythonw has no console: the double-click did nothing at all."""
+
+    def boom(self: App) -> int:
+        raise RuntimeError("no window for you")
+
+    monkeypatch.setattr(App, "run", boom)
+    assert start.run() == 1
+    assert len(start.boxes) == 1 and "could not start" in start.boxes[0]
+    assert str(start.paths.logs_dir) in start.boxes[0]
+    assert "RuntimeError" not in start.boxes[0]
+
+
+def test_an_unusable_data_folder_is_explained(start):
+    start.paths.home.write_text("a file where the folder should be", encoding="utf-8")
+    assert start.run() == 1
+    assert "data folder cannot be used" in start.boxes[0] and "Errno" not in start.boxes[0]
+
+
+def test_no_free_port_is_explained(start, monkeypatch):
+    monkeypatch.setattr(app_mod.single_instance, "claim", lambda _home: (None, False))
+    assert start.run() == 1 and "port" in start.boxes[0]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="WebView2 is Windows only")
+@pytest.mark.parametrize("yes", [True, False])
+def test_missing_webview2_offers_the_download_page(monkeypatch, yes):
+    import webbrowser
+
+    from chatforge import doctor
+    from chatforge.desktop import win32util
+
+    asked: list[str] = []
+    opened: list[str] = []
+    monkeypatch.delenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", raising=False)
+    monkeypatch.setattr(doctor, "read_webview2_version", lambda: None)
+    monkeypatch.setattr(win32util, "message_box", lambda t, **k: bool(asked.append(t)) or yes)
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    assert app_mod._webview2_ready() is False
+    assert "WebView2" in asked[0]
+    assert opened == ([app_mod.WEBVIEW2_DOWNLOAD_URL] if yes else [])
+
+
+def test_a_copy_with_its_own_home_leaves_the_old_installs_things_alone(chatforge_home, monkeypatch):
+    """A test copy renamed ``Documents\\AI Chat`` and took over the sign-in task."""
+    monkeypatch.setattr(app_mod.legacy, "migrate_documents", lambda *a: pytest.fail("documents"))
+    monkeypatch.setattr(app_mod.legacy, "migrate_autostart", lambda *a: pytest.fail("task"))
+    paths = Paths.default()
+    app_mod._migrate_legacy(paths, load_config(paths))

@@ -464,8 +464,7 @@ def test_main_prepares_the_linux_environment_first(tmp_path, monkeypatch):
     calls: list[str] = []
     monkeypatch.setattr(xutil, "prefer_x11", lambda: calls.append("x11") or True)
     monkeypatch.setattr(xutil, "set_program_name", lambda name: calls.append(name) or True)
-    monkeypatch.setattr(app_mod.single_instance, "acquire_single_instance", lambda: None)
-    monkeypatch.setattr(app_mod.single_instance, "signal_existing", lambda: True)
+    monkeypatch.setattr(app_mod.single_instance, "claim", lambda _home: (None, True))
     assert app_mod.main("hidden", paths=Paths.from_home(tmp_path / "home")) == 0
     assert calls == ["x11", "chatforge"]
 

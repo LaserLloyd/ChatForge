@@ -3,21 +3,32 @@
 # Adapted from StudioForge src/studioforge/tray/tray_app.py `acquire_single_instance` (MIT, LaserLloyd)
 
 The first instance binds ``127.0.0.1:47831`` (the mutex) and runs an accept thread. A
-second instance fails to bind, connects, sends ``SHOW\\n`` and exits; the first invokes its
-``on_show`` callback (show the popup).
+second instance fails to bind, connects, sends ``SHOW <key>\\n`` and exits; the first answers
+``CHATFORGE <key>\\n`` and invokes its ``on_show`` callback (show the popup). ``key`` stands for
+the data folder, so another Windows user's ChatForge (the port is shared by everyone signed in
+to the PC) is not mistaken for this user's.
+
+A port can also be taken by some other program, or reserved by Windows. :func:`claim` then
+moves on to the next of :data:`PORTS` instead of taking silence for a running copy.
 """
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
+import os
 import socket
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from pathlib import Path
 
 SINGLE_INSTANCE_HOST = "127.0.0.1"
 SINGLE_INSTANCE_PORT = 47831
+#: Tried in order; all but the first are for a PC where something else has the first.
+PORTS: tuple[int, ...] = tuple(range(SINGLE_INSTANCE_PORT, SINGLE_INSTANCE_PORT + 5))
 SHOW_MESSAGE = b"SHOW\n"
+REPLY_PREFIX = b"CHATFORGE "
 
 _log = logging.getLogger(__name__)
 
@@ -54,10 +65,76 @@ def signal_existing(
     return True
 
 
-class SingleInstanceServer:
-    """Accept thread on the mutex socket; calls ``on_show`` for every ``SHOW`` message."""
+def home_key(home: Path | str) -> str:
+    """A short stand-in for a data folder (its path stays private to the user)."""
+    name = os.path.normcase(os.path.abspath(home))
+    return hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
-    def __init__(self, sock: socket.socket, on_show: Callable[[], None]) -> None:
+
+def _ask(port: int, key: str, timeout_s: float = 2.0) -> str | None:
+    """Ask whoever listens on ``port`` to show the ChatForge of ``key``. The key it answers
+    with, ``""`` when it took the connection without a proper answer, ``None`` when nobody
+    listens."""
+    try:
+        with socket.create_connection((SINGLE_INSTANCE_HOST, port), timeout=timeout_s) as conn:
+            data = b""
+            with contextlib.suppress(OSError):
+                conn.sendall(f"SHOW {key}\n".encode("ascii"))
+                while b"\n" not in data and len(data) < 128:
+                    chunk = conn.recv(128)
+                    if not chunk:
+                        break
+                    data += chunk
+    except OSError:
+        return None
+    line = data.partition(b"\n")[0]
+    if not line.startswith(REPLY_PREFIX):
+        return ""
+    return line[len(REPLY_PREFIX) :].decode("ascii", "replace").strip()
+
+
+def _held_by_chatforge(port: int) -> bool:
+    """Whether the process listening on ``port`` is a ChatForge of this user: one from before
+    copies answered each other. ``False`` when Windows does not say."""
+    import psutil
+
+    try:
+        for conn in psutil.net_connections(kind="tcp4"):
+            if conn.status == psutil.CONN_LISTEN and conn.laddr.port == port and conn.pid:
+                line = " ".join(psutil.Process(conn.pid).cmdline()).casefold()
+                return "chatforge" in line
+    except (psutil.Error, OSError):
+        pass
+    return False
+
+
+def claim(home: Path | str, ports: Sequence[int] = PORTS) -> tuple[socket.socket | None, bool]:
+    """Become the running copy for ``home``: ``(mutex socket, False)``, or ``(None, True)``
+    when one already runs (it was asked to show itself), or ``(None, False)`` when every port
+    is taken by something else."""
+    key = home_key(home)
+    for port in ports:
+        sock = acquire_single_instance(port)
+        if sock is not None:
+            if port != ports[0]:
+                _log.info("single-instance port in use elsewhere; using %s", port)
+            return sock, False
+        answer = _ask(port, key)
+        if answer == key:
+            return None, True
+        if answer == "" and _held_by_chatforge(port):
+            signal_existing(port)  # the older message, without a key
+            return None, True
+        _log.warning("port %s is taken by another program or another user's copy", port)
+    return None, False
+
+
+class SingleInstanceServer:
+    """Accept thread on the mutex socket; calls ``on_show`` for every ``SHOW`` message meant
+    for ``key`` (or for anyone, from an older copy)."""
+
+    def __init__(self, sock: socket.socket, on_show: Callable[[], None], *, key: str = "") -> None:
+        self._key = key
         self._sock = sock
         self._on_show = on_show
         self._stop = threading.Event()
@@ -116,15 +193,22 @@ class SingleInstanceServer:
                 if not chunk:
                     break
                 data += chunk
-        if data.strip().upper() == b"SHOW":
+            words = data.decode("ascii", "replace").split()
+            known = bool(words) and words[0].upper() == "SHOW"
+            if known and len(words) == 2:
+                with contextlib.suppress(OSError):
+                    conn.sendall(REPLY_PREFIX + self._key.encode("ascii") + b"\n")
+        if known and words[1:] in ([], [self._key]):
             try:
                 self._on_show()
             except Exception:  # noqa: BLE001
                 _log.exception("on_show callback failed")
 
 
-def start_server(sock: socket.socket, on_show: Callable[[], None]) -> SingleInstanceServer:
+def start_server(
+    sock: socket.socket, on_show: Callable[[], None], *, key: str = ""
+) -> SingleInstanceServer:
     """Start the accept thread on an already-acquired mutex socket."""
-    server = SingleInstanceServer(sock, on_show)
+    server = SingleInstanceServer(sock, on_show, key=key)
     server.start()
     return server
