@@ -262,7 +262,7 @@ def test_get_state_shape(api: Api, services: Services) -> None:
         "setup",
     }
     assert st["recommended_model"] is None  # no catalog loaded in this fixture
-    assert set(st["config"]) == {"chat", "ui", "local", "quick_actions"}
+    assert set(st["config"]) == {"chat", "ui", "local", "quick_actions", "tools"}
     assert [a["id"] for a in st["config"]["quick_actions"]][:4] == [
         "proof",
         "improve",
@@ -474,7 +474,7 @@ def test_send_message_dispatches_to_engine(api: Api, services: Services, loop) -
         def cancel(self, rid):
             calls.append(("cancel", rid))
 
-        def new_chat(self):
+        async def clear_chat(self):
             calls.append(("new",))
 
         def snapshot(self):
@@ -961,10 +961,10 @@ class _TurnEngine:
         self.items = []
         return {"content": "hi", "attachments": [], "action": None}
 
-    def new_chat(self) -> None:
+    async def clear_chat(self) -> None:
         self.cleared, self.items = self.items, []
 
-    def restore_cleared(self) -> bool:
+    async def undo_clear(self) -> bool:
         if self.cleared is None:
             return False
         self.items, self.cleared = self.cleared, None

@@ -522,6 +522,10 @@ class ChatCfg(BaseModel):
     max_output_tokens: int = Field(default=1024, ge=1, le=131_072)
     show_reasoning: Literal["collapsed", "hidden"] = "collapsed"
     persist_conversation: bool = True
+    #: Keep a chat in the past chats when it is cleared or another one is opened. Off, it is
+    #: gone (after Undo); chats kept earlier stay until they are deleted. Needs
+    #: ``persist_conversation``.
+    keep_history: bool = True
 
 
 def default_ovms_variant() -> str:

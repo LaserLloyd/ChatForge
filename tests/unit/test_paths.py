@@ -32,6 +32,7 @@ def test_paths_layout(chatforge_home):
     assert paths.config_file == home / "config.toml"
     assert paths.state_file == home / "state.json"
     assert paths.conversation_file == home / "conversation.json"
+    assert paths.chats_dir == home / "chats"
     assert paths.downloads_file == home / "downloads.json"
     assert paths.models_dir == home / "models"
     assert paths.runtime_dir == home / "runtime"

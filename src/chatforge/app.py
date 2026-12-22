@@ -238,15 +238,19 @@ class App:
         try:
             from chatforge import ocr
             from chatforge.chat.engine import ChatEngine
+            from chatforge.chat.history_store import HistoryStore
         except ImportError as exc:  # pragma: no cover - WS6 not merged
             log.warning("chat engine unavailable", error=str(exc))
             return None
+        history = HistoryStore(self.paths.chats_dir, self.paths.attachments_dir)
+        self.services.history = history
         return ChatEngine(
             providers=self.services.providers,
             tools=self.services.tools,
             get_config=self.get_config,
             conversation_file=self.paths.conversation_file,
             attachments_dir=self.paths.attachments_dir,
+            history=history,
             # Windows OCR reads the text in pictures for models that cannot see them.
             ocr=ocr.recognize if ocr.available() else None,
         )

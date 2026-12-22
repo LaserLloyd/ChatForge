@@ -44,6 +44,7 @@ from chatforge.config import (
     seed_providers,
     update_config,
 )
+from chatforge.desktop.bridge_chats import PastChats
 from chatforge.desktop.popup import MIN_SIZE, RESIZE_EDGES
 from chatforge.errors import AppError, ConfigError
 from chatforge.logging_setup import RING_BUFFER
@@ -67,6 +68,12 @@ CONTRACT_METHODS: tuple[str, ...] = (
     "new_chat",
     "drop_last_turn",
     "undo_clear",
+    "list_chats",
+    "open_chat",
+    "rename_chat",
+    "delete_chat",
+    "delete_all_chats",
+    "export_chat",
     "select_model",
     "load_model",
     "unload_model",
@@ -231,6 +238,8 @@ def ui_config(cfg: AppConfig) -> dict[str, Any]:
         },
         # [{id, label, hint, tools}]: the popup's chips and quick-actions menu.
         "quick_actions": quick_actions.views(cfg),
+        # Which example prompts the empty chat offers.
+        "tools": {"enabled": list(cfg.tools.enabled)},
     }
 
 
@@ -315,6 +324,7 @@ class Services:
         self.downloader: Any = None
         self.manager: Any = None  # runtime.manager.LocalModelManager (WS6)
         self.engine: Any = None  # chat.engine.ChatEngine (WS6)
+        self.history: Any = None  # chat.history_store.HistoryStore (past chats)
         self.setup: Any = None  # setup_local.LocalSetup (the first-run card)
         self.extensions: Any = None  # extensions.ExtensionHost
         #: Called with the new config after every persisted change.
@@ -337,7 +347,7 @@ class Services:
 # --------------------------------------------------------------------------- #
 
 
-class Api:
+class Api(PastChats):
     """The ``js_api`` object. Public attributes == :data:`CONTRACT_METHODS`, nothing else."""
 
     def __init__(self, services: Services) -> None:
@@ -997,16 +1007,20 @@ class Api:
         return self._guard(impl, "stop_generation")
 
     def new_chat(self) -> dict[str, Any]:
+        """Clear chat. ``kept: true`` when the chat that was on screen is a past chat now;
+        ``not_saved`` (and nothing is cleared) when it could not be saved as one."""
+
         def impl() -> dict[str, Any]:
             engine = self._s.engine
-            if engine is not None:
-                self._s.loop.call(engine.new_chat)
+            kept = self._run(engine.clear_chat()) if engine is not None else False
+            if kept:
+                self._chats_changed()
             # Clear chat starts over in every way: the popup goes back to its default size.
             try:
                 self._reset_popup_size()
             except Exception as exc:  # noqa: BLE001 - the chat is cleared all the same
                 _log.warning("popup size reset failed: %s", type(exc).__name__)
-            return ok()
+            return ok(kept=True) if kept else ok()
 
         return self._guard(impl, "new_chat")
 
@@ -1039,19 +1053,20 @@ class Api:
 
     def undo_clear(self) -> dict[str, Any]:
         """Undo the last Clear chat while no message has been sent since: the cleared
-        conversation comes back and is saved. ``{ok, conversation}``, or
-        ``nothing_to_undo``."""
+        conversation comes back, is saved and is no longer a past chat. ``{ok,
+        conversation}``, or ``nothing_to_undo``."""
 
         def impl() -> dict[str, Any]:
             engine = self._s.engine
             if engine is None or self._s.loop is None:
                 return fail("nothing_to_undo", "There is no cleared chat to restore.")
-            if not self._s.loop.call(engine.restore_cleared):
+            if not self._run(engine.undo_clear()):
                 return fail(
                     "nothing_to_undo",
                     "There is no cleared chat to restore.",
                     "Only the last Clear chat can be undone, and not after a new message.",
                 )
+            self._chats_changed()
             return ok(conversation=self._conversation())
 
         return self._guard(impl, "undo_clear")

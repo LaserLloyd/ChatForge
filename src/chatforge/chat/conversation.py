@@ -25,15 +25,21 @@ in the last turn: the ``_ts`` of the first message its prompt still held after o
 were left out to fit its context window (``None``: it saw everything). ``items()`` puts a
 notice before that message.
 
-``conversation.json`` is ``{"schema": 1, "saved_at": ts, "context_start_ts": ts | null,
-"messages": [...]}``, written atomically (tmp + ``os.replace``).
+``conversation.json`` is ``{"schema": 1, "saved_at": ts, "chat_id": id | null,
+"context_start_ts": ts | null, "messages": [...]}``, written atomically (tmp + ``os.replace``).
+
+``chat_id`` names the chat for good: the copy kept in the past chats
+(``chat.history_store``) has it as its file name, so the same chat is never listed twice,
+whatever the moment a crash or an Undo happens at.
 """
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -44,6 +50,8 @@ from chatforge.logging_setup import get_logger
 log = get_logger(__name__)
 
 SCHEMA = 1
+#: A chat's id (:func:`new_chat_id`). It becomes a file name, so nothing else is accepted.
+CHAT_ID_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{8}")
 #: Waits between attempts on a file an antivirus or backup program holds for a moment.
 LOCK_RETRY_S = (0.05, 0.1, 0.2, 0.4, 0.8)
 #: How many unreadable conversations are kept (``conversation.json.bad`` and dated ones).
@@ -121,18 +129,44 @@ def _timestamp(value: Any) -> float | None:
     return float(value)
 
 
+def new_chat_id(first: dict) -> str:
+    """The id of the chat that starts with the message ``first``: its local date and time and
+    a short hash. Made from the message alone, so a ``conversation.json`` without an id (from
+    ChatForge 0.2.1 or older) gets the same one at every start."""
+    ts = _timestamp(first.get("_ts")) or 0.0
+    try:
+        day = time.strftime("%Y%m%d-%H%M%S", time.localtime(ts))
+    except (OSError, OverflowError, ValueError):  # a damaged time
+        day = "19700101-000000"
+    seed = json.dumps([ts, first.get("content")], default=str)  # ASCII: always encodable
+    return f"{day}-{hashlib.sha256(seed.encode()).hexdigest()[:8]}"
+
+
 class Conversation:
     """An ordered message list with snapshot, rollback and repair helpers."""
 
     def __init__(
-        self, messages: list[dict] | None = None, *, context_start_ts: float | None = None
+        self,
+        messages: list[dict] | None = None,
+        *,
+        context_start_ts: float | None = None,
+        chat_id: str | None = None,
     ) -> None:
         self.messages: list[dict] = [dict(m) for m in (messages or []) if isinstance(m, dict)]
         #: Where the model's view started in the last turn (see the module docstring).
         self.context_start_ts: float | None = _timestamp(context_start_ts)
+        #: The chat's id (see the module docstring); ``None`` until ``ensure_id``.
+        good = isinstance(chat_id, str) and CHAT_ID_RE.fullmatch(chat_id)
+        self.chat_id: str | None = chat_id if good else None
 
     def __len__(self) -> int:
         return len(self.messages)
+
+    def ensure_id(self) -> str | None:
+        """The chat's id, made now if it has none; ``None`` while the chat is empty."""
+        if self.chat_id is None and self.messages:
+            self.chat_id = new_chat_id(self.messages[0])
+        return self.chat_id
 
     # -- mutation ---------------------------------------------------------- #
 
@@ -146,6 +180,7 @@ class Conversation:
     def clear(self) -> None:
         self.messages.clear()
         self.context_start_ts = None
+        self.chat_id = None
 
     def mark_latest_cut(self) -> None:
         """Mark the latest user message as cut to fit the context window (``_cut``)."""
@@ -339,6 +374,7 @@ class Conversation:
         return {
             "schema": SCHEMA,
             "saved_at": time.time(),
+            "chat_id": self.chat_id,
             "context_start_ts": self.context_start_ts,
             "messages": self.messages,
         }
@@ -348,7 +384,11 @@ class Conversation:
         if not isinstance(data, dict) or not isinstance(data.get("messages"), list):
             raise ValueError("not a conversation file")
         messages = [_sane(m) for m in data["messages"] if isinstance(m, dict)]
-        return cls(messages, context_start_ts=_timestamp(data.get("context_start_ts")))
+        return cls(
+            messages,
+            context_start_ts=_timestamp(data.get("context_start_ts")),
+            chat_id=data.get("chat_id"),
+        )
 
 
 def _sane(msg: dict) -> dict:
@@ -380,7 +420,17 @@ def serialize(conv: Conversation) -> str:
     is mutated; the (slow) file write can then happen anywhere."""
     # One-shot ``dumps`` runs the C encoder; ``json.dump`` streams chunks through the
     # pure-Python one (about twice as slow on a long conversation).
-    return json.dumps(conv.to_json(), ensure_ascii=False, default=str)
+    return encodable(json.dumps(conv.to_json(), ensure_ascii=False, default=str))
+
+
+def encodable(text: str) -> str:
+    """``text`` without half characters (an emoji cut in two), which cannot be written as
+    UTF-8: one of them must not cost the whole save."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return text.encode("utf-8", "replace").decode("utf-8")
+    return text
 
 
 def write_atomic(path: Path, payload: str) -> None:

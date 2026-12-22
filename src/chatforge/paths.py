@@ -51,6 +51,8 @@ class Paths:
     webview_dir: Path
     #: Pictures attached to messages, cleaned and re-encoded (``<sha256>.jpg`` / ``.png``).
     attachments_dir: Path
+    #: Past chats, one file each (``chat.history_store``).
+    chats_dir: Path
 
     @classmethod
     def from_home(cls, home: Path | str) -> Paths:
@@ -67,6 +69,7 @@ class Paths:
             logs_dir=home / "logs",
             webview_dir=home / "webview",
             attachments_dir=home / "attachments",
+            chats_dir=home / "chats",
         )
 
     @classmethod
@@ -91,5 +94,6 @@ class Paths:
             self.logs_dir,
             self.webview_dir,
             self.attachments_dir,
+            self.chats_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
