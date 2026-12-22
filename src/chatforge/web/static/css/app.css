@@ -486,7 +486,7 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 .kc-status[data-tone="bad"] { color: var(--danger-text); }
 .kc-status[data-tone="good"] { color: var(--success-text); }
 .kc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.kc-link { margin-left: auto; font-size: var(--fs-xs); }
+.kc-link { align-self: flex-start; font-size: var(--fs-sm); }
 
 /* ============================================================================
  * Markdown chrome emitted by markdown.js (class names match the Control UI).

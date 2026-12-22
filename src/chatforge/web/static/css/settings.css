@@ -328,6 +328,7 @@
 .key-list { margin: 0; padding: 0; list-style: none; }
 .key-row { display: flex; flex-direction: column; gap: var(--space-2); }
 .key-row p { margin: 0; }
+.key-row .ui-card__header { justify-content: space-between; margin: 0; }
 .key-editor { display: flex; flex-direction: column; gap: var(--space-2); }
 .key-editor[hidden] { display: none; }
 .key-steps { margin: 0; padding-inline-start: var(--space-5, 20px); line-height: 1.5; }

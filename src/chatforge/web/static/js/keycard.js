@@ -173,11 +173,12 @@ export function createKeyCard({ api, provider, onSuccess, onCancel, onOpenLink, 
     el('p', { class: 'kc-body', text: `Stored in Windows Credential Manager, never in a file.${pending ? ' Your message is sent as soon as the key works.' : ''}` }),
     regionRow,
     steps,
+    keySite() ? linkA : null,
     guide.note ? el('p', { class: 'kc-body', text: guide.note }) : null,
     el('label', { class: 'kc-label', for: `${uid}-key`, text: 'API key' }),
     el('div', { class: 'kc-field' }, [input, eye]),
     status,
-    el('div', { class: 'kc-actions' }, [save, cancel, keySite() ? linkA : null]),
+    el('div', { class: 'kc-actions' }, [save, cancel]),
   ]);
 
   return {

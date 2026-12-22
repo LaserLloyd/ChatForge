@@ -2132,6 +2132,20 @@ test('"Use an API key": what a key is, which service, how to get its key, then c
   assert.ok(!/Your message is sent/.test(keyCard.textContent), 'no message is waiting');
   buttonIn(keyCard, 'China').click();
   assert.match(keyCard.querySelector('.kc-steps').textContent, /platform\.minimaxi\.com/);
+  assert.equal(S().selected.provider, 'local-npu', 'nothing is switched before the key works');
+  const p = PROVIDERS.find((x) => x.id === 'minimax');
+  const chosen = [];
+  const real = win.pywebview.api.select_model;
+  win.pywebview.api.select_model = async (...a) => { chosen.push(a); return ok({}); };
+  const before = p.key;
+  p.key = key('keyring', true, null);
+  emit({ type: 'key.status', provider_id: 'minimax', source: 'keyring', env_name: null });   // saved
+  await settle();
+  assert.deepEqual(chosen, [['minimax', 'MiniMax-M3']]);
+  assert.equal($('messages').querySelector('.key-card'), null);
+  assert.equal(sends.length, 0);
+  win.pywebview.api.select_model = real;
+  p.key = before;
 });
 
 test('"Use an API key" can be backed out of', async () => {

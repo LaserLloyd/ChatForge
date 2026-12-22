@@ -169,7 +169,7 @@ export function createKeysPanel({ list, where, api, confirm, toast }) {
       env.textContent = key.source === 'env' ? `This key comes from the environment variable ${key.env_name}, which goes before a key saved here. Change or remove it in Windows' environment variables, then restart ChatForge.` : '';
       setBtn.textContent = has ? 'Replace key' : 'Set key';
       setBtn.setAttribute('aria-label', `${setBtn.textContent}: ${row.name}`);
-      setBtn.className = `ui-btn ui-btn--sm ${has ? '' : 'ui-btn--primary'}`;
+      setBtn.className = `ui-btn ui-btn--sm ${has || key.required === false ? '' : 'ui-btn--primary'}`;
       testBtn.disabled = !has && key.required !== false;
       removeBtn.hidden = !(key.source === 'keyring' || key.env_overrides_saved);
     }

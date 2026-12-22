@@ -876,7 +876,7 @@ function showError(err) {
 
 // =============================================================== key card flow ====
 
-function showKeyCard(providerId, pendingText, pendingFiles = [], pendingAction = null, { retry: again = false } = {}) {
+function showKeyCard(providerId, pendingText, pendingFiles = [], pendingAction = null, { retry: again = false, model = null } = {}) {
   closeKeyCard();
   const provider = providerById(providerId) || { id: providerId, display_name: providerId, region: null };
   // The key works (saved by the card, or in Settings while the card was open): close the
@@ -887,6 +887,7 @@ function showKeyCard(providerId, pendingText, pendingFiles = [], pendingAction =
     const files = kc.pendingFiles;
     closeKeyCard();
     await refreshProviders();
+    if (model) await chooseModel(providerId, model);   // only now that it can answer
     if (again) { retry(); return; }   // your message is still on screen: only the reply is missing
     const text = pendingText;
     const input = $('input');
@@ -2047,18 +2048,15 @@ function closeServiceChooser() {
 async function useOnline(p) {
   const model = p.default_model || (p.models || [])[0];
   if (!model) { openSettings('providers'); return; }
-  await chooseModel(p.id, model);
-  if (S.selected.provider === p.id && !isConfigured(p)) showKeyCard(p.id, '');
+  if (isConfigured(p)) await chooseModel(p.id, model);
+  else showKeyCard(p.id, '', [], null, { model });   // Cancel leaves everything as it was
 }
 
 /** "Use StudioForge" on the setup card: switch to it, and ask for its key when it needs one. */
 async function useStudioForge() {
   const p = providerById('studioforge');
   if (!p) { openSettings('providers'); return; }
-  const model = p.default_model || (p.models || [])[0];
-  if (!model) { openSettings('providers'); return; }
-  await chooseModel(p.id, model);
-  if (!isConfigured(p)) showKeyCard(p.id, '');
+  await useOnline(p);
 }
 
 /** Would a message get an answer now, as far as the popup can tell? No examples otherwise. */
