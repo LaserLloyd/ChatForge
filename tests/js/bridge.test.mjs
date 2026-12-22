@@ -67,7 +67,7 @@ test('without pywebview the dev mock supplies every contract method', async () =
     'get_settings', 'update_settings', 'list_providers', 'upsert_provider', 'remove_provider', 'list_models',
     'delete_model', 'clear_compile_cache', 'search_models', 'repo_details', 'start_download', 'cancel_download',
     'resume_download', 'list_downloads', 'runtime_install', 'runtime_status', 'get_logs', 'open_logs_folder',
-    'open_config_folder', 'diagnostics', 'get_autostart', 'set_autostart', 'set_hotkey', 'disk_usage', 'setup_local_status', 'setup_local_start',
+    'open_config_folder', 'diagnostics', 'check_for_updates', 'get_autostart', 'set_autostart', 'set_hotkey', 'disk_usage', 'setup_local_status', 'setup_local_start',
     'setup_local_cancel', 'setup_local_dismiss', 'answer_autostart', 'get_extensions', 'set_extension_settings'];
   for (const m of methods) assert.equal(typeof win.pywebview.api[m], 'function', m);
   assert.deepEqual(Object.keys(win.pywebview.api).filter((k) => !methods.includes(k)), [], 'extra public methods');

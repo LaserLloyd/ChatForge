@@ -666,7 +666,7 @@ function renderFirstRun() {
     const d = dl.last || {};
     const pct = d.total_bytes ? Math.round((d.downloaded_bytes / d.total_bytes) * 100) : 0;
     setStep(2, step2, `Downloading ${shortName(dl.repo)}: ${pct}%${ACTIVE_DL.has(dl.status) && d.eta_s ? `, ${fmtEta(d.eta_s)} left` : ''}`);
-  } else if (failed) setStep(2, 'error', `The last download stopped: ${friendlyDlError((failed.last || {}).error)} Press the button to try again.`);
+  } else if (failed) setStep(2, 'error', `The last download stopped. ${dlErrorText(failed.last, 'Press the button to try again.')}`);
   else setStep(2, step2, 'About 1 GB, downloaded once from Hugging Face. It runs on this PC.');
   $('fr-download').hidden = done.length > 0;
   $('fr-download').disabled = !!dl;
@@ -731,7 +731,12 @@ async function loadFirstModel() {
 const dlRows = new Map();   // id -> { li, refs, status, repo, last }
 const FINISHED_DL = new Set(['done', 'error', 'failed']);
 
-/** A plain-language reason for a failed download; the raw text goes in a title. */
+/** Why a download failed and what to do. The downloader says both in plain words
+ *  (`error_hint`); only a failure kept from an older version still needs translating. */
+function dlErrorText(d, then) {
+  const { error, error_hint: hint } = d || {};
+  return hint ? `${error} ${hint}` : `${friendlyDlError(error)} ${then}`;
+}
 function friendlyDlError(raw) {
   const e = String(raw || '');
   if (/space|disk|ENOSPC|write/i.test(e)) return 'There is not enough free disk space.';
@@ -825,7 +830,7 @@ function updateDlRow(row, d) {
   row.refs.bar.set(pct);
   let txt;
   if (row.status === 'done') txt = `${fmtBytes(total || done)} downloaded`;
-  else if (d.error) txt = `${friendlyDlError(d.error)} Press Resume to try again.`;
+  else if (d.error) txt = dlErrorText(d, 'Press Resume to try again.');
   else {
     txt = `${fmtBytes(done)} of ${fmtBytes(total)} (${Math.round(pct)}%)`;
     if (ACTIVE_DL.has(row.status)) txt += `, ${fmtSpeed(d.speed_bps)}, ${fmtEta(d.eta_s)} left`;
@@ -976,7 +981,38 @@ function initModels() {
   $('fr-download').addEventListener('click', downloadRecommended);
   $('fr-load').addEventListener('click', loadFirstModel);
   $('drawer').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeDrawer(); } });
+  $('rt-vc-get').addEventListener('click', async () => {
+    const res = await api.call('open_external', VC_REDIST_URL);
+    if (!isOk(res)) toast(errText(res), 'bad');
+  });
   $('rt-vc-copy').addEventListener('click', async () => { toast((await copyText($('rt-vc-cmd').textContent)) ? 'Command copied.' : 'Could not copy. Select the command and press Ctrl+C.'); });
+}
+
+/** Microsoft's permanent address for the current Visual C++ runtime (x64). */
+const VC_REDIST_URL = 'https://aka.ms/vs/17/release/vc_redist.x64.exe';
+
+/** General > About: the version, and whether there is a newer one (only when asked). */
+function initAbout() {
+  const button = $('about-check');
+  const get = $('about-get');
+  const msg = $('about-msg');
+  let url = '';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    get.hidden = true;
+    msg.textContent = 'Asking github.com…';
+    const res = await api.call('check_for_updates');
+    button.disabled = false;
+    if (!isOk(res)) { msg.textContent = errText(res); return; }
+    url = res.url;
+    get.hidden = !res.newer;
+    if (res.newer) msg.textContent = `Version ${res.latest} is out. Download it, extract it and run Install ChatForge: your settings, chats and models stay.`;
+    else msg.textContent = res.latest ? 'You have the newest version.' : 'No newer version has been published.';
+  });
+  get.addEventListener('click', async () => {
+    const res = await api.call('open_external', url);
+    if (!isOk(res)) toast(errText(res), 'bad');
+  });
 }
 
 // ---------------------------------------------------------------- providers ----
@@ -985,6 +1021,7 @@ async function loadSettings() {
   const res = await api.call('get_settings');
   if (isOk(res) && res.config) S.cfg = res.config;
   if (isOk(res) && res.quick_actions) QA.data = res.quick_actions;
+  if (isOk(res) && res.app_version) $('about-version').textContent = res.app_version;
   if (isOk(res) && res.tab) S.openTab = res.tab;   // which tab open_settings asked for
   return res;
 }
@@ -1596,6 +1633,7 @@ function initGeneral() {
   });
   initHotkey();
   initQuickActions();
+  initAbout();
   $('docs-open').addEventListener('click', async () => {
     const res = await api.call('open_documents_folder');
     if (!isOk(res)) toast(errText(res), 'bad');

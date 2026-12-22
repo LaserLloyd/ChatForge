@@ -93,7 +93,9 @@
             <div><dt>Visual C++ runtime</dt><dd id="rt-vc">Checking&hellip;</dd></div>
           </dl>
           <p id="rt-vc-help" class="ui-callout ui-callout--danger callout-row" hidden>
-            The Visual C++ runtime is missing. Install it from a terminal, then reopen Settings:
+            The Visual C++ runtime is missing. Download it from Microsoft, run the file, then press Check again.
+            <button type="button" id="rt-vc-get" class="ui-btn ui-btn--sm ui-btn--primary">Download from Microsoft</button>
+            Or, in a terminal:
             <code class="cmd" id="rt-vc-cmd">winget install --id Microsoft.VCRedist.2015+.x64 -e</code>
             <button type="button" id="rt-vc-copy" class="ui-btn ui-btn--sm">Copy command</button>
           </p>
@@ -398,6 +400,16 @@
             <button type="submit" id="g-save" class="ui-btn ui-btn--sm ui-btn--primary">Save</button>
           </div>
         </form>
+
+        <section class="ui-card" aria-labelledby="h-about">
+          <h2 id="h-about" class="ui-card__title">About ChatForge</h2>
+          <p class="ui-text-secondary">Version <span id="about-version" class="ui-num">&hellip;</span></p>
+          <div class="ui-row">
+            <button type="button" id="about-check" class="ui-btn ui-btn--sm">Check for updates</button>
+            <button type="button" id="about-get" class="ui-btn ui-btn--sm ui-btn--primary" hidden>Open the download page</button>
+          </div>
+          <p id="about-msg" class="ui-text-secondary ui-small" role="status" aria-live="polite">Asks github.com, only when you press the button.</p>
+        </section>
 
         <!-- Add-ons (chatforge.extensions) put their own settings here; empty without any. -->
         <div id="ext-cards" class="ui-stack" hidden></div>

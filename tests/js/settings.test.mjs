@@ -1008,3 +1008,27 @@ test('Open documents folder calls the bridge; a refusal is shown', async () => {
   assert.equal(asked, 1);
   api.open_documents_folder = orig;
 });
+
+test('About shows the version; an update is looked for only when asked', async () => {
+  const api = window.pywebview.api;
+  const orig = api.check_for_updates;
+  assert.ok(await until(() => /^\d+\.\d+\.\d+$/.test($('about-version').textContent)));
+  assert.equal($('about-get').hidden, true);
+  $('about-check').click();
+  assert.ok(await until(() => !$('about-get').hidden));
+  assert.match($('about-msg').textContent, /0\.3\.0 is out.*settings, chats and models stay/);
+  api.check_for_updates = async () => ({ ok: false, error: { code: 'x', message: 'ChatForge could not reach github.com.', hint: 'Check the internet connection, then try again.' } });
+  $('about-check').click();
+  assert.ok(await until(() => /could not reach/.test($('about-msg').textContent)));
+  assert.equal($('about-get').hidden, true);
+  assert.equal($('about-check').disabled, false);
+  api.check_for_updates = orig;
+});
+
+test('a failed download is shown in the words of the downloader', async () => {
+  window.__chatforge.emit({
+    type: 'download.progress', group_id: 'dl-words', repo_id: 'OpenVINO/words', status: 'error', downloaded_bytes: 1, total_bytes: 9,
+    error: 'The disk is full.', error_hint: 'Free some space, then try again.',
+  });
+  assert.ok(await until(() => /The disk is full\. Free some space, then try again\./.test($('download-list').textContent)));
+});

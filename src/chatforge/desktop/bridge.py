@@ -102,6 +102,7 @@ CONTRACT_METHODS: tuple[str, ...] = (
     "open_logs_folder",
     "open_config_folder",
     "diagnostics",
+    "check_for_updates",
     "get_autostart",
     "set_autostart",
     "set_hotkey",
@@ -251,6 +252,7 @@ def download_view(summary: dict[str, Any]) -> dict[str, Any]:
         "files_done": int(summary.get("files_done") or 0),
         "files_total": int(summary.get("files_total") or 0),
         "error": summary.get("error"),
+        "error_hint": summary.get("error_hint"),
     }
 
 
@@ -1406,7 +1408,9 @@ class Api:
         """The whole config, plus ``tab`` once when ``open_settings`` named one."""
 
         def impl() -> dict[str, Any]:
-            reply = self._settings_reply(self._cfg, [], {})
+            from chatforge import __version__
+
+            reply = {**self._settings_reply(self._cfg, [], {}), "app_version": __version__}
             tab, self._settings_tab = self._settings_tab, None
             return {**reply, "tab": tab} if tab else reply
 
@@ -1793,6 +1797,16 @@ class Api:
             return ok(text=text)
 
         return self._guard(impl, "diagnostics")
+
+    def check_for_updates(self) -> dict[str, Any]:
+        """``{current, latest, newer, url}``, asked of GitHub when the user presses the button."""
+
+        def impl() -> dict[str, Any]:
+            from chatforge import __version__, updates
+
+            return ok(**self._run(updates.check(__version__)))
+
+        return self._guard(impl, "check_for_updates")
 
     def get_autostart(self) -> dict[str, Any]:
         def impl() -> dict[str, Any]:

@@ -4,6 +4,7 @@ chatforge [--hidden | --show | --settings]      run the tray app (default: show 
        [--after-pid PID]                    ... once process PID has exited (Restart)
 chatforge runtime install|status               OVMS runtime
 chatforge autostart enable|disable|status      login autostart
+chatforge keys list|set|test|remove [PROVIDER]  API keys (Credential Manager)
 chatforge doctor                               environment check
 chatforge --version                            print the version
 """
@@ -54,6 +55,9 @@ def _parser() -> argparse.ArgumentParser:
         help="only write the answer to config.toml; change nothing in Windows (the installer "
         "uses this for 'no', so it never removes an entry it did not make)",
     )
+    keys = sub.add_parser("keys", help="list, set, test or remove the providers' API keys")
+    keys.add_argument("action", choices=["list", "set", "test", "remove"])
+    keys.add_argument("provider", nargs="?", help="the provider's id, as `keys list` shows it")
     sub.add_parser("doctor", help="check the environment")
     return parser
 
@@ -133,6 +137,20 @@ def _remember_autostart_answer(want: bool) -> None:
         print(f"note: could not record the choice in config.toml: {exc}", file=sys.stderr)
 
 
+def _cmd_keys(action: str, provider: str | None) -> int:
+    from chatforge import keys_cli
+    from chatforge.config import AppConfig, read_config
+    from chatforge.paths import Paths
+
+    paths = Paths.default()
+    try:  # read only: asking about keys must not create or repair a settings file
+        cfg = read_config(paths) if paths.config_file.exists() else AppConfig()
+    except Exception as exc:  # noqa: BLE001
+        print(getattr(exc, "message", None) or "The settings could not be read.", file=sys.stderr)
+        return 1
+    return keys_cli.run(action, provider, cfg)
+
+
 def _cmd_doctor() -> int:
     from chatforge import doctor
 
@@ -169,6 +187,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_runtime(args.action)
     if args.command == "autostart":
         return _cmd_autostart(args.action, record=not args.no_record, record_only=args.record_only)
+    if args.command == "keys":
+        return _cmd_keys(args.action, args.provider)
     if args.command == "doctor":
         return _cmd_doctor()
 

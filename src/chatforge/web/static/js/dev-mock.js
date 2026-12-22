@@ -1122,7 +1122,7 @@ async function runChat(text, req) {
     emit({ type: 'chat.error', request_id: req.id, action: 'open_settings', provider: pid, ...extra,
       ...(S.runtimeInstalled
         ? { code: 'not_found', message: `The model ${model} is not installed`, hint: 'Download it in Settings → Models, or pick another model.' }
-        : { code: 'model_loading_failed', message: 'The local model runtime is not installed', hint: 'Install it in Settings → Models → Runtime.' }) });
+        : { code: 'model_loading_failed', message: 'Local AI is not set up on this PC yet', hint: 'Press Set up local AI (about 1.1 GB, once), or pick another provider in the model menu at the top.' }) });
     return;
   }
 
@@ -1605,7 +1605,11 @@ function makeApi() {
     },
 
     async get_settings() {
-      return ok({ config: clone(S.config), restart_required: [], errors: {}, quick_actions: quickActionsEditor() });
+      return ok({ config: clone(S.config), restart_required: [], errors: {}, quick_actions: quickActionsEditor(), app_version: '0.2.1' });
+    },
+    async check_for_updates() {
+      await sleep(300);
+      return ok({ current: '0.2.1', latest: '0.3.0', newer: true, url: 'https://github.com/LaserLloyd/ChatForge/releases/tag/v0.3.0' });
     },
     async update_settings(patch) {
       const errors = {};
