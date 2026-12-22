@@ -14,7 +14,8 @@ if not exist "%PY%" (
   echo   The virtual environment is missing:
   echo     %PY%
   echo.
-  echo   Create it first:  py -3.12 -m uv sync --extra dev
+  echo   Double-click "Install ChatForge" in the main folder to set the app up.
+  echo   (Developers: uv sync --extra dev)
   echo.
   pause
   exit /b 1

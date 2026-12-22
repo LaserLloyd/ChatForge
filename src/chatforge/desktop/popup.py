@@ -117,6 +117,24 @@ class _Resize:
     last: win32util.Rect | None = None
 
 
+def keep_on_app(window: Any, url: str) -> None:
+    """Bring ``window`` back when it has left the app's own pages (a link dropped on it, a
+    page script): whatever page it shows is handed the whole bridge."""
+    home = url.split("#", 1)[0].rsplit("/", 1)[0] + "/"
+
+    def check(*_args: Any) -> None:
+        try:
+            here = window.get_current_url()
+        except Exception as exc:  # noqa: BLE001 - closing down
+            _log.debug("current page unknown: %s", type(exc).__name__)
+            return
+        if here and not str(here).startswith((home, "about:")):
+            _log.warning("the window left the app's pages; going back")
+            window.load_url(url)
+
+    window.events.loaded += check
+
+
 class Popup:
     """Owns the popup window.
 
@@ -185,6 +203,7 @@ class Popup:
         self.window.events.closing += self._on_closing
         self.window.events.closed += self._on_closed
         self.window.events.before_show += self._on_before_show
+        keep_on_app(self.window, self._url)
         if self._events is not None:
             self._events.attach(self.window)
         return self.window

@@ -22,7 +22,8 @@ if not exist "%PY%" (
   echo   The virtual environment is missing:
   echo     %REPO%\.venv\Scripts\
   echo.
-  echo   Create it first:  py -3.12 -m uv sync --extra dev
+  echo   Double-click "Install ChatForge" in the main folder to set the app up.
+  echo   (Developers: uv sync --extra dev)
   echo.
   pause
   exit /b 1
@@ -31,5 +32,5 @@ if not exist "%PY%" (
 REM start /b so this console closes immediately instead of waiting for the app
 REM to quit; the app keeps running in the notification area. A second launch
 REM just brings the existing popup up.
-start "" /b "%PY%" -m chatforge --show %*
+start "" /b "%PY%" -P -m chatforge --show %*
 exit /b 0

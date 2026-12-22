@@ -530,9 +530,10 @@ class LocalModelManager:
         if not self.installed():
             self._set_state("not_installed")
             raise LLMError(
-                "The local model runtime is not installed",
+                "Local AI is not set up on this PC yet",
                 code="model_loading_failed",
-                hint="Install it in Settings → Models → Runtime.",
+                hint="Press Set up local AI (about 1.1 GB, once), or pick another provider in the "
+                "model menu at the top.",
                 action="open_settings",
             )
         await self._settle_device()

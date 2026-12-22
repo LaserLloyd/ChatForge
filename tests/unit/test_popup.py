@@ -75,7 +75,11 @@ class FakeArgs:
 class FakeWindow:
     def __init__(self) -> None:
         self.events = SimpleNamespace(
-            closing=FakeEvent(), closed=FakeEvent(), before_show=FakeEvent(), shown=FakeEvent()
+            closing=FakeEvent(),
+            closed=FakeEvent(),
+            before_show=FakeEvent(),
+            shown=FakeEvent(),
+            loaded=FakeEvent(),
         )
         self.native: FakeForm | None = None
         self.calls: list[str] = []
@@ -781,3 +785,37 @@ def test_the_hotkey_toggles_a_sticky_popup_away(made):
     popup._visible = True
     assert popup.toggle(source="hotkey") is False
     assert window.calls == ["show", "hide"]
+
+
+# --- the window stays on the app's own pages -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("here", "back"),
+    [
+        ("http://127.0.0.1:5000/index.html#x", False),
+        ("about:blank", False),
+        ("https://evil.example/", True),
+        ("http://127.0.0.1:50001/index.html", True),
+        (None, False),
+    ],
+)
+def test_a_window_that_left_the_app_is_brought_back(here, back):
+    """pywebview hands its bridge to whatever page the window shows."""
+    from types import SimpleNamespace
+
+    from chatforge.desktop.popup import keep_on_app
+
+    class Event(list):
+        def __iadd__(self, handler):
+            self.append(handler)
+            return self
+
+    went: list[str] = []
+    url = "http://127.0.0.1:5000/index.html"
+    window = SimpleNamespace(
+        events=SimpleNamespace(loaded=Event()), get_current_url=lambda: here, load_url=went.append
+    )
+    keep_on_app(window, url)
+    window.events.loaded[0]()
+    assert went == ([url] if back else [])

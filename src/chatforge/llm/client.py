@@ -43,6 +43,7 @@ from chatforge.llm.events import (
 )
 from chatforge.llm.quirks import REASONING_KEYS, Quirks
 from chatforge.llm.thinking import StreamSplitter, merge_reasoning
+from chatforge.runtime.trouble import tls_context
 
 _MAX_NON_SSE_CHARS = 1_000_000
 
@@ -140,6 +141,8 @@ class OpenAICompatClient:
             follow_redirects=False,
             # A system proxy must never capture loopback traffic to the local OVMS server.
             trust_env=not self._local,
+            # Also what Windows trusts: antivirus programs and work networks that inspect HTTPS.
+            verify=tls_context() if self.base_url.startswith("https:") else True,
         )
 
     def __repr__(self) -> str:  # never show the key

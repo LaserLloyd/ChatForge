@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 
+from chatforge.runtime.trouble import tls_context
 from chatforge.tools import htmltext
 from chatforge.tools.registry import ToolResult
 
@@ -130,6 +131,7 @@ async def _fetch(
         timeout=httpx.Timeout(timeout_s),
         follow_redirects=False,
         trust_env=False,  # no proxy env vars: a proxy would bypass the IP pinning
+        verify=tls_context(),
     ) as client:
         for hop in range(MAX_REDIRECTS + 1):
             response, body = await _one_hop(client, current, max_bytes, block_private)

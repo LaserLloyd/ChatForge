@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from chatforge.desktop import theme, win32util, xutil
+from chatforge.desktop.popup import keep_on_app
 
 _log = logging.getLogger(__name__)
 
@@ -78,6 +79,7 @@ class SettingsWindow:
             )
             self.window = window
             window.events.closed += self._on_closed
+            keep_on_app(window, self._url)
             if self._events is not None:
                 self._events.attach(window)
             _log.info("settings window opened")

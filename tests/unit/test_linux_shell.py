@@ -363,7 +363,11 @@ class FakeWindow:
 
     def __init__(self, log: list) -> None:
         self.events = SimpleNamespace(
-            closing=FakeEvent(), closed=FakeEvent(), before_show=FakeEvent(), shown=FakeEvent()
+            closing=FakeEvent(),
+            closed=FakeEvent(),
+            before_show=FakeEvent(),
+            shown=FakeEvent(),
+            loaded=FakeEvent(),
         )
         self.log = log
         self.native = FakeGtk(log)

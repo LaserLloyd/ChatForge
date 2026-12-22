@@ -13,6 +13,8 @@ from typing import Any
 
 import httpx
 
+from chatforge.runtime.trouble import tls_context
+
 #: Wikimedia answers 403 to a User-Agent without contact details (w.wiki/4wJS).
 USER_AGENT = "ChatForge/0.1 (+https://github.com/LaserLloyd/ChatForge; desktop assistant)"
 TIMEOUT_S = 10.0
@@ -44,6 +46,7 @@ async def get_json(
                 timeout=httpx.Timeout(timeout_s),
                 follow_redirects=False,
                 headers=headers,
+                verify=tls_context(),
             ) as http,
             http.stream("GET", url, params=params) as resp,
         ):
