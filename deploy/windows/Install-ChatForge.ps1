@@ -10,7 +10,7 @@
     4. the app: copy it from this folder (release zip or git clone), else git clone, else download the source
     5. "uv sync --locked": the app's own private environment inside the install folder
     6. Start Menu and Desktop shortcuts, and an entry in Settings > Installed apps (current user only)
-    7. ask once whether to start ChatForge when you sign in (default: yes), then open ChatForge
+    7. ask once whether to start ChatForge when you sign in (default: yes; an earlier answer is kept), then open ChatForge
 
   Run it again to upgrade: the app files are replaced, your settings, chats and models (in
   %LOCALAPPDATA%\ChatForge) are never touched. Uninstall with "Uninstall ChatForge.bat".
@@ -22,7 +22,8 @@
 .PARAMETER SourceDir       A folder that holds the app (pyproject.toml). Default: look beside this script, else download.
 .PARAMETER Repo            Where to download the app from when no SourceDir is found.
 .PARAMETER Ref             Branch or tag to download (default main).
-.PARAMETER Yes             Ask nothing: start at sign-in unless -NoAutostart is given.
+.PARAMETER Yes             Ask nothing: start at sign-in on a first install, keep the earlier answer on an upgrade.
+.PARAMETER Autostart       Start at sign-in, whatever was answered before.
 .PARAMETER NoAutostart     Do not ask and do not register the sign-in entry (recorded as "no", so the app does not ask either).
 .PARAMETER NoLaunch        Do not open ChatForge at the end.
 .PARAMETER NoShortcuts     Do not create Start Menu / Desktop shortcuts.
@@ -40,6 +41,7 @@ param(
   [string]$Repo = 'https://github.com/LaserLloyd/ChatForge',
   [string]$Ref = 'main',
   [switch]$Yes,
+  [switch]$Autostart,
   [switch]$NoAutostart,
   [switch]$NoLaunch,
   [switch]$NoShortcuts,
@@ -250,6 +252,19 @@ function New-Shortcut([string]$lnk, [string]$target, [string]$arguments, [string
   $link.Description = $about
   if ($iconFile) { $link.SetIconLocation($iconFile, 0) }
   $link.Save($lnk)
+}
+
+function Get-AutostartStep([string]$plan, [bool]$wantOn, [bool]$wantOff, [bool]$yes, [bool]$canAsk) {
+  # What step 7 does: keep, on, off, ask or skip. $plan is the app's word for how things are ("chatforge
+  # autostart plan"). An answer given before is kept, also a task switched off in Task Scheduler; only an
+  # explicit -Autostart or -NoAutostart changes it.
+  if ($wantOff) { if ($plan -eq 'on' -or $plan -eq 'other') { return 'keep' } else { return 'off' } }
+  if ($plan -eq 'on' -or $plan -eq 'other') { return 'keep' }
+  if ($wantOn) { return 'on' }
+  if ($plan -eq 'disabled' -or $plan -eq 'declined') { return 'keep' }
+  if ($yes) { return 'on' }
+  if ($canAsk) { return 'ask' }
+  return 'skip'
 }
 
 function Add-ToProcessPath([string]$dir) {
@@ -548,31 +563,28 @@ try {
   # ---- 7. autostart question, then open the app ----------------------------------------------------------------
   Step 7 'Start with Windows?'
   $autostartEnabled = $false
-  $status = Get-NativeOutput $venvPy @('-I', '-m', 'chatforge', 'autostart', 'status')
-  if ($status -and $status -match 'autostart enabled') {
-    $autostartEnabled = $true
-    if ($status -match 'another copy of ChatForge') { Note 'Another copy of ChatForge already starts when you sign in; leaving that as it is.' }
-    else { Note 'ChatForge already starts when you sign in; leaving that as it is.' }
-  } elseif ($NoAutostart) {
-    Note 'Not starting at sign-in (-NoAutostart). You can turn it on later in the tray menu.'
+  $plan = Get-NativeOutput $venvPy @('-I', '-m', 'chatforge', 'autostart', 'plan')
+  if (-not $plan) { $plan = 'ask' }
+  $step = Get-AutostartStep $plan ([bool]$Autostart) ([bool]$NoAutostart) ([bool]$Yes) (Test-Interactive)
+  if ($step -eq 'ask') {
+    $reply = Read-Host '      Start ChatForge automatically when you sign in to Windows? [Y/n]'
+    $step = if ($reply -match '^\s*n') { 'off' } else { 'on' }
+  }
+  if ($step -eq 'keep') {
+    if ($plan -eq 'on') { $autostartEnabled = $true; Note 'ChatForge already starts when you sign in; leaving that as it is.' }
+    elseif ($plan -eq 'other') { Note 'Another copy of ChatForge has the sign-in entry on this PC; leaving that as it is.' }
+    elseif ($plan -eq 'disabled') { Note 'You switched starting at sign-in off in Task Scheduler; leaving that as it is.' }
+    else { Note 'You chose before not to start ChatForge at sign-in; keeping that.' }
+    if ($plan -ne 'on') { Note 'To change it: "Start at login" in the tray menu or in Settings > General.' }
+  } elseif ($step -eq 'on') {
+    $code = Invoke-Native $venvPy @('-I', '-m', 'chatforge', 'autostart', 'enable')
+    if ($code -eq 0) { $autostartEnabled = $true } else { Warn 'Could not register the sign-in entry. You can try again from the tray menu.' }
+  } elseif ($step -eq 'off') {
+    Note 'OK, ChatForge will only start when you open it. You can turn it on later in the tray menu.'
     # --record-only: remember "asked: no" so the app does not ask again, and change nothing in Windows.
     [void](Invoke-Native $venvPy @('-I', '-m', 'chatforge', 'autostart', 'disable', '--record-only') -Quiet)
   } else {
-    $answer = $null
-    if ($Yes) { $answer = $true }
-    elseif (Test-Interactive) {
-      $reply = Read-Host '      Start ChatForge automatically when you sign in to Windows? [Y/n]'
-      $answer = -not ($reply -match '^\s*n')
-    } else {
-      Note 'Cannot ask here (no console), so nothing is registered. Turn it on any time in the tray menu.'
-    }
-    if ($answer) {
-      $code = Invoke-Native $venvPy @('-I', '-m', 'chatforge', 'autostart', 'enable')
-      if ($code -eq 0) { $autostartEnabled = $true } else { Warn 'Could not register the sign-in entry. You can try again from the tray menu.' }
-    } elseif ($null -ne $answer) {
-      Note 'OK, ChatForge will only start when you open it.'
-      [void](Invoke-Native $venvPy @('-I', '-m', 'chatforge', 'autostart', 'disable', '--record-only') -Quiet)
-    }
+    Note 'Cannot ask here (no console), so nothing is registered. Turn it on any time in the tray menu.'
   }
 
   $info = [ordered]@{

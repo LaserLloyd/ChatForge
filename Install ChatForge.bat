@@ -5,7 +5,7 @@ title Install ChatForge
 rem  Double-click to install or upgrade ChatForge for the current user (no administrator rights).
 rem  The work is done by deploy\windows\Install-ChatForge.ps1; this file only finds it and passes your options on.
 rem
-rem  Options (all optional):  --yes  start at sign-in without asking      --no-autostart  never register sign-in start
+rem  Options (all optional):  --yes  ask nothing (an earlier answer is kept)      --autostart / --no-autostart
 rem                           --no-launch  do not open ChatForge at the end   --no-shortcuts
 rem                           --install-dir "D:\Apps\ChatForge"   --ref v0.2.1  (which version to download when no app is beside this file)
 rem                           --help  show these
@@ -27,6 +27,7 @@ set "REF=main"
 :parse
 if "%~1"=="" goto parsed
 if /I "%~1"=="--yes" (set "PSARGS=%PSARGS% -Yes" & set "QUIET=1" & shift & goto parse)
+if /I "%~1"=="--autostart" (set "PSARGS=%PSARGS% -Autostart" & shift & goto parse)
 if /I "%~1"=="--no-autostart" (set "PSARGS=%PSARGS% -NoAutostart" & shift & goto parse)
 if /I "%~1"=="--no-launch" (set "PSARGS=%PSARGS% -NoLaunch" & shift & goto parse)
 if /I "%~1"=="--no-shortcuts" (set "PSARGS=%PSARGS% -NoShortcuts" & shift & goto parse)
@@ -57,7 +58,8 @@ goto parse
 
 :usage
 echo Installs or upgrades ChatForge for your user. Double-click it, or use these options:
-echo   --yes                  ask nothing; ChatForge will start when you sign in
+echo   --yes                  ask nothing; start when you sign in, or keep what you chose before
+echo   --autostart            start ChatForge when you sign in, whatever you chose before
 echo   --no-autostart         do not start ChatForge when you sign in
 echo   --no-launch            do not open ChatForge at the end
 echo   --no-shortcuts         no Start menu or desktop shortcut

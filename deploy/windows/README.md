@@ -48,14 +48,15 @@ Where things go:
 Run from a command prompt in the project folder:
 
 ```bat
-"Install ChatForge.bat" --yes                  :: no questions: start at sign-in (add --no-autostart to decline instead)
+"Install ChatForge.bat" --yes                  :: no questions: start at sign-in on a first install, keep the earlier answer on an upgrade
+"Install ChatForge.bat" --autostart            :: start at sign-in, whatever was answered before
 "Install ChatForge.bat" --no-autostart --no-launch --no-shortcuts
 "Install ChatForge.bat" --install-dir "D:\Apps\ChatForge"
 "Install ChatForge.bat" --ref v0.2.1           :: which version to download when no app is next to the file
 "Uninstall ChatForge.bat" --purge --yes        :: also delete your settings, chats, models and saved API keys
 ```
 
-The PowerShell script takes the same switches under their PowerShell names (`-Yes`, `-NoAutostart`, `-NoLaunch`,
+The PowerShell script takes the same switches under their PowerShell names (`-Yes`, `-Autostart`, `-NoAutostart`, `-NoLaunch`,
 `-NoShortcuts`, `-NoDesktopIcon`, `-InstallDir`, `-SourceDir`, `-Ref`, `-Repo`). Five more exist for testing and
 diagnosis: `-ShortcutDir`, `-DataHome` and `-UninstallKeyName` (point the shortcuts, the data folder and the
 Installed-apps entry somewhere harmless), and `-ForceDownloadUv` / `-ForceManagedPython` (ignore the uv and Python
@@ -64,7 +65,8 @@ already on the PC, to exercise the download paths).
 ## Upgrade, uninstall, purge
 
 - **Upgrade** is the same installer run again: the app files are replaced, the libraries re-synced, shortcuts
-  rewritten, your earlier answer about signing in is kept, your data is not touched. A running ChatForge is closed
+  rewritten, your earlier answer about signing in is kept and not asked again (a task you switched off in Task Scheduler counts as
+  "no"), your data is not touched. A running ChatForge is closed
   first (only the one in the install folder).
 - **Uninstall** (`Uninstall ChatForge.bat`, or Settings > Apps > ChatForge): removes the sign-in entry, the
   shortcuts, the Installed-apps entry and what the installer put in the install folder (the folder itself goes

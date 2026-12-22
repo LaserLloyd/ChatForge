@@ -500,7 +500,7 @@ def test_the_installers_no_changes_nothing_in_windows() -> None:
     """ "n" ran `autostart disable`, which deleted the start-at-login entry of another copy."""
     text = (WIN / "Install-ChatForge.ps1").read_text(encoding="ascii")
     calls = [ln for ln in text.splitlines() if "'autostart', 'disable'" in ln]
-    assert len(calls) == 2 and all("'--record-only'" in ln for ln in calls)
+    assert len(calls) == 1 and all("'--record-only'" in ln for ln in calls)
 
 
 def _bat(folder: Path, name: str, *args: str) -> subprocess.CompletedProcess:
@@ -576,3 +576,30 @@ def test_uninstall_finds_the_install_folder_whatever_its_name(tmp_path: Path) ->
     (inst / "install.json").write_text("{}", encoding="utf-8")
     out = _bat(here, "Uninstall ChatForge.bat", "--yes")
     assert _args(out) == {"InstallDir": str(inst), "Yes": "True"}, out.stdout + out.stderr
+
+
+@windows_ps
+def test_an_earlier_answer_about_signing_in_survives_an_upgrade() -> None:
+    """plan, -Autostart, -NoAutostart, -Yes, can ask -> what step 7 does."""
+    cases = {
+        ("ask", 0, 0, 0, 1): "ask",
+        ("ask", 0, 0, 1, 1): "on",
+        ("ask", 0, 0, 0, 0): "skip",
+        ("ask", 0, 1, 1, 1): "off",
+        ("declined", 0, 0, 0, 1): "keep",  # was asked again; Enter switched it on
+        ("declined", 0, 0, 1, 1): "keep",  # --yes switched it on
+        ("disabled", 0, 0, 0, 1): "keep",
+        ("disabled", 0, 0, 1, 1): "keep",
+        ("disabled", 1, 0, 0, 1): "on",  # an explicit request
+        ("declined", 1, 0, 0, 1): "on",
+        ("disabled", 0, 1, 0, 1): "off",
+        ("on", 0, 0, 1, 1): "keep",
+        ("on", 0, 1, 0, 1): "keep",
+        ("other", 1, 0, 1, 1): "keep",
+    }
+    body = ";".join(
+        f"Get-AutostartStep '{plan}' " + " ".join(f"${bool(x)}" for x in rest)
+        for plan, *rest in cases
+    )
+    got = _run_ps_functions(WIN / "Install-ChatForge.ps1", ["Get-AutostartStep"], body)
+    assert dict(zip(cases, got.split(), strict=True)) == cases

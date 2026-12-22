@@ -42,7 +42,11 @@ def _parser() -> argparse.ArgumentParser:
     runtime = sub.add_parser("runtime", help="manage the local OVMS runtime")
     runtime.add_argument("action", choices=["install", "status"])
     auto = sub.add_parser("autostart", help="start ChatForge at login")
-    auto.add_argument("action", choices=["enable", "disable", "status"])
+    auto.add_argument(
+        "action",
+        choices=["enable", "disable", "status", "plan"],
+        help="plan: one word for the installer (on, other, disabled, declined or ask)",
+    )
     auto.add_argument(
         "--no-record",
         action="store_true",
@@ -105,6 +109,9 @@ def _cmd_autostart(action: str, *, record: bool = True, record_only: bool = Fals
         _remember_autostart_answer(action == "enable")
         print("the answer was recorded")
         return 0
+    if action == "plan":
+        print(_autostart_plan())
+        return 0
     try:
         if action == "enable":
             status = autostart.enable()
@@ -120,6 +127,24 @@ def _cmd_autostart(action: str, *, record: bool = True, record_only: bool = Fals
     if record and action in ("enable", "disable"):
         _remember_autostart_answer(action == "enable")
     return 0
+
+
+def _autostart_plan() -> str:
+    """:func:`chatforge.autostart.installer_plan` with the recorded answer. Changes nothing, and
+    does not create a settings file."""
+    from chatforge import autostart
+    from chatforge.config import read_config
+    from chatforge.paths import Paths
+
+    asked = wanted = False
+    try:
+        paths = Paths.default()
+        if paths.config_file.exists():
+            startup = read_config(paths).startup
+            asked, wanted = startup.autostart_asked, startup.autostart
+    except Exception as exc:  # noqa: BLE001 - an unreadable answer is no answer
+        print(f"note: could not read the recorded answer: {exc}", file=sys.stderr)
+    return autostart.installer_plan(asked=asked, wanted=wanted)
 
 
 def _remember_autostart_answer(want: bool) -> None:

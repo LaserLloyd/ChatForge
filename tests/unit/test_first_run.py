@@ -266,3 +266,16 @@ def test_autostart_no_record_leaves_no_data_folder(monkeypatch, tmp_path: Path, 
     assert cli.main(["autostart", "disable", "--no-record"]) == 0
     assert not home.exists()
     assert "autostart" in capsys.readouterr().out
+
+
+def test_autostart_plan_uses_the_recorded_answer_and_writes_nothing(
+    monkeypatch, chatforge_home: Path, capsys
+) -> None:
+    seen: list[dict] = []
+    monkeypatch.setattr(autostart, "installer_plan", lambda **k: seen.append(k) or "ask")
+    assert cli.main(["autostart", "plan"]) == 0
+    assert capsys.readouterr().out.strip() == "ask"
+    assert not (chatforge_home / "config.toml").exists()
+    assert cli.main(["autostart", "disable", "--record-only"]) == 0
+    assert cli.main(["autostart", "plan"]) == 0
+    assert seen == [{"asked": False, "wanted": False}, {"asked": True, "wanted": False}]

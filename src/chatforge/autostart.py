@@ -706,5 +706,29 @@ def status() -> AutostartStatus:
     return AutostartStatus(False, TASK_MECHANISM, None, "; ".join(notes))
 
 
+def installer_plan(*, asked: bool, wanted: bool, home: Path | None = None) -> str:
+    """What the installer should do about start at login, from what Windows holds and what
+    ``config.toml`` remembers (``asked``, ``wanted``). An answer once given is kept:
+
+    * ``on``: this copy starts at login already;
+    * ``other``: the entry belongs to another copy of ChatForge;
+    * ``disabled``: this copy's task was switched off in Task Scheduler, which is an answer;
+    * ``declined``: the user said no before;
+    * ``ask``: nobody has answered yet, or the answer was yes and the entry is gone (an
+      uninstall takes it away, so after installing again the question is a fair one).
+    """
+    current = status()
+    if current.enabled:
+        return "other" if current.foreign else "on"
+    if _is_windows():
+        with contextlib.suppress(AutostartError):
+            task = query_task()
+            if task is not None:
+                gone = _is_foreign_task(task, home) and _starts_nothing(task)
+                if not gone:
+                    return "other" if _is_foreign_task(task, home) else "disabled"
+    return "declined" if asked and not wanted else "ask"
+
+
 def is_enabled() -> bool:
     return status().enabled

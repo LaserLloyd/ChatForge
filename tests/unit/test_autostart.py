@@ -498,3 +498,38 @@ def test_another_copys_startup_script_is_left_alone(appdata, tmp_path, schtasks)
     assert autostart.status().foreign
     assert autostart.disable().detail == "was not enabled"
     assert shim.is_file()
+
+
+# --- what the installer is told ------------------------------------------------------------
+
+
+def _plan(asked: bool = False, wanted: bool = False) -> str:
+    return autostart.installer_plan(asked=asked, wanted=wanted)
+
+
+def test_the_installer_asks_only_when_nobody_has_answered(appdata, schtasks):
+    """An upgrade asked again after a "no", and Enter or --yes then switched it on."""
+    assert _plan() == "ask"
+    assert _plan(asked=True, wanted=False) == "declined"
+    assert _plan(asked=True, wanted=True) == "ask"  # an uninstall took the entry away
+
+
+def test_a_task_switched_off_in_task_scheduler_is_an_answer(appdata, chatforge_home, schtasks):
+    autostart.enable(["pythonw.exe", "-m", "chatforge", "--hidden"])
+    assert _plan(asked=True, wanted=True) == "on"
+    schtasks.task_xml = schtasks.task_xml.replace(
+        "<Settings>", "<Settings><Enabled>false</Enabled>"
+    )
+    assert _plan() == _plan(asked=True, wanted=True) == "disabled"
+    assert schtasks.verbs().count("/Create") == 1 and "/Delete" not in schtasks.verbs()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_another_copys_entry_is_not_asked_about(appdata, tmp_path, schtasks, enabled):
+    _other_copy(tmp_path, schtasks, enabled=enabled)
+    assert _plan() == "other"
+
+
+def test_a_leftover_task_that_starts_nothing_does_not_count(appdata, tmp_path, schtasks):
+    _other_copy(tmp_path, schtasks, enabled=False).unlink()
+    assert _plan() == "ask"
