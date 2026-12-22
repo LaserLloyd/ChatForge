@@ -20,8 +20,11 @@ set "PSARGS="
 set "INST="
 set "ASKED=0"
 set "QUIET=0"
-rem  Started from <install folder>\uninstall\ (Settings > Installed apps): the install folder is the parent.
-if exist "%HERE%..\install.json" for %%I in ("%HERE%..") do set "INST=%%~fI"
+rem  Started from <install folder>\uninstall\ (Settings > Installed apps) or \app\: the install folder is the parent.
+set "IN="
+for %%I in ("%HERE%.") do if /I "%%~nxI"=="uninstall" set "IN=1"
+for %%I in ("%HERE%.") do if /I "%%~nxI"=="app" set "IN=1"
+if defined IN if exist "%HERE%..\install.json" for %%I in ("%HERE%..") do set "INST=%%~fI"
 :parse
 if "%~1"=="" goto parsed
 if /I "%~1"=="--purge" (set "PSARGS=%PSARGS% -Purge" & set "ASKED=1" & shift & goto parse)

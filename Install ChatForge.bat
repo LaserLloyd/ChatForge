@@ -60,7 +60,7 @@ goto parse
 echo Installs or upgrades ChatForge for your user. Double-click it, or use these options:
 echo   --yes                  ask nothing; start when you sign in, or keep what you chose before
 echo   --autostart            start ChatForge when you sign in, whatever you chose before
-echo   --no-autostart         do not start ChatForge when you sign in
+echo   --no-autostart         do not start ChatForge when you sign in; switches it off if it is on
 echo   --no-launch            do not open ChatForge at the end
 echo   --no-shortcuts         no Start menu or desktop shortcut
 echo   --install-dir "PATH"   install somewhere else

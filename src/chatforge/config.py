@@ -1207,6 +1207,14 @@ def read_config(paths: Paths) -> AppConfig:
     return _build(migrate_raw(_read_raw(paths.config_file))[0])
 
 
+def read_startup(paths: Paths) -> tuple[bool, bool]:
+    """``(autostart_asked, autostart)`` as ``config.toml`` has them, whatever else in it is not
+    valid. Writes nothing. Raises :class:`ConfigError` when it is no TOML or cannot be read."""
+    startup = migrate_raw(_read_raw(paths.config_file))[0].get("startup")
+    startup = startup if isinstance(startup, dict) else {}
+    return startup.get("autostart_asked") is True, startup.get("autostart") is True
+
+
 def load_config(paths: Paths, *, recover: bool = False) -> AppConfig:
     """Load ``config.toml`` (creating it with defaults when missing) plus env overrides.
 

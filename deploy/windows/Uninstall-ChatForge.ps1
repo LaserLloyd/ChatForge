@@ -117,7 +117,12 @@ function Select-ChatForgeCredentials([string]$listing) {
 # nothing in it is deleted.
 function Test-IsInstall([string]$dir) {
   $info = Join-Path $dir 'install.json'
-  if (Test-Path -LiteralPath $info -PathType Leaf) { return $true }
+  if (Test-Path -LiteralPath $info -PathType Leaf) {   # other programs use that name too: it must name this folder
+    try {
+      $where = (Get-Content -LiteralPath $info -Raw -Encoding UTF8 | ConvertFrom-Json).install_dir
+      if ($where -and ([IO.Path]::GetFullPath($where).TrimEnd('\') -ieq [IO.Path]::GetFullPath($dir).TrimEnd('\'))) { return $true }
+    } catch { }
+  }
   $toml = Join-Path $dir 'app\pyproject.toml'
   if (-not (Test-Path -LiteralPath $toml -PathType Leaf)) { return $false }
   return [bool](Select-String -LiteralPath $toml -Pattern '^name\s*=\s*"chatforge"' -Quiet)
@@ -184,7 +189,7 @@ try {
   }
 
   # 2. The sign-in entry (through the app itself, which knows what it registered).
-  if (Test-Path $venvPy) {
+  if (Test-Path -LiteralPath $venvPy) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $out = & $venvPy -I -m chatforge autostart disable --no-record 2>&1 | Out-String } finally { $ErrorActionPreference = $prev }
     Note ('Sign-in entry: ' + $out.Trim())
@@ -211,10 +216,10 @@ try {
   else { $dirs = @((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'), [Environment]::GetFolderPath('Desktop')) }
   foreach ($d in $dirs) {
     $lnk = Join-Path $d 'ChatForge.lnk'
-    if (Test-Path $lnk) {
+    if (Test-Path -LiteralPath $lnk) {
       $target = try { Get-ShortcutTarget $lnk } catch { '' }
       if ($target -and $target.StartsWith($InstallDir + '\', [StringComparison]::OrdinalIgnoreCase)) {
-        Remove-Item $lnk -Force
+        Remove-Item -LiteralPath $lnk -Force
         Note "Removed $lnk"
       } else {
         Warn "Left $lnk alone: it does not point into $InstallDir."

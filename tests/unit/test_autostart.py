@@ -533,3 +533,32 @@ def test_another_copys_entry_is_not_asked_about(appdata, tmp_path, schtasks, ena
 def test_a_leftover_task_that_starts_nothing_does_not_count(appdata, tmp_path, schtasks):
     _other_copy(tmp_path, schtasks, enabled=False).unlink()
     assert _plan() == "ask"
+
+
+@pytest.mark.skipif(autostart.os.name != "nt", reason="needs Windows' own conversion")
+def test_our_task_is_ours_when_schtasks_cannot_spell_the_path(
+    appdata, tmp_path, monkeypatch, schtasks
+):
+    """schtasks prints in the console's old character set: a Japanese name on an English Windows
+    came back as "??", so our own entry looked like another copy's and could not be removed."""
+    home = tmp_path / "\u7530\u4e2d \u0101"
+    home.mkdir()
+    monkeypatch.setenv("CHATFORGE_HOME", str(home))
+    autostart.enable(["pythonw.exe", "-m", "chatforge", "--hidden"])
+    printed = autostart._as_schtasks_prints(schtasks.task_xml)
+    if printed == schtasks.task_xml:
+        pytest.skip("this PC's character set has these letters")
+    schtasks.task_xml = printed
+    status = autostart.status()
+    assert status.enabled and not status.foreign and status.path == home / "ChatForge.vbs"
+    assert autostart.installer_plan(asked=True, wanted=True) == "on"
+    assert autostart.disable(own_install_only=True).detail == "removed"
+    assert schtasks.task_xml is None
+
+
+def test_another_copy_schtasks_cannot_spell_is_not_taken_for_gone(appdata, tmp_path, schtasks):
+    schtasks.task_xml = WINDOWS_EXPORT.replace("{script}", r"C:\Users\??\ChatForge\ChatForge.vbs")
+    assert autostart.installer_plan(asked=False, wanted=False) == "other"
+    with pytest.raises(autostart.AutostartError):
+        autostart.enable(["pythonw.exe", "-m", "chatforge", "--hidden"])
+    assert "/Create" not in schtasks.verbs()

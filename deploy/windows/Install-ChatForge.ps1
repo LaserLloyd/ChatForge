@@ -24,7 +24,7 @@
 .PARAMETER Ref             Branch or tag to download (default main).
 .PARAMETER Yes             Ask nothing: start at sign-in on a first install, keep the earlier answer on an upgrade.
 .PARAMETER Autostart       Start at sign-in, whatever was answered before.
-.PARAMETER NoAutostart     Do not ask and do not register the sign-in entry (recorded as "no", so the app does not ask either).
+.PARAMETER NoAutostart     Do not start at sign-in (recorded as "no", so the app does not ask either).
 .PARAMETER NoLaunch        Do not open ChatForge at the end.
 .PARAMETER NoShortcuts     Do not create Start Menu / Desktop shortcuts.
 .PARAMETER NoDesktopIcon    Create the Start Menu shortcut only.
@@ -80,7 +80,7 @@ function Get-Download([string]$url, [string]$dest) {
   $last = $null
   foreach ($attempt in 1..3) {
     try {
-      if (Test-Path $dest) { Remove-Item $dest -Force }
+      if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
       Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing
       return
     } catch {
@@ -106,25 +106,36 @@ function Test-Sha256([string]$path, [string]$expected) {
   return ((Get-FileSha256 $path) -eq $expected.ToLowerInvariant())
 }
 
+function Set-Utf8Output([bool]$on) {
+  # uv (and Python with -X utf8) print UTF-8, but PowerShell 5.1 reads a program's output in the console's old
+  # character set: a Python under C:\Users\Zo<e with dots> came back as a path that does not exist.
+  try {
+    if ($on) { $script:OldEncoding = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false }
+    elseif ($script:OldEncoding) { [Console]::OutputEncoding = $script:OldEncoding }
+  } catch { }   # no console at all
+}
+
 function Invoke-Native([string]$exe, [string[]]$arguments, [switch]$Quiet) {
   # Runs a program, returns its exit code; output is shown unless -Quiet.
   # (A native tool's stderr is not an error to PowerShell 5.1; only the exit code is.)
   $prev = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
+  Set-Utf8Output $true
   try {
     if ($Quiet) { & $exe @arguments *> $null } else { & $exe @arguments 2>&1 | ForEach-Object { Write-Host ('      ' + $_) } }
     return $LASTEXITCODE
-  } finally { $ErrorActionPreference = $prev }
+  } finally { Set-Utf8Output $false; $ErrorActionPreference = $prev }
 }
 
 function Get-NativeOutput([string]$exe, [string[]]$arguments) {
   $prev = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
+  Set-Utf8Output $true
   try {
     $out = & $exe @arguments 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     return (($out | Out-String).Trim())
-  } catch { return $null } finally { $ErrorActionPreference = $prev }
+  } catch { return $null } finally { Set-Utf8Output $false; $ErrorActionPreference = $prev }
 }
 
 function Select-InstallProcesses([string]$dir, $all, [uint32]$self) {
@@ -164,11 +175,20 @@ function Test-ChatForgeApp([string]$dir) {
   return [bool](Select-String -LiteralPath $toml -Pattern '^name\s*=\s*"chatforge"' -Quiet)
 }
 
+# Whether install.json in a folder is ChatForge's own and about this folder (other programs use that name too).
+function Test-InstallRecord([string]$dir) {
+  $info = Join-Path $dir 'install.json'
+  if (-not (Test-Path -LiteralPath $info -PathType Leaf)) { return $false }
+  try {
+    $where = (Get-Content -LiteralPath $info -Raw -Encoding UTF8 | ConvertFrom-Json).install_dir
+    return ($where -and ([IO.Path]::GetFullPath($where).TrimEnd('\') -ieq [IO.Path]::GetFullPath($dir).TrimEnd('\')))
+  } catch { return $false }
+}
+
 # An earlier install, finished or not: it has our install.json (written before anything else), or, from an
 # installer that wrote it last, the app itself.
 function Test-EarlierInstall([string]$dir) {
-  $info = Join-Path $dir 'install.json'
-  if ((Test-Path -LiteralPath $info -PathType Leaf) -and (Select-String -LiteralPath $info -Pattern 'install_dir' -SimpleMatch -Quiet)) { return $true }
+  if (Test-InstallRecord $dir) { return $true }
   return (Test-ChatForgeApp (Join-Path $dir 'app'))
 }
 
@@ -201,9 +221,9 @@ function Install-PrivateUv {
   if (-not (Test-Sha256 $zip $UvSha256)) { Fail 'The downloaded uv file does not match its published SHA-256 checksum, so it was not used. Try again; if it keeps happening, something on this network is changing downloads, so use another one.' }
   $out = Join-Path $TempDir 'uv'
   Expand-Archive -LiteralPath $zip -DestinationPath $out -Force
-  $found = Get-ChildItem -Path $out -Recurse -Filter 'uv.exe' | Select-Object -First 1
+  $found = Get-ChildItem -LiteralPath $out -Recurse -Filter 'uv.exe' | Select-Object -First 1
   if (-not $found) { Fail 'uv.exe was not in the downloaded archive.' }
-  Copy-Item $found.FullName (Join-Path $ToolsDir 'uv.exe') -Force
+  Copy-Item -LiteralPath $found.FullName (Join-Path $ToolsDir 'uv.exe') -Force
   Note 'Checked the SHA-256 of the download before using it.'
   return (Join-Path $ToolsDir 'uv.exe')
 }
@@ -255,13 +275,13 @@ function New-Shortcut([string]$lnk, [string]$target, [string]$arguments, [string
 }
 
 function Get-AutostartStep([string]$plan, [bool]$wantOn, [bool]$wantOff, [bool]$yes, [bool]$canAsk) {
-  # What step 7 does: keep, on, off, ask or skip. $plan is the app's word for how things are ("chatforge
-  # autostart plan"). An answer given before is kept, also a task switched off in Task Scheduler; only an
-  # explicit -Autostart or -NoAutostart changes it.
-  if ($wantOff) { if ($plan -eq 'on' -or $plan -eq 'other') { return 'keep' } else { return 'off' } }
+  # What step 7 does: keep, on, off (only remember "no"), stop (switch it off), ask or skip. $plan is the app's
+  # word for how things are ("chatforge autostart plan"). An answer given before is kept, also a task switched
+  # off in Task Scheduler; only an explicit -Autostart or -NoAutostart changes it, and never another copy's.
+  if ($wantOff) { if ($plan -eq 'on') { return 'stop' } elseif ($plan -eq 'other') { return 'keep' } else { return 'off' } }
   if ($plan -eq 'on' -or $plan -eq 'other') { return 'keep' }
   if ($wantOn) { return 'on' }
-  if ($plan -eq 'disabled' -or $plan -eq 'declined') { return 'keep' }
+  if ($plan -ne 'ask') { return 'keep' }   # disabled, declined, or unknown
   if ($yes) { return 'on' }
   if ($canAsk) { return 'ask' }
   return 'skip'
@@ -317,7 +337,7 @@ if (-not (Test-EarlierInstall $InstallDir)) {
   try { @{ state = 'installing'; install_dir = $InstallDir } | ConvertTo-Json | Set-Content -LiteralPath $infoFile -Encoding UTF8 } catch { }
 }
 $Transcript = Join-Path $LogDir ('install-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
-try { Start-Transcript -Path $Transcript | Out-Null } catch { $Transcript = $null }
+try { Start-Transcript -LiteralPath $Transcript | Out-Null } catch { $Transcript = $null }
 
 $exitCode = 0
 try {
@@ -359,9 +379,9 @@ try {
   if (-not $ForceDownloadUv) {
     $cmd = Get-Command uv -ErrorAction SilentlyContinue
     if ($cmd) { $uv = $cmd.Source }
-    elseif (Test-Path (Join-Path $env:USERPROFILE '.local\bin\uv.exe')) { $uv = Join-Path $env:USERPROFILE '.local\bin\uv.exe' }
+    elseif (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.local\bin\uv.exe')) { $uv = Join-Path $env:USERPROFILE '.local\bin\uv.exe' }
   }
-  if (-not $uv -and (Test-Path $private)) {
+  if (-not $uv -and (Test-Path -LiteralPath $private)) {
     $have = Get-NativeOutput $private @('--version')
     if ($have -and $have -match [regex]::Escape($UvVersion)) { $uv = $private }
   }
@@ -375,7 +395,7 @@ try {
       Note 'Trying winget instead ...'
       [void](Invoke-Native $winget.Source @('install', '--id', 'astral-sh.uv', '-e', '--scope', 'user', '--accept-source-agreements', '--accept-package-agreements'))
       $cmd = Get-Command uv -ErrorAction SilentlyContinue
-      if ($cmd) { $uv = $cmd.Source } elseif (Test-Path (Join-Path $env:USERPROFILE '.local\bin\uv.exe')) { $uv = Join-Path $env:USERPROFILE '.local\bin\uv.exe' }
+      if ($cmd) { $uv = $cmd.Source } elseif (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.local\bin\uv.exe')) { $uv = Join-Path $env:USERPROFILE '.local\bin\uv.exe' }
       if (-not $uv) { Fail 'uv could not be installed (neither the direct download nor winget worked).' }
     }
   }
@@ -425,14 +445,14 @@ try {
   Step 4 'Putting the app in place'
   if (-not $SourceDir) {
     foreach ($candidate in @((Join-Path $ScriptDir '..\..\app'), (Join-Path $ScriptDir '..\..'), (Join-Path $ScriptDir 'app'))) {
-      if (Test-Path (Join-Path $candidate 'pyproject.toml')) { $SourceDir = (Resolve-Path $candidate).Path; break }
+      if (Test-Path -LiteralPath (Join-Path $candidate 'pyproject.toml')) { $SourceDir = (Resolve-Path -LiteralPath $candidate).ProviderPath; break }
     }
   }
   $source = $SourceDir
   $sourceNote = ''
   if ($source) {
-    if (-not (Test-Path (Join-Path $source 'pyproject.toml'))) { Fail "-SourceDir $source has no pyproject.toml; it is not a ChatForge folder." }
-    $source = (Resolve-Path $source).Path
+    if (-not (Test-Path -LiteralPath (Join-Path $source 'pyproject.toml'))) { Fail "-SourceDir $source has no pyproject.toml; it is not a ChatForge folder." }
+    $source = (Resolve-Path -LiteralPath $source).ProviderPath
     $sourceNote = "copied from $source"
   } else {
     New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
@@ -441,15 +461,15 @@ try {
     if ($git) {
       Note "Downloading ChatForge ($Ref) with git ..."
       $code = Invoke-Native $git.Source @('clone', '--depth', '1', '--branch', $Ref, "$Repo.git", $cloned) -Quiet
-      if ($code -eq 0 -and (Test-Path (Join-Path $cloned 'pyproject.toml'))) { $source = $cloned; $sourceNote = "git clone of $Repo ($Ref)" }
+      if ($code -eq 0 -and (Test-Path -LiteralPath (Join-Path $cloned 'pyproject.toml'))) { $source = $cloned; $sourceNote = "git clone of $Repo ($Ref)" }
     }
     if (-not $source) {
       Note "Downloading ChatForge ($Ref) from github.com ..."
       $zip = Join-Path $TempDir 'app.zip'
       Get-Download "$Repo/archive/$Ref.zip" $zip
       Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $TempDir 'zip') -Force
-      $top = Get-ChildItem -Path (Join-Path $TempDir 'zip') -Directory | Select-Object -First 1
-      if (-not $top -or -not (Test-Path (Join-Path $top.FullName 'pyproject.toml'))) { Fail 'The downloaded archive is not a ChatForge source tree.' }
+      $top = Get-ChildItem -LiteralPath (Join-Path $TempDir 'zip') -Directory | Select-Object -First 1
+      if (-not $top -or -not (Test-Path -LiteralPath (Join-Path $top.FullName 'pyproject.toml'))) { Fail 'The downloaded archive is not a ChatForge source tree.' }
       $source = $top.FullName
       $sourceNote = "source archive of $Repo ($Ref)"
     }
@@ -467,9 +487,9 @@ try {
       '/XF', '*.pyc') -Quiet
     if ($rc -ge 8) { Fail "Copying the app failed (robocopy exit code $rc). Close programs that may be using files in $AppDir (an antivirus scan, an editor, a terminal opened there), then run the installer again." }
   }
-  if (-not (Test-Path (Join-Path $AppDir 'pyproject.toml'))) { Fail 'The app folder is empty after copying.' }
+  if (-not (Test-Path -LiteralPath (Join-Path $AppDir 'pyproject.toml'))) { Fail 'The app folder is empty after copying.' }
   $version = '0.0.0'
-  $m = Select-String -Path (Join-Path $AppDir 'pyproject.toml') -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+  $m = Select-String -LiteralPath (Join-Path $AppDir 'pyproject.toml') -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
   if ($m) { $version = $m.Matches[0].Groups[1].Value }
   Note "ChatForge $version, $sourceNote"
 
@@ -536,13 +556,13 @@ try {
   $unDir = Join-Path $InstallDir 'uninstall'
   New-Item -ItemType Directory -Force -Path $unDir | Out-Null
   $unPs1 = Join-Path $ScriptDir 'Uninstall-ChatForge.ps1'
-  if (-not (Test-Path $unPs1)) { $unPs1 = Join-Path $AppDir 'deploy\windows\Uninstall-ChatForge.ps1' }
+  if (-not (Test-Path -LiteralPath $unPs1)) { $unPs1 = Join-Path $AppDir 'deploy\windows\Uninstall-ChatForge.ps1' }
   $unBat = Join-Path $AppDir 'Uninstall ChatForge.bat'
-  if (Test-Path $unPs1) { Copy-Item $unPs1 (Join-Path $unDir 'Uninstall-ChatForge.ps1') -Force }
-  if (Test-Path $unBat) { Copy-Item $unBat (Join-Path $unDir 'Uninstall ChatForge.bat') -Force }
+  if (Test-Path -LiteralPath $unPs1) { Copy-Item -LiteralPath $unPs1 (Join-Path $unDir 'Uninstall-ChatForge.ps1') -Force }
+  if (Test-Path -LiteralPath $unBat) { Copy-Item -LiteralPath $unBat (Join-Path $unDir 'Uninstall ChatForge.bat') -Force }
   $uninstallCmd = Join-Path $unDir 'Uninstall ChatForge.bat'
   $regPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$UninstallKeyName"
-  if (Test-Path $uninstallCmd) {
+  if (Test-Path -LiteralPath $uninstallCmd) {
     New-Item -Path $regPath -Force | Out-Null
     $props = @{
       DisplayName     = 'ChatForge'
@@ -555,7 +575,7 @@ try {
       NoModify        = 1
       NoRepair        = 1
     }
-    if (Test-Path $icon) { $props['DisplayIcon'] = $icon }
+    if (Test-Path -LiteralPath $icon) { $props['DisplayIcon'] = $icon }
     foreach ($k in $props.Keys) { New-ItemProperty -Path $regPath -Name $k -Value $props[$k] -Force | Out-Null }
     Note "Added ChatForge to Settings > Apps > Installed apps."
   }
@@ -564,7 +584,7 @@ try {
   Step 7 'Start with Windows?'
   $autostartEnabled = $false
   $plan = Get-NativeOutput $venvPy @('-I', '-m', 'chatforge', 'autostart', 'plan')
-  if (-not $plan) { $plan = 'ask' }
+  if (-not $plan) { $plan = 'unknown' }
   $step = Get-AutostartStep $plan ([bool]$Autostart) ([bool]$NoAutostart) ([bool]$Yes) (Test-Interactive)
   if ($step -eq 'ask') {
     $reply = Read-Host '      Start ChatForge automatically when you sign in to Windows? [Y/n]'
@@ -574,11 +594,15 @@ try {
     if ($plan -eq 'on') { $autostartEnabled = $true; Note 'ChatForge already starts when you sign in; leaving that as it is.' }
     elseif ($plan -eq 'other') { Note 'Another copy of ChatForge has the sign-in entry on this PC; leaving that as it is.' }
     elseif ($plan -eq 'disabled') { Note 'You switched starting at sign-in off in Task Scheduler; leaving that as it is.' }
-    else { Note 'You chose before not to start ChatForge at sign-in; keeping that.' }
+    elseif ($plan -eq 'declined') { Note 'You chose before not to start ChatForge at sign-in; keeping that.' }
+    else { Note 'Your earlier answer could not be read, so nothing is changed.' }
     if ($plan -ne 'on') { Note 'To change it: "Start at login" in the tray menu or in Settings > General.' }
   } elseif ($step -eq 'on') {
-    $code = Invoke-Native $venvPy @('-I', '-m', 'chatforge', 'autostart', 'enable')
+    $code = Invoke-Native $venvPy @('-I', '-X', 'utf8', '-m', 'chatforge', 'autostart', 'enable')
     if ($code -eq 0) { $autostartEnabled = $true } else { Warn 'Could not register the sign-in entry. You can try again from the tray menu.' }
+  } elseif ($step -eq 'stop') {
+    $code = Invoke-Native $venvPy @('-I', '-X', 'utf8', '-m', 'chatforge', 'autostart', 'disable')
+    if ($code -eq 0) { Note 'ChatForge no longer starts when you sign in.' } else { $autostartEnabled = $true; Warn 'Could not switch off starting at sign-in. You can do it in the tray menu.' }
   } elseif ($step -eq 'off') {
     Note 'OK, ChatForge will only start when you open it. You can turn it on later in the tray menu.'
     # --record-only: remember "asked: no" so the app does not ask again, and change nothing in Windows.
@@ -597,7 +621,11 @@ try {
   if (-not $NoLaunch) {
     Say ''
     Say 'Opening ChatForge ...'
-    $app = Start-Process -FilePath $venvPyw -ArgumentList @('-P', '-m', 'chatforge', '--show') -WorkingDirectory $AppDir -PassThru
+    # .NET directly: Start-Process reads "[" in a folder name as a wildcard.
+    $start = New-Object Diagnostics.ProcessStartInfo $venvPyw, '-P -m chatforge --show'
+    $start.WorkingDirectory = $AppDir
+    $start.UseShellExecute = $false
+    $app = [Diagnostics.Process]::Start($start)
     # It has no console, so look whether it stayed up (exit code 0: a running copy was brought forward).
     if ($app.WaitForExit(6000) -and $app.ExitCode -ne 0) {
       $data = if ($env:CHATFORGE_HOME) { $env:CHATFORGE_HOME } else { Join-Path $env:LOCALAPPDATA 'ChatForge' }
@@ -624,7 +652,7 @@ catch {
   Write-Host '  Your settings, chats and models were not touched. Run the installer again; it picks up where it stopped.'
 }
 finally {
-  if (Test-Path $TempDir) { Remove-Item $TempDir -Recurse -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $TempDir) { Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue }
   try { Stop-Transcript | Out-Null } catch { }
   try { $script:OnlyOne.ReleaseMutex() } catch { }
 }

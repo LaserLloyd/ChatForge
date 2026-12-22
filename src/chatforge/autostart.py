@@ -396,16 +396,42 @@ def _same_path(a: Path, b: Path) -> bool:
         return False
 
 
+def _as_schtasks_prints(text: str) -> str:
+    """``text`` the way schtasks writes it: in the console's old character set, where a
+    character that is not in it becomes ``?`` or a look-alike."""
+    if not _is_windows() or os.name != "nt" or text.isascii():
+        return text
+    import ctypes
+
+    convert = ctypes.windll.kernel32.WideCharToMultiByte
+    oem = 1  # CP_OEMCP
+    size = convert(oem, 0, text, len(text), None, 0, None, None)
+    buffer = ctypes.create_string_buffer(size)
+    convert(oem, 0, text, len(text), buffer, size, None, None)
+    return buffer.raw.decode("oem", errors="replace")
+
+
+def _is_our_script(script: Path, home: Path | None) -> bool:
+    """Whether a task's script is this data folder's, also when schtasks could not spell its
+    path (a Japanese user name on an English Windows)."""
+    ours = task_script(home)
+    if _same_path(script, ours):
+        return True
+    spelled = _as_schtasks_prints(str(ours))
+    return spelled != str(ours) and os.path.normcase(spelled) == os.path.normcase(str(script))
+
+
 def _is_foreign_task(task: TaskInfo, home: Path | None) -> bool:
     """Whether ``task`` starts something other than the ChatForge with ``home``: another copy,
     or whatever a hand-made task with our name runs."""
     script = task.script
-    return script is None or not _same_path(script, task_script(home))
+    return script is None or not _is_our_script(script, home)
 
 
 def _starts_nothing(task: TaskInfo) -> bool:
-    """A task whose script is gone, with the copy that made it: free to be replaced."""
-    return task.script is not None and not task.script.is_file()
+    """A task whose script is gone, with the copy that made it: free to be replaced. (A path
+    with a ``?`` was not spelled out by schtasks: it may well be there.)"""
+    return task.script is not None and "?" not in str(task.script) and not task.script.is_file()
 
 
 def _is_foreign_shim(shim: Path, home: Path | None) -> bool:
@@ -673,6 +699,8 @@ def status() -> AutostartStatus:
     if task is not None and task.enabled:
         script = task.script
         foreign = _is_foreign_task(task, None)
+        if not foreign:
+            script = task_script()  # the same one, spelled right
         if foreign and script is not None:
             notes.append(f"it starts another copy of ChatForge ({script.parent})")
         if script is None:

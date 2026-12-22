@@ -279,3 +279,19 @@ def test_autostart_plan_uses_the_recorded_answer_and_writes_nothing(
     assert cli.main(["autostart", "disable", "--record-only"]) == 0
     assert cli.main(["autostart", "plan"]) == 0
     assert seen == [{"asked": False, "wanted": False}, {"asked": True, "wanted": False}]
+
+
+def test_a_recorded_no_counts_although_another_setting_is_wrong(
+    monkeypatch, chatforge_home: Path, capsys
+) -> None:
+    """The plan became "ask", and --yes made that a yes."""
+    monkeypatch.setattr(autostart, "query_task", lambda: None)
+    config = chatforge_home / "config.toml"
+    config.write_text(
+        "schema_version = 5\n[local]\ndevice = 7\n[startup]\nautostart_asked = true\n", "utf-8"
+    )
+    assert cli.main(["autostart", "plan"]) == 0
+    assert capsys.readouterr().out.strip() == "declined"
+    config.write_text("this is [ no toml", "utf-8")
+    assert cli.main(["autostart", "plan"]) == 0
+    assert capsys.readouterr().out.strip() == "unknown"

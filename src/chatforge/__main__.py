@@ -45,7 +45,7 @@ def _parser() -> argparse.ArgumentParser:
     auto.add_argument(
         "action",
         choices=["enable", "disable", "status", "plan"],
-        help="plan: one word for the installer (on, other, disabled, declined or ask)",
+        help="plan: one word for the installer (on, other, disabled, declined, ask or unknown)",
     )
     auto.add_argument(
         "--no-record",
@@ -133,18 +133,20 @@ def _autostart_plan() -> str:
     """:func:`chatforge.autostart.installer_plan` with the recorded answer. Changes nothing, and
     does not create a settings file."""
     from chatforge import autostart
-    from chatforge.config import read_config
+    from chatforge.config import read_startup
     from chatforge.paths import Paths
 
     asked = wanted = False
+    unknown = False
     try:
         paths = Paths.default()
         if paths.config_file.exists():
-            startup = read_config(paths).startup
-            asked, wanted = startup.autostart_asked, startup.autostart
-    except Exception as exc:  # noqa: BLE001 - an unreadable answer is no answer
+            asked, wanted = read_startup(paths)
+    except Exception as exc:  # noqa: BLE001 - the answer may be a "no": do not guess
         print(f"note: could not read the recorded answer: {exc}", file=sys.stderr)
-    return autostart.installer_plan(asked=asked, wanted=wanted)
+        unknown = True
+    plan = autostart.installer_plan(asked=asked, wanted=wanted)
+    return "unknown" if unknown and plan == "ask" else plan
 
 
 def _remember_autostart_answer(want: bool) -> None:

@@ -5,6 +5,7 @@ by the CI "windows-installer" job, which needs a network."""
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -265,11 +266,16 @@ def _uninstall(tmp_path: Path, inst: Path) -> subprocess.CompletedProcess:
 
 
 def _fake_install(inst: Path) -> None:
-    (inst / "app" / "src").mkdir(parents=True)
+    (inst / "app" / "src").mkdir(parents=True, exist_ok=True)
     (inst / "app" / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
     (inst / "tools").mkdir()
     (inst / "tools" / "uv.exe").write_bytes(b"MZ")
-    (inst / "install.json").write_text("{}", encoding="utf-8")
+    _record(inst)
+
+
+def _record(inst: Path) -> None:
+    text = json.dumps({"install_dir": str(inst)}, ensure_ascii=False)
+    (inst / "install.json").write_text(text, encoding="utf-8")
 
 
 @windows_ps
@@ -404,7 +410,13 @@ def test_the_ci_autostart_probe_resets_the_exit_code() -> None:
 
 
 def _conflicts(inst: Path) -> list[str]:
-    names = ["Test-ChatForgeApp", "Test-EarlierInstall", "Get-ForeignItems", "Get-Conflicts"]
+    names = [
+        "Test-ChatForgeApp",
+        "Test-InstallRecord",
+        "Test-EarlierInstall",
+        "Get-ForeignItems",
+        "Get-Conflicts",
+    ]
     body = f"@(Get-Conflicts '{inst}') -join '|'"
     got = _run_ps_functions(WIN / "Install-ChatForge.ps1", names, body)
     return sorted(x for x in got.split("|") if x)
@@ -500,7 +512,8 @@ def test_the_installers_no_changes_nothing_in_windows() -> None:
     """ "n" ran `autostart disable`, which deleted the start-at-login entry of another copy."""
     text = (WIN / "Install-ChatForge.ps1").read_text(encoding="ascii")
     calls = [ln for ln in text.splitlines() if "'autostart', 'disable'" in ln]
-    assert len(calls) == 1 and all("'--record-only'" in ln for ln in calls)
+    # The other one switches off this copy's own entry, on an explicit -NoAutostart.
+    assert ["'--record-only'" in ln for ln in calls] == [False, True]
 
 
 def _bat(folder: Path, name: str, *args: str) -> subprocess.CompletedProcess:
@@ -594,7 +607,10 @@ def test_an_earlier_answer_about_signing_in_survives_an_upgrade() -> None:
         ("declined", 1, 0, 0, 1): "on",
         ("disabled", 0, 1, 0, 1): "off",
         ("on", 0, 0, 1, 1): "keep",
-        ("on", 0, 1, 0, 1): "keep",
+        ("on", 0, 1, 0, 1): "stop",  # it said "do not start when you sign in"
+        ("other", 0, 1, 0, 1): "keep",
+        ("unknown", 0, 0, 1, 1): "keep",
+        ("unknown", 1, 0, 0, 1): "on",
         ("other", 1, 0, 1, 1): "keep",
     }
     body = ";".join(
@@ -603,3 +619,55 @@ def test_an_earlier_answer_about_signing_in_survives_an_upgrade() -> None:
     )
     got = _run_ps_functions(WIN / "Install-ChatForge.ps1", ["Get-AutostartStep"], body)
     assert dict(zip(cases, got.split(), strict=True)) == cases
+
+
+@windows_ps
+def test_a_path_printed_by_uv_survives_whatever_the_console_uses(tmp_path: Path) -> None:
+    """Python in C:\\Users\\Zoë: PowerShell read uv's UTF-8 in the console's character set, and
+    the install failed with "No interpreter found"."""
+    exe = sys.executable.replace("'", "''")
+    code = "import sys;sys.stdout.buffer.write(b'C:/Users/Zo\\xc3\\xab \\xe7\\x94\\xb0')"
+    body = (
+        "try{[Console]::OutputEncoding=[Text.Encoding]::GetEncoding(437)}catch{};"
+        f"$got = Get-NativeOutput '{exe}' @('-c', \"{code}\");"
+        "$want = 'C:/Users/Zo' + [char]0xEB + ' ' + [char]0x7530;"
+        '"$($got -ceq $want) $([Console]::OutputEncoding.CodePage)"'
+    )
+    names = ["Set-Utf8Output", "Get-NativeOutput"]
+    got = _run_ps_functions(WIN / "Install-ChatForge.ps1", names, body)
+    assert got.split()[0] == "True"
+
+
+@windows_ps
+def test_somebody_elses_install_json_proves_nothing(tmp_path: Path) -> None:
+    """Unpacked in Downloads next to another program's install.json: Downloads itself was taken
+    for the install folder, and its app, tools and logs folders were deleted."""
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "theirs.log").write_text("x", encoding="utf-8")
+    for text in ("{}", '{"install_dir": "C:\\\\Elsewhere"}', "not json"):
+        (tmp_path / "install.json").write_text(text, encoding="utf-8")
+        assert _conflicts(tmp_path) == ["logs"], text
+        out = _uninstall(tmp_path, tmp_path)
+        assert (tmp_path / "logs" / "theirs.log").is_file(), out.stdout
+
+
+@windows_ps
+def test_the_unpacked_zip_does_not_take_its_parent_for_the_install(tmp_path: Path) -> None:
+    (tmp_path / "install.json").write_text("{}", encoding="utf-8")
+    here = tmp_path / "ChatForge-0.3.0"
+    here.mkdir()
+    assert "InstallDir" not in _args(_bat(here, "Uninstall ChatForge.bat", "--yes"))
+
+
+@windows_ps
+def test_square_brackets_in_a_folder_name_are_only_a_name(tmp_path: Path) -> None:
+    inst = tmp_path / "ChatForge [new]"
+    inst.mkdir()
+    _fake_install(inst)
+    assert _conflicts(inst) == []
+    out = _uninstall(tmp_path, inst)
+    assert out.returncode == 0 and not inst.exists(), out.stdout + out.stderr
+    for name in ("Install-ChatForge.ps1", "Uninstall-ChatForge.ps1"):
+        text = (WIN / name).read_text(encoding="ascii")
+        loose = re.findall(r"^.*(?:Test-Path|Resolve-Path) (?!-LiteralPath|\$reg).*$", text, re.M)
+        assert not loose, name
