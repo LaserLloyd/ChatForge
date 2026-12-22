@@ -624,7 +624,7 @@ try {
     # .NET directly: Start-Process reads "[" in a folder name as a wildcard.
     $start = New-Object Diagnostics.ProcessStartInfo $venvPyw, '-P -m chatforge --show'
     $start.WorkingDirectory = $AppDir
-    $start.UseShellExecute = $false
+    $start.UseShellExecute = $true   # else the app keeps our output open, and whoever reads it waits
     $app = [Diagnostics.Process]::Start($start)
     # It has no console, so look whether it stayed up (exit code 0: a running copy was brought forward).
     if ($app.WaitForExit(6000) -and $app.ExitCode -ne 0) {

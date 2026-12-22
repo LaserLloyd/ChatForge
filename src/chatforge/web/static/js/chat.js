@@ -1252,6 +1252,10 @@ async function send(text, { showUser = true, files = [], action = null } = {}) {
   text = String(text || '').trim();
   files = files.map(fileView);
   if ((!text && !files.length) || S.busy) return;
+  // Typed and sent while the window was still starting: the chat that boot() puts on screen
+  // would replace the message (it was answered, but nobody saw it).
+  await booted;
+  if (S.busy) return;
   if (text.length > maxChars()) { toast(`Message is longer than ${maxChars().toLocaleString()} characters.`); return; }
   S.busy = true; S.reqId = null; S.stopping = false; S.lastText = text; S.lastFiles = files; S.retryRegen = false;
   S.lastAction = action; S.failedRow = null; S.started = null; S.setupDone = false;
@@ -1267,6 +1271,9 @@ async function send(text, { showUser = true, files = [], action = null } = {}) {
     : ids.length ? await api.call('send_message', text, ids) : await api.call('send_message', text);
   adoptRequest(r, mine, 'Could not send the message.');
 }
+
+let bootDone;
+const booted = new Promise((resolve) => { bootDone = resolve; });
 
 /** Regenerate: ask again for a new reply to the latest message. The old reply is hidden
  *  meanwhile; it is removed when the new one is done, and shown again if the new one fails
@@ -2671,7 +2678,7 @@ async function boot() {
   $('input').focus();
 }
 
-boot();
+boot().finally(bootDone);
 
 // Debug hook for the browser console when running against dev-mock.js.
 window.__chat = { S, send, showKeyCard, renderConversation };
