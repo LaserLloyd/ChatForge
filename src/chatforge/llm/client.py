@@ -29,6 +29,7 @@ from chatforge.llm.errors import (
     is_loopback_url,
     join_url,
     normalize_base_url,
+    not_a_stream_error,
     status_error,
     transport_error,
 )
@@ -191,15 +192,13 @@ class OpenAICompatClient:
         try:
             resp = await self._http.get(url, headers=self._headers(sse=False))
         except httpx.HTTPError as e:
-            raise transport_error(
-                e, url, local=self._local, read_timeout=self.timeouts.stall_s
-            ) from e
+            raise self._transport_error(e, url, self.timeouts.stall_s) from e
         if resp.status_code in (404, 405):
             return []
         payload = decode_lenient(resp.content)
         if isinstance(payload, dict):
             self.quirks.check_payload(payload)
-        if resp.status_code >= 400:
+        if resp.status_code >= 300:
             raise status_error(
                 resp.status_code,
                 payload,
@@ -272,7 +271,7 @@ class OpenAICompatClient:
                 for ev in self._handle_chunk(data, st, splitter):
                     yield ev
             if not saw_sse:
-                for ev in self._handle_non_sse("\n".join(non_sse), st, splitter):
+                for ev in self._handle_non_sse("\n".join(non_sse), url, st, splitter):
                     yield ev
             for channel, text in splitter.flush():
                 yield ContentDelta(text) if channel == "content" else ReasoningDelta(text)
@@ -285,11 +284,20 @@ class OpenAICompatClient:
 
     # -- plumbing ---------------------------------------------------------- #
 
+    def _transport_error(self, e: BaseException, url: str, read_timeout: float) -> LLMError:
+        return transport_error(
+            e,
+            url,
+            local=self._local,
+            read_timeout=read_timeout,
+            own_runtime=self.quirks.name == "ovms",
+        )
+
     async def _pump(self, request: httpx.Request, queue: asyncio.Queue) -> None:
         resp: httpx.Response | None = None
         try:
             resp = await self._http.send(request, stream=True)
-            if resp.status_code >= 400:
+            if resp.status_code >= 300:  # a redirect is not followed (it would take the key along)
                 raw = await resp.aread()
                 queue.put_nowait(("error_body", (resp.status_code, resp.headers, raw)))
                 return
@@ -338,7 +346,7 @@ class OpenAICompatClient:
             if isinstance(val, LLMError):
                 raise val
             if isinstance(val, httpx.HTTPError):
-                raise transport_error(val, url, local=self._local, read_timeout=stall) from val
+                raise self._transport_error(val, url, stall) from val
             raise LLMError(
                 "The connection to the provider failed",
                 code="unreachable",
@@ -386,7 +394,7 @@ class OpenAICompatClient:
         return events
 
     def _handle_non_sse(
-        self, text: str, st: _StreamState, splitter: StreamSplitter
+        self, text: str, url: str, st: _StreamState, splitter: StreamSplitter
     ) -> list[StreamEvent]:
         """A 200 without SSE framing: a provider error body (MiniMax ``base_resp``),
         or a server that ignored ``stream: true`` and sent a whole completion."""
@@ -406,12 +414,7 @@ class OpenAICompatClient:
                     msg = {**msg, "tool_calls": [{**c, "index": i} for i, c in enumerate(calls)]}
                     choice = {**choices[0], "message": msg}
                     return self._handle_chunk({**obj, "choices": [choice]}, st, splitter)
-        raise LLMError(
-            "The provider answered without a stream",
-            code="server",
-            hint="No SSE data in the 200 response. "
-            + (f"It said: {text[:200]}" if text else "The body was empty."),
-        )
+        raise not_a_stream_error(text, url)
 
     def _completed(self, st: _StreamState, t0: float) -> Completed:
         streamed_calls = _to_tool_calls(_merge_tool_call_deltas(st.tool_deltas))

@@ -94,6 +94,7 @@
 .tool + .tool { border-top: var(--stroke-hairline) solid var(--divider); }
 .tool > .ui-help { grid-column: 1 / -1; padding-inline-start: calc(var(--space-5) + var(--space-1)); }
 .tool > .ui-badge { justify-self: start; }
+.tool > .tool-act { justify-self: end; }
 
 /* The theme picker: a grid of radio cards. The swatch shows the theme's ground and accent. */
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-2); }

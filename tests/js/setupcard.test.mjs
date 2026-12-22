@@ -96,6 +96,24 @@ test('a failure shows the message and hint, and Try again', () => {
   assert.equal($(card, '.sc-title').textContent, 'Setup cancelled');
 });
 
+test('a start, cancel or Not now the app refuses says why instead of doing nothing', async () => {
+  const no = { ok: false, error: { code: 'server', message: 'The setup service is not available.', hint: 'Restart ChatForge.' } };
+  const api = stubApi({ setup_local_start: no, setup_local_dismiss: no });
+  const card = createSetupCard({ api });
+  let dismissed = 0;
+  card.onDismiss = () => { dismissed += 1; };
+  card.update(IDLE);
+  for (const label of ['Set up local AI', 'Not now']) {
+    card.update(IDLE);
+    assert.equal(visible($(card, '.sc-problem')), false);
+    [...card.node.querySelectorAll('button')].find((b) => b.textContent === label).click();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(visible($(card, '.sc-problem')), true, label);
+    assert.equal($(card, '.sc-problem').textContent, 'The setup service is not available. Restart ChatForge.');
+  }
+  assert.equal(dismissed, 0);
+});
+
 test('the alternatives call back into the popup; Not now is remembered', async () => {
   const api = stubApi();
   const seen = [];

@@ -988,3 +988,23 @@ test('vcredist null (not applicable) hides the Visual C++ row; false still warns
   $('rt-recheck').click();
   assert.ok(await until(() => $('rt-vc-help').hidden));
 });
+
+test('Settings opens on the tab it was asked for; a custom provider is not offered an environment variable', async () => {
+  window.__chatforge.emit({ type: 'settings.tab', tab: 'providers' });
+  assert.equal($('tab-providers').getAttribute('aria-selected'), 'true');
+  window.__chatforge.emit({ type: 'settings.tab', tab: 'nonsense' });
+  assert.equal($('tab-providers').getAttribute('aria-selected'), 'true');
+  // The bridge refuses api_key_env for a custom provider, so the form must not ask for one.
+  assert.equal($('add-env'), null);
+});
+
+test('Open documents folder calls the bridge; a refusal is shown', async () => {
+  const api = window.pywebview.api;
+  const orig = api.open_documents_folder;
+  let asked = 0;
+  api.open_documents_folder = async () => { asked += 1; return { ok: false, error: { code: 'server', message: 'The folder could not be opened.' } }; };
+  $('docs-open').click();
+  assert.ok(await until(() => toasts().some((t) => /could not be opened/.test(t.textContent))));
+  assert.equal(asked, 1);
+  api.open_documents_folder = orig;
+});

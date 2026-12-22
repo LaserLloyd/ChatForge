@@ -68,6 +68,8 @@ const S = {
   lastText: '',           // last text sent (for Retry)
   lastFiles: [],          // ...and the files sent with it: their ids stay valid after an error
   lastUserEl: null,
+  failedRow: null,        // your message whose reply failed: on screen, but not in the conversation
+  started: null,          // chat.start of the running request: {provider, model} it was sent to
   retryRegen: false,      // the last request was a Regenerate: Retry regenerates again
   regen: null,            // a running Regenerate: {old}, the reply it replaces (hidden meanwhile)
   ctxBefore: null,        // where the context divider was when this request started (for errors)
@@ -77,6 +79,7 @@ const S = {
   keyCard: null,
   setup: null,            // get_state.setup / setup.progress: the first-run cards' state
   setupCard: null,        // the "Set up local AI" card (kept, so progress repaints in place)
+  setupRow: null,         // the row it sits in when it was opened from an error in the chat
   menuOpen: false,
   unseen: 0,
   settingsOpeningUntil: 0,
@@ -779,6 +782,16 @@ function finalizeTurn(turn, meta) {
 
 // ===================================================================== errors ====
 
+/** Errors that mean the saved key is wrong: the key card can fix them on the spot. */
+const KEY_CODES = new Set(['auth', 'region_or_key']);
+
+/** The local model was asked and there is nothing installed to answer with. */
+function offerSetup(providerId) {
+  const s = S.setup;
+  return isLocalProvider(providerById(providerId)) && !!s
+    && (s.runtime_installed === false || s.model_installed === false);
+}
+
 function errorRow(err) {
   const message = err.message || 'Something went wrong.';
   const bubble = el('div', { class: 'bubble error-bubble', dir: 'auto', role: 'alert' }, [
@@ -791,13 +804,29 @@ function errorRow(err) {
     b.addEventListener('click', fn);
     actions.append(b);
   };
+  const providerId = err.provider || S.selected.provider;
+  const pending = !!(S.lastText || S.lastFiles.length || S.retryRegen);
+  const retryButton = () => btn('Retry', () => { row.remove(); retry(); });
   if (err.action === 'add_key') {
-    btn('Add key', () => { row.remove(); showKeyCard(S.selected.provider, S.lastText, S.lastFiles, S.lastAction); });
+    btn('Add key', () => {
+      row.remove();
+      // A Regenerate has its message on screen already: only the reply is asked for again.
+      if (S.retryRegen) showKeyCard(providerId, '', [], null, { retry: true });
+      else showKeyCard(providerId, S.lastText, S.lastFiles, S.lastAction);
+    });
+  } else if (offerSetup(providerId)) {
+    // Nothing to answer with yet: the setup card, right here, instead of a trip to Settings.
+    btn('Set up local AI', () => { row.remove(); showSetupRow(); });
+  } else if (KEY_CODES.has(err.code) && !isLocalProvider(providerById(providerId))) {
+    btn('Change key', () => { row.remove(); showKeyCard(providerId, '', [], null, { retry: true }); });
+    btn('Open settings', () => openSettings('providers'));
+    if (pending) retryButton();
   } else if (err.action === 'open_settings') {
-    btn('Open settings', openSettings);
-    if (S.lastText || S.lastFiles.length || S.retryRegen) btn('Retry', () => { row.remove(); retry(); });
-  } else if (err.action === 'retry') {
-    btn('Retry', () => { row.remove(); retry(); });
+    btn('Open settings', () => openSettings(isLocalProvider(providerById(providerId)) ? 'models' : 'providers'));
+    if (pending) retryButton();
+  } else {
+    if (err.code === 'context_overflow' && !S.retryRegen && pending) btn('Clear chat, keep my message', clearAndKeepMessage);
+    if (err.action === 'retry' || pending) retryButton();
   }
   // What went wrong, for the logs and for a bug report: quieter than Retry.
   const quiet = (label, title, fn) => {
@@ -820,13 +849,15 @@ function errorRow(err) {
 
 /** The error as plain text for a bug report: what it said, which model, when. */
 function errorDetails(err) {
-  const p = selectedProvider();
+  const providerId = err.provider || S.selected.provider;
+  const p = providerById(providerId);
+  const model = err.model || S.selected.model;
   return [
     'ChatForge error',
     err.message || 'Something went wrong.',
     err.hint || null,
     err.code ? `Code: ${err.code}` : null,
-    `Model: ${p ? p.display_name : (S.selected.provider || 'unknown')} / ${S.selected.model || 'unknown'}`,
+    `Model: ${p ? p.display_name : (providerId || 'unknown')} / ${model || 'unknown'}`,
     `Time: ${new Date().toISOString()}`,
   ].filter(Boolean).join('\n');
 }
@@ -838,7 +869,7 @@ function showError(err) {
 
 // =============================================================== key card flow ====
 
-function showKeyCard(providerId, pendingText, pendingFiles = [], pendingAction = null) {
+function showKeyCard(providerId, pendingText, pendingFiles = [], pendingAction = null, { retry: again = false } = {}) {
   closeKeyCard();
   const provider = providerById(providerId) || { id: providerId, display_name: providerId, region: null };
   // The key works (saved by the card, or in Settings while the card was open): close the
@@ -849,6 +880,7 @@ function showKeyCard(providerId, pendingText, pendingFiles = [], pendingAction =
     const files = kc.pendingFiles;
     closeKeyCard();
     await refreshProviders();
+    if (again) { retry(); return; }   // your message is still on screen: only the reply is missing
     const text = pendingText;
     const input = $('input');
     if (text && input.value.trim() === text) { input.value = ''; autosize(); }
@@ -1089,10 +1121,21 @@ async function attachLocalFiles(fileList, { pasted = false } = {}) {
   announceAttached(added);
 }
 
+/** A link or some text dropped outside the message box goes into the box. */
+function insertDropped(data) {
+  const text = data ? (data.getData('text/plain') || data.getData('text/uri-list') || '').trim() : '';
+  if (!text) return;
+  const input = $('input');
+  input.value = input.value ? `${input.value.replace(/\s+$/, '')} ${text}` : text;
+  autosize();
+  input.focus();
+}
+
 /** Drag-and-drop anywhere on the popup, and pasting files. */
 function wireAttachments() {
   $('attach').addEventListener('click', pickFiles);
   const zone = $('drop-zone');
+  const inTextField = (e) => !!(e.target && e.target.closest && e.target.closest('input, textarea'));
   const carriesFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
   // dragenter/dragleave fire for every element crossed: count them to know when the drag
   // has left the window.
@@ -1105,9 +1148,9 @@ function wireAttachments() {
   });
   // Without preventDefault on dragover the drop never comes, and WebView2 navigates to the file.
   document.addEventListener('dragover', (e) => {
-    if (!carriesFiles(e)) return;
+    if (!carriesFiles(e) && inTextField(e)) return;   // the box takes dropped text by itself
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
   });
   document.addEventListener('dragleave', (e) => {
     if (!carriesFiles(e)) return;
@@ -1115,7 +1158,12 @@ function wireAttachments() {
     if (!depth) zone.hidden = true;
   });
   document.addEventListener('drop', (e) => {
-    if (!carriesFiles(e)) return;
+    if (!carriesFiles(e)) {
+      if (inTextField(e)) return;
+      e.preventDefault();   // a dropped link must not take the popup to that page
+      insertDropped(e.dataTransfer);
+      return;
+    }
     e.preventDefault();
     depth = 0;
     zone.hidden = true;
@@ -1195,7 +1243,7 @@ async function send(text, { showUser = true, files = [], action = null } = {}) {
   if ((!text && !files.length) || S.busy) return;
   if (text.length > maxChars()) { toast(`Message is longer than ${maxChars().toLocaleString()} characters.`); return; }
   S.busy = true; S.reqId = null; S.stopping = false; S.lastText = text; S.lastFiles = files; S.retryRegen = false;
-  S.lastAction = action;
+  S.lastAction = action; S.failedRow = null; S.started = null;
   dismissToast();   // "Chat cleared / Undo" is over once something new is sent
   S.ctxBefore = dividerAnchor();
   const mine = ++S.sendSeq;
@@ -1219,7 +1267,7 @@ async function regenerate() {
   if (!old || !old.classList.contains('assistant')) return;
   const users = rows.filter((r) => r.classList.contains('user'));
   S.busy = true; S.reqId = null; S.stopping = false;
-  S.lastText = ''; S.lastFiles = []; S.retryRegen = true; S.lastAction = null;
+  S.lastText = ''; S.lastFiles = []; S.retryRegen = true; S.lastAction = null; S.failedRow = null; S.started = null;
   S.lastUserEl = users[users.length - 1] || null;
   S.ctxBefore = dividerAnchor();
   S.regen = { old };
@@ -1243,6 +1291,7 @@ function adoptRequest(r, mine, failMessage) {
     return;
   }
   if (!r || !r.ok) {
+    if (!S.regen) S.failedRow = S.lastUserEl;   // refused before it reached the conversation
     dropTurn();
     keepOldReply();
     endRequest();
@@ -1309,7 +1358,7 @@ function finishCancelled(message, restored = false) {
   const empty = !turn || turnIsEmpty(turn) || restored;
   if (turn) {
     if (empty) turn.node.remove();
-    else finalizeTurn(turn, { model: turn.fallbackModel || S.selected.model, note });
+    else finalizeTurn(turn, { model: turn.fallbackModel || askedModel(), note });
   }
   if (empty) keepOldReply(); else dropOldReply();
   endRequest();
@@ -1321,26 +1370,36 @@ async function newChat() {
   if (S.busy) {
     if (S.reqId) { S.ignore.add(S.reqId); api.call('stop_generation', S.reqId); }
     dropTurn();
+    keepOldReply();
     endRequest();
   }
+  const r = await api.call('new_chat');
+  if (r && r.ok === false) {   // still there in the app: do not pretend it is gone
+    toast((r.error && r.error.message) || 'The chat could not be cleared.');
+    return false;
+  }
   closeKeyCard();
-  await api.call('new_chat');
+  closeSetupRow();
   messagesBox().replaceChildren();
-  S.lastText = ''; S.lastFiles = []; S.lastUserEl = null; S.retryRegen = false; S.regen = null;
+  forgetRequest();
   showScrollButton(false);
   renderEmpty();
   $('input').focus();
+  return true;
 }
 
-function openSettings() {
+/** Open Settings, on `tab` ('models', 'providers', 'general', 'logs') when one is named. */
+async function openSettings(tab = null) {
   S.settingsOpeningUntil = Date.now() + 1500;   // do not hide-on-blur while settings opens
-  api.call('open_settings');
+  const r = await (typeof tab === 'string' ? api.call('open_settings', tab) : api.call('open_settings'));
+  if (r && r.ok === false) toast((r.error && r.error.message) || 'Settings could not be opened.');
 }
 
 /** What the popup remembers about the conversation on screen is no longer true (it was
  *  cleared, restored or cut back): forget the last request. */
 function forgetRequest() {
   S.lastText = ''; S.lastFiles = []; S.lastUserEl = null; S.retryRegen = false; S.regen = null; S.lastAction = null;
+  S.failedRow = null;
 }
 
 /** Clear chat (the button and Ctrl+N). A chat that had messages can be brought back for a
@@ -1348,8 +1407,9 @@ function forgetRequest() {
 async function clearChat() {
   const had = !!messagesBox().querySelector('.msg.user, .msg.assistant');
   dismissToast();   // an older Undo is for an older chat
-  await newChat();
+  if (!(await newChat())) return false;
   if (had) toast('Chat cleared', { timeout: 6000, action: { label: 'Undo', fn: undoClear } });
+  return true;
 }
 
 async function undoClear() {
@@ -1367,6 +1427,40 @@ function lastUserRow() {
   return [...messagesBox().querySelectorAll('.msg.user')].filter((r) => !r.hidden).pop() || null;
 }
 
+/** Edit a message whose reply failed. The engine took it back out of the conversation, so
+ *  drop_last_turn would remove the exchange before it: the message comes back from what the
+ *  popup remembers instead, with its files (their ids are still valid). */
+function editFailedMessage() {
+  const row = S.failedRow;
+  const { lastText: text, lastFiles: files, lastAction: action } = S;
+  while (row.nextElementSibling) row.nextElementSibling.remove();
+  row.remove();
+  closeKeyCard();
+  forgetRequest();
+  putBack(text, files, action);
+  renderEmpty();
+  syncRegenerate();
+  $('input').focus();
+  announce('Message ready to edit');
+}
+
+/** Put a message that was not answered back in the composer. */
+function putBack(text, files, action) {
+  const input = $('input');
+  input.value = text;
+  autosize();
+  if (files.length && !S.files.length) setComposerFiles(files);
+  if (action && !S.action) setComposerAction(action, { focus: false });
+}
+
+/** "Clear chat, keep my message" under a too-long error: start over with the same message. */
+async function clearAndKeepMessage() {
+  const { lastText: text, lastFiles: files, lastAction: action } = S;
+  if (!(await clearChat())) return;
+  if (!$('input').value.trim()) putBack(text, files, action);
+  $('input').focus();
+}
+
 /** Edit and resend: take your last message (and everything after it) out of the
  *  conversation and put it back in the composer, with its quick action. Attachments come
  *  back as chips when the bridge still holds them; otherwise you add them again. */
@@ -1374,6 +1468,7 @@ async function editLastTurn() {
   if (S.busy || S.editing || !lastUserRow()) return;
   const input = $('input');
   if (input.value.trim()) { toast('Send or clear what you typed first, then edit.'); input.focus(); return; }
+  if (lastUserRow() === S.failedRow) { editFailedMessage(); return; }
   S.editing = true;
   syncRegenerate();
   let r;
@@ -1414,7 +1509,9 @@ async function editLastTurn() {
 
 // user_ts is the time the engine stores this message with: chat.context finds rows by it.
 on('chat.start', (e) => {
-  if (accept(e) && S.lastUserEl && e.user_ts != null) S.lastUserEl.dataset.ts = String(e.user_ts);
+  if (!accept(e)) return;
+  S.started = { provider: e.provider, model: e.model };   // the model chip can change meanwhile
+  if (S.lastUserEl && e.user_ts != null) S.lastUserEl.dataset.ts = String(e.user_ts);
 });
 
 // The conversation does not fit the model's context window (or fits again).
@@ -1496,6 +1593,15 @@ on('chat.fallback', (e) => {
   if (turn.phaseEl) turn.phaseEl.textContent = `Local model failed. Asking ${providerName(e.provider) || 'the fallback provider'}…`;
 });
 
+/** Why a reply ends in the middle of a sentence, for its meta line. */
+const FINISH_NOTE = {
+  length: 'cut off at the reply length limit',
+  content_filter: 'stopped by the provider’s content filter',
+};
+
+/** The model the running (or just finished) request was sent to. */
+function askedModel() { return (S.started && S.started.model) || S.selected.model; }
+
 on('chat.done', (e) => {
   if (!accept(e)) return;
   const turn = curTurn();
@@ -1511,12 +1617,17 @@ on('chat.done', (e) => {
   if (empty) ensureBubble(turn);
   // chat.done names the provider and model that actually answered; a provider other than
   // the selected one means the fallback answered (even if its chat.fallback was missed).
-  const provider = e.provider || turn.fallbackProvider || S.selected.provider;
-  const fellBack = !!turn.fallbackProvider || provider !== S.selected.provider;
+  const asked = (S.started && S.started.provider) || S.selected.provider;
+  const provider = e.provider || turn.fallbackProvider || asked;
+  const fellBack = !!turn.fallbackProvider || provider !== asked;
+  const notes = [
+    fellBack ? `via ${providerName(provider) || 'the fallback provider'}` : null,
+    FINISH_NOTE[e.finish_reason] || null,
+  ].filter(Boolean);
   finalizeTurn(turn, {
-    model: e.model || turn.fallbackModel || S.selected.model,
+    model: e.model || turn.fallbackModel || askedModel(),
     tokPerS: e.tok_per_s,
-    note: fellBack ? `via ${providerName(provider) || 'the fallback provider'}` : undefined,
+    note: notes.join(' · ') || undefined,
   });
   if (empty) turn.md.replaceChildren(el('span', { class: 'muted', text: EMPTY_REPLY }));
   dropOldReply();
@@ -1536,18 +1647,18 @@ on('chat.error', (e) => {
     keepOldReply();
     restoreDivider(S.ctxBefore);
     endRequest();
-    const action = e.action === 'add_key' ? 'open_settings' : e.action;
-    showError({ message: e.message, hint: e.hint, action, code: e.code });
+    showError({ message: e.message, hint: e.hint, action: e.action, code: e.code, provider: e.provider, model: askedModel() });
     return;
   }
   const hadOutput = turn && !turnIsEmpty(turn);
   if (turn) {
-    if (hadOutput) finalizeTurn(turn, { model: turn.fallbackModel || S.selected.model });
+    if (hadOutput) finalizeTurn(turn, { model: turn.fallbackModel || askedModel() });
     else dropTurn();
   }
   // The engine rolled the turn back: what it said about the context window no longer holds.
   restoreDivider(S.ctxBefore);
   if (S.lastUserEl) setCutNote(S.lastUserEl, false);
+  S.failedRow = S.lastUserEl;
   endRequest();
   if (e.code === 'no_key' || e.action === 'add_key') {
     // The server has not recorded this message: take it back out and keep the text and
@@ -1562,7 +1673,7 @@ on('chat.error', (e) => {
     showKeyCard(e.provider || S.selected.provider, text, files, S.lastAction);
     return;
   }
-  showError({ message: e.message, hint: e.hint, action: e.action, code: e.code });
+  showError({ message: e.message, hint: e.hint, action: e.action, code: e.code, provider: e.provider, model: askedModel() });
 });
 
 on('runtime.status', (e) => {
@@ -1586,7 +1697,13 @@ on('setup.progress', (e) => {
     toast('Local AI is ready. Ask anything.');
     refreshProviders();
   }
-  if (before !== setupVisible() || e.phase === 'done') { renderEmpty(); renderChip(); renderStatus(); }
+  if (before !== setupVisible() || e.phase === 'done') { renderEmpty(); renderChip(); }
+  renderStatus();   // the progress, while the card is not on screen
+  if (e.phase === 'done' && S.setupRow) {
+    // The card was opened from a message that could not be answered: answer it now.
+    closeSetupRow();
+    if (!S.busy && S.failedRow && S.failedRow.isConnected && S.failedRow === lastUserRow()) retry();
+  }
 });
 
 on('key.status', (e) => {
@@ -1617,7 +1734,7 @@ on('popup.shown', () => {
   closeQuickMenu({ focusButton: false });
   refreshProviders();
   $('input').focus();
-  if (isNearBottom(400)) scrollToBottom(true);
+  if (messagesBox().querySelector('.msg') && isNearBottom(400)) scrollToBottom(true);
 });
 
 // ================================================================== rendering ====
@@ -1707,6 +1824,13 @@ function calmStatus() {
 
 function statusInfo() {
   const p = selectedProvider();
+  // Setting up the local AI while the card is out of sight (a chat is on screen, or another
+  // provider is in use): say how far it is, and keep Cancel within reach.
+  if (S.setup && SETUP_RUNNING.has(S.setup.phase) && !setupOnScreen()) {
+    const pct = Math.max(0, Math.min(100, Number(S.setup.percent) || 0));
+    return { text: `Setting up local AI: ${Math.round(pct)}%`, title: S.setup.message || '', pct,
+      action: S.setup.phase === 'verifying' ? null : { label: 'Cancel', fn: () => api.call('setup_local_cancel') } };
+  }
   if (!isLocalProvider(p)) return null;
   const r = S.runtime;
   // A model the NPU cannot run correctly runs on the GPU (or CPU) instead.
@@ -1743,10 +1867,10 @@ function statusInfo() {
       return { text: `Model failed to load${r.error ? `: ${r.error}` : ''}`, tone: 'bad',
         action: { label: 'Retry', fn: () => api.call('load_model') } };
     case 'not_installed':
-      if (setupVisible()) return null;   // the setup card already says it
+      if (setupOnScreen()) return null;   // the setup card already says it
       return S.setup
-        ? { text: 'The local runtime is not installed.', tone: 'bad', action: { label: 'Set up local AI', fn: () => api.call('setup_local_start') } }
-        : { text: 'The local runtime is not installed.', tone: 'bad', action: { label: 'Open settings', fn: openSettings } };
+        ? { text: 'Local AI is not set up yet.', tone: 'bad', action: { label: 'Set up local AI', fn: showSetupCard } }
+        : { text: 'The local runtime is not installed.', tone: 'bad', action: { label: 'Open settings', fn: () => openSettings('models') } };
     default: return null;
   }
 }
@@ -1777,14 +1901,47 @@ function setupVisible() {
   if (!s) return false;
   const p = selectedProvider();
   if (!isLocalProvider(p)) return false;
-  if (SETUP_RUNNING.has(s.phase) || s.phase === 'error' || s.phase === 'cancelled') return true;
+  if (SETUP_RUNNING.has(s.phase)) return true;
+  if (s.dismissed) return false;   // "Not now", also after a setup that failed or was cancelled
+  if (s.phase === 'error' || s.phase === 'cancelled') return true;
   return !!s.needed && s.phase !== 'done';
+}
+
+/** The setup card is in the empty chat, or in a row of its own. */
+function setupOnScreen() { return !!(S.setupCard && S.setupCard.node.isConnected); }
+
+/** The card inside a chat that already has messages (from an error, or the status line). */
+function showSetupRow() {
+  closeKeyCard();
+  closeSetupRow();
+  const last = messagesBox().lastElementChild;
+  if (last && last.classList.contains('error')) last.remove();   // the card answers it
+  S.setupRow = el('div', { class: 'msg card' }, [setupCardNode()]);
+  addRow(S.setupRow, { assistant: true });
+  renderStatus();
+  S.setupCard.focus();
+}
+
+function closeSetupRow() {
+  if (!S.setupRow) return;
+  S.setupRow.remove();
+  S.setupRow = null;
+  renderEmpty();
+  renderStatus();
+  syncRegenerate();
+}
+
+/** Bring the card back after "Not now". */
+function showSetupCard() {
+  S.setup = { ...S.setup, dismissed: false, needed: true };
+  if (messagesBox().querySelector('.msg')) showSetupRow();
+  else { renderEmpty(); renderStatus(); if (S.setupCard) S.setupCard.focus(); }
 }
 
 function setupCardNode() {
   if (!S.setupCard) {
-    S.setupCard = createSetupCard({ api, onUseStudioForge: useStudioForge, onUseKey: openSettings });
-    S.setupCard.onDismiss = () => { S.setup = { ...S.setup, needed: false }; renderEmpty(); };
+    S.setupCard = createSetupCard({ api, onUseStudioForge: useStudioForge, onUseKey: () => openSettings('providers') });
+    S.setupCard.onDismiss = () => { S.setup = { ...S.setup, needed: false, dismissed: true }; closeSetupRow(); renderEmpty(); renderStatus(); };
   }
   S.setupCard.update(S.setup);
   return S.setupCard.node;
@@ -1793,9 +1950,9 @@ function setupCardNode() {
 /** "Use StudioForge" on the setup card: switch to it, and ask for its key when it needs one. */
 async function useStudioForge() {
   const p = providerById('studioforge');
-  if (!p) { openSettings(); return; }
+  if (!p) { openSettings('providers'); return; }
   const model = p.default_model || (p.models || [])[0];
-  if (!model) { openSettings(); return; }
+  if (!model) { openSettings('providers'); return; }
   await chooseModel(p.id, model);
   if (!isConfigured(p)) showKeyCard(p.id, '');
 }
@@ -1804,7 +1961,7 @@ async function useStudioForge() {
 function renderEmpty() {
   const box = messagesBox();
   const existing = box.querySelector('.empty-state');
-  if (box.querySelector('.msg')) { if (existing) existing.remove(); return; }
+  if (box.querySelector('.msg')) { if (existing) existing.remove(); if (S.setup) renderStatus(); return; }
   // A re-render (settings.changed, a key saved) keeps the keyboard on the same chip.
   const focused = existing && existing.contains(document.activeElement) ? document.activeElement.dataset.action : null;
   const p = selectedProvider();
@@ -1833,6 +1990,7 @@ function renderEmpty() {
   }
   const node = el('div', { class: 'empty-state' }, kids);
   if (existing) existing.replaceWith(node); else box.prepend(node);
+  if (S.setup) renderStatus();   // it speaks for the setup card while that is not on screen
   if (focused) [...node.querySelectorAll('.qa-chip')].find((b) => b.dataset.action === focused)?.focus();
 }
 
@@ -1846,7 +2004,8 @@ function renderConversation(items) {
   }
   renderEmpty();
   syncRegenerate();
-  scrollToBottom(true);
+  // An empty chat reads from the top ("Ask anything", the setup card), not from its end.
+  if (box.querySelector('.msg')) scrollToBottom(true); else box.scrollTop = 0;
 }
 
 // ================================================================ quick actions ====
@@ -1935,7 +2094,7 @@ function buildQuickMenu() {
     return b;
   });
   const edit = el('button', { class: 'qm-item qm-edit', type: 'button', role: 'menuitem', tabindex: '-1', text: 'Edit quick actions…' });
-  edit.addEventListener('click', () => { closeQuickMenu({ focusButton: false }); openSettings(); });
+  edit.addEventListener('click', () => { closeQuickMenu({ focusButton: false }); openSettings('general'); });
   // The list scrolls under a fade; "Edit quick actions…" stays pinned below it.
   const scroll = el('div', { class: 'qm-scroll' }, [
     el('div', { class: 'qm-head', 'aria-hidden': 'true', text: 'Quick actions' }),
@@ -2081,7 +2240,7 @@ function buildMenu() {
     menu.append(el('div', { class: 'mm-sep', role: 'separator' }), act);
   }
   const more = el('button', { class: 'mm-item mm-action', type: 'button', role: 'menuitem', tabindex: '-1', text: 'Manage models…' });
-  more.addEventListener('click', () => { closeMenu(); openSettings(); });
+  more.addEventListener('click', () => { closeMenu(); openSettings(isLocalProvider(selectedProvider()) ? 'models' : 'providers'); });
   menu.append(more);
 }
 
@@ -2179,7 +2338,7 @@ function wire() {
   wireQuickActions();
   wireResize();
   $('btn-new').addEventListener('click', clearChat);
-  $('btn-settings').addEventListener('click', openSettings);
+  $('btn-settings').addEventListener('click', () => openSettings());
   $('btn-close').addEventListener('click', () => api.call('hide_popup'));
   // The pin is ui.sticky (Settings > General has the same box), saved either way.
   $('btn-pin').addEventListener('click', async () => {

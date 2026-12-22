@@ -1112,7 +1112,17 @@ async function runChat(text, req) {
     const extra = undo(req, text);
     const env = spec.api_key_env ? ` (or set ${spec.api_key_env})` : '';
     emit({ type: 'chat.error', request_id: req.id, code: 'no_key', message: `Add your ${spec.display_name} API key`,
-      hint: `Paste the key in the card below or in Settings → Providers${env}.`, action: 'add_key', provider: pid, ...extra });
+      hint: `Paste the key here or in Settings → Providers${env}.`, action: 'add_key', provider: pid, ...extra });
+    return;
+  }
+
+  // Nothing to answer with (?firstrun=1): what LocalModelManager says.
+  if (local && (!S.runtimeInstalled || !S.models.some((m) => m.id === model && m.complete !== false))) {
+    const extra = undo(req, text);
+    emit({ type: 'chat.error', request_id: req.id, action: 'open_settings', provider: pid, ...extra,
+      ...(S.runtimeInstalled
+        ? { code: 'not_found', message: `The model ${model} is not installed`, hint: 'Download it in Settings → Models, or pick another model.' }
+        : { code: 'model_loading_failed', message: 'The local model runtime is not installed', hint: 'Install it in Settings → Models → Runtime.' }) });
     return;
   }
 
@@ -1429,6 +1439,8 @@ function makeApi() {
       return ok({ path: String(target) });
     },
 
+    async open_documents_folder() { log('INFO', 'open_documents_folder'); return ok({ path: MOCK_DOCS_DIR }); },
+
     async stop_generation(request_id) {
       const r = requests.get(request_id);
       if (r) r.cancelled = true;
@@ -1507,8 +1519,10 @@ function makeApi() {
       persist();
       return ok({ width: S.config.ui.width, height: S.config.ui.height });
     },
-    async open_settings() {
-      try { window.open('settings.html', 'chatforge-settings', 'width=900,height=700'); } catch { /* popup blocked */ }
+    async open_settings(tab) {
+      // The app names the tab in get_settings / settings.tab; a browser page takes a #hash.
+      const hash = ['models', 'providers', 'general', 'logs'].includes(tab) ? `#${tab}` : '';
+      try { window.open(`settings.html${hash}`, 'chatforge-settings', 'width=900,height=700'); } catch { /* popup blocked */ }
       return ok();
     },
     async open_external(url) {
@@ -1551,7 +1565,7 @@ function makeApi() {
       const have = typed || keyStatus(provider_id).source !== 'none';
       if (!have && keyRequired(spec)) {
         const env = spec.api_key_env ? ` (or set ${spec.api_key_env})` : '';
-        return probeFail('no_key', `Add your ${spec.display_name} API key`, `Paste the key in the card below or in Settings → Providers${env}.`, 'add_key');
+        return probeFail('no_key', `Add your ${spec.display_name} API key`, `Paste the key here or in Settings → Providers${env}.`, 'add_key');
       }
       const bad = typed ? String(key_or_null).toLowerCase().startsWith('bad') : (have && !!S.__lastKeyWasBad);
       if (bad) {
@@ -1641,6 +1655,10 @@ function makeApi() {
       if (id === 'local-npu') return fail('bad_request', 'The local provider cannot be replaced.');
       if (spec.api_key_env && !/^[A-Z][A-Z0-9_]{0,63}$/.test(spec.api_key_env)) return fail('bad_request', 'Invalid environment variable name.');
       const prev = S.config.providers[id] || {};
+      if (spec.api_key_env && !SEED_IDS.has(id) && prev.api_key_env !== spec.api_key_env) {
+        return fail('bad_request', "A custom provider's API key is saved in the credential manager, not read from an environment variable.",
+          'Clear the environment variable name and save the key instead.');
+      }
       const { id: _drop, ...rest } = spec;
       S.config.providers[id] = providerSpec(id, { ...prev, ...rest, builtin: prev.builtin || false });
       const key_removed = !!S.config.providers[id] && !!prev.id && dropKeyIfMoved(id, prev, S.config.providers[id]);

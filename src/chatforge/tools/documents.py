@@ -454,6 +454,17 @@ def resolve_document(folder: Path, path: str | os.PathLike[str] | None) -> Path:
     target = Path(raw)
     if not target.is_absolute():
         target = folder / target
+    root = folder.resolve(strict=False)
+    outside = AppError(
+        "Only files in the ChatForge documents folder can be opened from the chat.",
+        code="bad_request",
+        hint=f"The documents folder is {root}.",
+    )
+    # Compared as text first: looking a path up is already a visit, and one on another
+    # computer (\\host\share) would sign in to it.
+    named = Path(os.path.abspath(target))
+    if not any(named.is_relative_to(base) for base in (Path(os.path.abspath(folder)), root)):
+        raise outside
     try:
         real = target.resolve(strict=True)
     except (OSError, RuntimeError):
@@ -462,13 +473,8 @@ def resolve_document(folder: Path, path: str | os.PathLike[str] | None) -> Path:
             code="not_found",
             hint="It may have been moved, renamed or deleted.",
         ) from None
-    root = folder.resolve(strict=False)
     if real == root or not real.is_relative_to(root):
-        raise AppError(
-            "Only files in the ChatForge documents folder can be opened from the chat.",
-            code="bad_request",
-            hint=f"The documents folder is {root}.",
-        )
+        raise outside
     if not real.is_file():
         raise AppError("That document no longer exists.", code="not_found")
     return real

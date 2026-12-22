@@ -158,6 +158,10 @@ class _Request:
     model: str | None = None
     phase: str | None = None
     user_recorded: bool = False
+    #: The typed text, once this request holds the lock (``None`` while it is queued).
+    text: str | None = None
+    #: A stop has been written into the conversation already (``_finish_cancelled``).
+    settled: bool = False
     round_content: str = ""
     round_reasoning: str = ""
     turn_parts: list[str] = field(default_factory=list)
@@ -395,14 +399,36 @@ class ChatEngine:
         stored pictures stay on disk meanwhile, and go with the next turn's cleanup (or at
         the next start) if the clear is not undone."""
         self.cancel_all("new_chat")
-        if len(self._conv):  # clearing an empty chat must not forget an earlier clear
-            self._cleared = conv_store.serialize(self._conv)
+        chat = self._as_stopped()
+        if len(chat):  # clearing an empty chat must not forget an earlier clear
+            self._cleared = conv_store.serialize(chat)
         self._conv = Conversation()
         # Synchronous (a click, not the end of a turn): done when this returns. It takes the
         # next sequence number, so a save still in flight can never overwrite it.
         self._write(*self._snapshot())
         if self._cleared is None:
             self._clean_pictures()
+
+    def _as_stopped(self) -> Conversation:
+        """A copy of the conversation as it is once the running reply has stopped: with the
+        message being answered and what was written so far, every tool call answered, and the
+        turn a Regenerate took out put back. The conversation itself is only written when the
+        cancelled task gets to run, which is too late for the snapshot Undo restores."""
+        chat = Conversation(self._conv.messages, context_start_ts=self._conv.context_start_ts)
+        for req in self._active.values():
+            if req.text is None or req.settled:
+                continue
+            if req.restore is not None:
+                chat.rollback(req.restore_at)
+                chat.messages.extend(dict(m) for m in req.restore)
+                continue
+            if not req.user_recorded:
+                chat.append(self._user_message(req, req.text))
+            partial = self._partial_message(req)
+            if partial is not None:
+                chat.append(partial)
+        chat.repair_tool_calls(ts=self._clock())
+        return chat
 
     def can_restore_cleared(self) -> bool:
         return self._cleared is not None and not self._active
@@ -522,6 +548,7 @@ class ChatEngine:
                 if text is None:
                     text = self._take_last_turn(req, conv)
                     mark = len(conv)
+                req.text = text
                 # Stored only now: a cleanup by the request before this one cannot take them.
                 self._store_pictures(pictures or [])
                 await self._run(req, conv, text, self._mono())
@@ -656,8 +683,26 @@ class ChatEngine:
             partial=False,
         )
 
+    def _partial_message(self, req: _Request) -> dict[str, Any] | None:
+        """What the running round wrote so far, as a stopped assistant message."""
+        if not (req.round_content or req.round_reasoning):
+            return None
+        msg: dict[str, Any] = {
+            "role": "assistant",
+            "content": req.round_content,
+            "_ts": self._clock(),
+            "_stopped": True,
+        }
+        if req.round_reasoning:
+            msg["_reasoning"] = req.round_reasoning
+        if req.model:
+            msg["_model"] = req.model
+        return msg
+
     async def _finish_cancelled(self, req: _Request, conv: Conversation, text: str) -> None:
-        partial = bool(req.round_content or req.round_reasoning)
+        req.settled = True
+        written = self._partial_message(req)
+        partial = written is not None
         unloaded = req.cancel_reason == "unloaded"
         # A regenerate stopped before it said anything keeps the reply it was replacing.
         if not (partial or req.turn_parts) and self._restore(req, conv):
@@ -679,18 +724,8 @@ class ChatEngine:
                 conv.append(self._user_message(req, text))
                 req.user_recorded = True
             self._store_context(req, conv)
-            if partial:
-                msg: dict[str, Any] = {
-                    "role": "assistant",
-                    "content": req.round_content,
-                    "_ts": self._clock(),
-                    "_stopped": True,
-                }
-                if req.round_reasoning:
-                    msg["_reasoning"] = req.round_reasoning
-                if req.model:
-                    msg["_model"] = req.model
-                conv.append(msg)
+            if written is not None:
+                conv.append(written)
             conv.repair_tool_calls(ts=self._clock())
             saving = self._submit()
         else:

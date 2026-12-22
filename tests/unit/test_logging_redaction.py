@@ -222,3 +222,75 @@ def test_a_key_read_from_the_keyring_is_registered_for_redaction(fake_keyring, l
     assert secrets_mod._keyring_get("acme") == "kr-secret-value-777"  # noqa: SLF001
     logging.getLogger("thirdparty").warning("oops kr-secret-value-777")
     assert "kr-secret-value-777" not in _log_text(log_dir)
+
+
+_BODY = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"
+
+
+@pytest.mark.parametrize(
+    ("line", "leak"),
+    [
+        (f"Incorrect API key provided: sk-proj-{_BODY}", _BODY),  # OpenAI
+        ("bad key sk-0123456789abcdef0123456789abcdef", "0123456789abcdef"),  # DeepSeek
+        (f"sk-cp-{_BODY} refused", _BODY),  # MiniMax
+        (f"key eyJhbGciOiJSUzI1NiJ9.eyJ{_BODY}.{_BODY}", _BODY),  # MiniMax, older (a JWT)
+        (f"unknown key sf-u-{_BODY}", _BODY),  # StudioForge
+        (f"token hf_{_BODY}", _BODY),
+        ("GET https://h/v1/models?key=short9pass&x=1 200", "short9pass"),
+        ("GET https://h/v1/models?x=1&api_key=short9pass", "short9pass"),
+        ("connect http://bob:short9pass@host/v1", "short9pass"),
+        ('body {"api_key": "short9pass"}', "short9pass"),
+        ("body {'access_token': 'short9pass'}", "short9pass"),
+        ("x-api-key: short9pass", "short9pass"),
+        ("[(b'x-api-key', b'short9pass')]", "short9pass"),
+        ("Authorization: Basic c2hvcnQ5cGFzcw==", "c2hvcnQ5"),
+        ("[('authorization', 'Bearer abc12')]", "abc12"),
+    ],
+)
+def test_keys_nobody_registered_are_scrubbed(log_dir, line, leak):
+    logging.getLogger("thirdparty").warning("%s", line)
+    get_logger("test").warning("structured", detail=line)
+    try:
+        raise ValueError(line)
+    except ValueError:
+        logging.getLogger("thirdparty").exception("with a traceback")
+    text = _log_text(log_dir)
+    assert "with a traceback" in text and "***REDACTED***" in text
+    assert leak not in text
+    assert not any(leak in r["message"] for r in RING_BUFFER.tail(50))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "OPENAI_API_KEY is not set",
+        "max_tokens: 5 tokens=400",
+        "OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov loaded",
+        "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q5_K_S",
+        "GET https://host/v1/models?limit=5&full=true",
+    ],
+)
+def test_ordinary_lines_are_left_alone(line):
+    assert logging_setup._scrub_text(line) == line
+
+
+def test_the_profile_folder_is_written_as_a_tilde(monkeypatch):
+    from pathlib import Path
+
+    home = Path("C:/Users/Ann Lee") if logging_setup.sys.platform == "win32" else Path("/home/ann")
+    monkeypatch.setattr(logging_setup.Path, "home", lambda: home)
+    monkeypatch.setattr(logging_setup, "_HOME_RE", logging_setup._home_re())
+    scrub = logging_setup._scrub_text
+    assert scrub(f"open {home / 'x.txt'}!") == f"open {Path('~') / 'x.txt'}!"
+    assert "nn" not in scrub(repr(str(home / "x.txt")))
+    assert scrub(f"file:///{home.as_posix().lstrip('/')}/x").endswith("~/x") or home.root == "/"
+    other = f"{home}a"  # another user whose name starts the same
+    assert scrub(other) == other
+
+
+def test_search_words_do_not_reach_the_log(log_dir):
+    # primp, under the ddgs search library, logs every address it asks at INFO.
+    address = "response: https://html.duckduckgo.com/html/?q=my+private+question 200"
+    logging.getLogger("primp").info(address)
+    logging.getLogger("ddgs.ddgs").info("Error in engine x: %r", address)
+    assert "private" not in _log_text(log_dir)

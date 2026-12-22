@@ -65,18 +65,31 @@ export function createSetupCard({ api, onUseStudioForge, onUseKey }) {
     title, body, facts, device, bar, line, problem, actions, alts,
   ]);
 
+  /** The app said no: a button that does nothing looks broken, so say why. */
+  function refused(r, fallback) {
+    const e = (r && r.error) || {};
+    problem.textContent = [e.message || fallback, e.hint].filter(Boolean).join(' ');
+    problem.hidden = false;
+  }
+
   async function call(name) {
     if (busy) return;
     busy = true;
     try {
       const r = await api.call(name);
       if (r && r.ok) update(r);
+      else refused(r, name === 'setup_local_cancel' ? 'The setup could not be cancelled.' : 'The setup could not start.');
     } finally { busy = false; }
   }
 
   primary.addEventListener('click', () => call('setup_local_start'));
   cancel.addEventListener('click', () => call('setup_local_cancel'));
-  later.addEventListener('click', async () => { await api.call('setup_local_dismiss'); update({ ...snap, needed: false, dismissed: true }); if (hooks.onDismiss) hooks.onDismiss(); });
+  later.addEventListener('click', async () => {
+    const r = await api.call('setup_local_dismiss');
+    if (r && r.ok === false) { refused(r, 'That could not be saved.'); return; }
+    update({ needed: false, dismissed: true });
+    if (hooks.onDismiss) hooks.onDismiss();
+  });
   sf.addEventListener('click', () => onUseStudioForge && onUseStudioForge());
   key.addEventListener('click', () => onUseKey && onUseKey());
 

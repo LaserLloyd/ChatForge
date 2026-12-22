@@ -16,6 +16,7 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 
 from chatforge.errors import AppError
+from chatforge.logging_setup import scrub_secrets
 
 LLMCode = Literal[
     "no_key",
@@ -160,7 +161,12 @@ def decode_lenient(body: bytes) -> Any:
 
 # Adapted from DisPatch backend/app/llm_api.py (MIT, LaserLloyd): _provider_message.
 def provider_message(payload: Any) -> str:
-    """Pull the human-readable sentence out of a provider's error body."""
+    """The human-readable sentence in a provider's error body. Some repeat the key they
+    refused; it is shown on screen and in "Copy details", so the key is taken out."""
+    return scrub_secrets(_message_in(payload))
+
+
+def _message_in(payload: Any) -> str:
     if isinstance(payload, str):
         return payload.strip()[:300]
     if isinstance(payload, dict):
@@ -236,6 +242,16 @@ def status_error(
     ``key_hint``: what to say to a user whose request carried no key and was refused
     (``providers.key_hint``: the provider's name and how to get a key)."""
     said = provider_message(payload)
+    if 300 <= status < 400:
+        return LLMError(
+            "That address sends visitors to another one",
+            code="bad_request",
+            status=status,
+            hint=f"{url} answered with a redirect ({status}), which is not followed so your key "
+            "cannot end up somewhere else. Set the final address (often https:// instead of "
+            "http://) in Settings → Providers.",
+            action="open_settings",
+        )
     raw = said or (json.dumps(payload)[:500] if not isinstance(payload, str) else payload)
     tail = f" The provider said: {said}" if said else ""
     if status in (401, 403):
@@ -298,7 +314,8 @@ def status_error(
                 code="quota",
                 status=status,
                 retry_after_s=wait,
-                hint="The plan's usage window is exhausted; wait for it to reset." + tail,
+                hint="Wait for the plan's usage to reset, or add credit to the account at the "
+                "provider." + tail,
             )
         when = f" Try again in {wait:.0f}s." if wait is not None else " Try again shortly."
         return LLMError(
@@ -322,8 +339,11 @@ def status_error(
 
 
 # Adapted from DisPatch backend/app/llm_api.py (MIT, LaserLloyd): _transport_error.
-def transport_error(e: BaseException, url: str, *, local: bool, read_timeout: float) -> LLMError:
-    """Connection-level failures, phrased for local vs remote causes."""
+def transport_error(
+    e: BaseException, url: str, *, local: bool, read_timeout: float, own_runtime: bool = True
+) -> LLMError:
+    """Connection-level failures, phrased for local vs remote causes. ``own_runtime``: a
+    ``local`` address is the app's own model server, not one the user runs (StudioForge)."""
     if isinstance(e, httpx.ConnectTimeout | httpx.ConnectError):
         return LLMError(
             "Could not reach the provider",
@@ -331,6 +351,9 @@ def transport_error(e: BaseException, url: str, *, local: bool, read_timeout: fl
             hint=(
                 f"Nothing answered at {url}. The local model server may have stopped; "
                 "try again to reload it."
+                if local and own_runtime
+                else f"Nothing answered at {url}. Start that program on this PC (StudioForge, "
+                "for example) and try again, or correct the address in Settings → Providers."
                 if local
                 else f"Could not connect to {url}. Check the address, and that this "
                 "machine has network access to it."
@@ -347,6 +370,27 @@ def transport_error(e: BaseException, url: str, *, local: bool, read_timeout: fl
         "The connection to the provider failed",
         code="unreachable",
         hint=f"{type(e).__name__} talking to {url}: {str(e)[:200]}",
+    )
+
+
+_HTML_START = ("<!doctype html", "<html", "<head", "<?xml")
+
+
+def not_a_stream_error(text: str, url: str) -> LLMError:
+    """A 200 reply that is neither a stream nor a completion."""
+    if text.lstrip().lower().startswith(_HTML_START):
+        return LLMError(
+            "That address answered with a web page, not an AI service",
+            code="bad_request",
+            hint=f"Check the base URL in Settings → Providers ({url}): most end in /v1. On hotel "
+            "or guest Wi-Fi, sign in to the network in your browser first.",
+            action="open_settings",
+        )
+    return LLMError(
+        "The provider answered without a stream",
+        code="server",
+        hint="No SSE data in the 200 response. "
+        + (f"It said: {scrub_secrets(text[:200])}" if text else "The body was empty."),
     )
 
 

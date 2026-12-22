@@ -61,7 +61,7 @@ test('without pywebview the dev mock supplies every contract method', async () =
   assert.equal(state.ok, true);
   assert.ok(win.pywebview && win.pywebview.__mock, 'dev-mock was not installed');
   const methods = ['get_state', 'send_message', 'regenerate', 'attach_files', 'attach_data', 'remove_attachment', 'open_document',
-    'reveal_document', 'save_document', 'stop_generation', 'new_chat', 'drop_last_turn', 'undo_clear', 'select_model', 'load_model', 'unload_model',
+    'reveal_document', 'save_document', 'open_documents_folder', 'stop_generation', 'new_chat', 'drop_last_turn', 'undo_clear', 'select_model', 'load_model', 'unload_model',
     'hide_popup', 'set_sticky', 'start_resize', 'drag_resize', 'end_resize', 'reset_popup_size',
     'open_settings', 'open_external', 'save_api_key', 'remove_api_key', 'test_provider', 'refresh_models',
     'get_settings', 'update_settings', 'list_providers', 'upsert_provider', 'remove_provider', 'list_models',

@@ -25,7 +25,6 @@ const ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
 // config.py LocalCfg.max_prompt_len
 const MPL_MIN = 1024;
 const MPL_MAX = 8192;
-const ENV_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const ACTIVE_DL = new Set(['downloading', 'queued', 'starting', 'verifying', 'running', 'active']);
 const RESUMABLE_DL = new Set(['paused', 'cancelled', 'canceled', 'error', 'failed']);
 
@@ -38,6 +37,7 @@ const S = {
   models: [],
   installedIds: new Set(),
   tab: 'models',
+  openTab: null,             // the tab to open on, named by whoever opened Settings
   generalDirty: false,
   searchToken: 0,
   drawerToken: 0,
@@ -444,7 +444,7 @@ async function doLoad(id) {
     S.runtime = { ...S.runtime, state: 'starting', model_id: id, elapsed_s: 0, expected_s: 0 };
   }
   renderModels();
-  toast('Loading the model. The first NPU compile can take several minutes.');
+  toast('Loading the model. The first time can take several minutes.');
 }
 async function doUnload() {
   const res = await api.call('unload_model');
@@ -667,7 +667,7 @@ function renderFirstRun() {
     const pct = d.total_bytes ? Math.round((d.downloaded_bytes / d.total_bytes) * 100) : 0;
     setStep(2, step2, `Downloading ${shortName(dl.repo)}: ${pct}%${ACTIVE_DL.has(dl.status) && d.eta_s ? `, ${fmtEta(d.eta_s)} left` : ''}`);
   } else if (failed) setStep(2, 'error', `The last download stopped: ${friendlyDlError((failed.last || {}).error)} Press the button to try again.`);
-  else setStep(2, step2, 'About 1 GB, downloaded once from Hugging Face. It runs on your NPU.');
+  else setStep(2, step2, 'About 1 GB, downloaded once from Hugging Face. It runs on this PC.');
   $('fr-download').hidden = done.length > 0;
   $('fr-download').disabled = !!dl;
   $('fr-download').textContent = dl ? 'Downloading…' : 'Download recommended model';
@@ -675,7 +675,7 @@ function renderFirstRun() {
   const ok3 = installed && done.length > 0;
   if (ready) setStep(3, 'done', 'The model is loaded.');
   else if (loading) setStep(3, 'current', loadLine().text);
-  else if (ok3) setStep(3, 'current', 'Loads the model onto the NPU. The first time takes a few minutes.');
+  else if (ok3) setStep(3, 'current', 'Gets the model ready to answer. The first time can take a few minutes.');
   else {
     const need = [!installed && 'install the runtime', !done.length && 'download a model'].filter(Boolean);
     setStep(3, 'todo', `Waiting: ${need.join(' and ')} first.`);
@@ -882,18 +882,19 @@ function resultRow(r) {
   const detailsBtn = btn('Details', { 'data-repo': r.id, 'aria-label': `Details for ${r.id}`, onclick: (e) => openDrawer(r, e.currentTarget) });
   return el('li', { class: 'result-row ui-well', 'data-id': r.id }, [
     el('div', { class: 'm-main' }, [
-      el('div', { class: 'm-title' }, [el('strong', { class: 'ui-mono ui-small', text: r.id }), badge, installed ? chip('Installed', 'ok') : null]),
+      el('div', { class: 'm-title' }, [el('strong', { class: 'ui-mono ui-small', text: r.id }), badge, installed ? installedChip() : null]),
       el('div', { class: 'm-sub ui-text-secondary', text: meta.join(' · ') }),
       r.note ? el('div', { class: 'm-note ui-text-tertiary', text: r.note }) : null,
     ]),
     el('div', { class: 'm-actions' }, [detailsBtn]),
   ]);
 }
+function installedChip() { const c = chip('Installed', 'ok'); c.classList.add('installed-badge'); return c; }
 function updateSearchInstalled() {
   for (const li of document.querySelectorAll('#search-results .result-row')) {
     const id = li.dataset.id; const title = li.querySelector('.m-title');
     const has = title.querySelector('.installed-badge');
-    if (S.installedIds.has(id) && !has) { const c = chip('Installed', 'ok'); c.classList.add('installed-badge'); title.append(c); }
+    if (S.installedIds.has(id) && !has) title.append(installedChip());
   }
 }
 
@@ -984,6 +985,7 @@ async function loadSettings() {
   const res = await api.call('get_settings');
   if (isOk(res) && res.config) S.cfg = res.config;
   if (isOk(res) && res.quick_actions) QA.data = res.quick_actions;
+  if (isOk(res) && res.tab) S.openTab = res.tab;   // which tab open_settings asked for
   return res;
 }
 
@@ -1075,8 +1077,9 @@ async function saveLocal() {
 
 function keyStatusText(key, envFallback) {
   if (!key || key.source === 'none') return key && key.required === false ? 'No key (optional for this server)' : 'No key';
-  if (key.source === 'env') return `Using ${key.env_name || envFallback || 'the environment variable'} from the environment — it takes precedence over a saved key`;
-  return 'Saved in Windows Credential Manager';
+  const ending = key.ends_with ? ` (ends in …${key.ends_with})` : '';
+  if (key.source === 'env') return `Using ${key.env_name || envFallback || 'the environment variable'} from the environment${ending} — it takes precedence over a saved key`;
+  return `Saved in Windows Credential Manager${ending}`;
 }
 
 const cards = new Map();   // id -> { setKey }
@@ -1433,6 +1436,7 @@ function providerCard(v, spec) {
       el('label', { class: 'ui-label', for: `${uid}-key`, text: v.key && v.key.required === false ? 'API key (optional)' : 'API key' }),
       el('div', { class: 'ui-input-group' }, [keyInput, eye]),
       keyLine,
+      v.key_help ? el('p', { class: 'ui-help', text: v.key_help }) : null,
       v.docs_url ? el('p', { class: 'ui-small' }, [el('a', {
         href: v.docs_url, rel: 'noopener noreferrer', text: 'Where do I get a key?',
         onclick: (e) => { e.preventDefault(); api.call('open_external', v.docs_url); },
@@ -1471,12 +1475,11 @@ function initProviders() {
   const form = $('add-form');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    for (const k of ['id', 'name', 'url', 'env', 'models']) setError(`add-${k}`, '');
+    for (const k of ['id', 'name', 'url', 'models']) setError(`add-${k}`, '');
     $('add-msg').textContent = '';
     const id = $('add-id').value.trim();
     const name = $('add-name').value.trim();
     const url = $('add-url').value.trim();
-    const env = $('add-env').value.trim();
     const models = [...new Set($('add-models').value.split(',').map((s) => s.trim()).filter(Boolean))];
     let bad = null;
     const fail = (k, m) => { setError(`add-${k}`, m); const inp = $(`add-${k}`); if (inp) inp.setAttribute('aria-invalid', 'true'); if (!bad) bad = inp; };
@@ -1486,10 +1489,9 @@ function initProviders() {
     let urlOk = false;
     try { const u = new URL(url); urlOk = u.protocol === 'https:' || u.protocol === 'http:'; } catch { urlOk = false; }
     if (!urlOk) fail('url', 'Enter a full http(s) URL, for example https://host/v1.');
-    if (env && !ENV_RE.test(env)) fail('env', 'Use capital letters, digits and underscores, starting with a letter (for example MY_API_KEY).');
     if (models.some((m) => /\s/.test(m) || m.length > 200)) fail('models', 'Model names cannot contain spaces.');
     if (bad) { bad.focus(); return; }
-    const spec = { id, kind: 'openai', display_name: name, base_url: url, api_key_env: env || null, models, default_model: models[0] || null, quirks: [], supports_tools: true };
+    const spec = { id, kind: 'openai', display_name: name, base_url: url, api_key_env: null, models, default_model: models[0] || null, quirks: [], supports_tools: true };
     const res = await api.call('upsert_provider', spec);
     if (!isOk(res)) { $('add-msg').textContent = errText(res); $('add-msg').className = 'danger-text ui-small'; return; }
     form.reset();
@@ -1594,6 +1596,10 @@ function initGeneral() {
   });
   initHotkey();
   initQuickActions();
+  $('docs-open').addEventListener('click', async () => {
+    const res = await api.call('open_documents_folder');
+    if (!isOk(res)) toast(errText(res), 'bad');
+  });
 
   $('g-autostart').addEventListener('change', async (e) => {
     const want = e.target.checked;
@@ -2127,6 +2133,7 @@ function initEvents() {
   on('runtime.install', onRuntimeInstall);
   on('download.progress', onDownloadProgress);
   on('key.status', () => { refreshKeyStatuses(); });
+  on('settings.tab', (e) => selectTab(e.tab, true));   // open_settings while this window is open
   on('settings.changed', async (e) => {
     const c = e.config || {};
     if (c.ui && c.ui.theme) applyTheme(c.ui.theme);
@@ -2166,6 +2173,8 @@ async function init() {
     applyTheme(st.theme || (st.config && st.config.ui && st.config.ui.theme));
   }
   $('author-name').textContent = authorName();
+  const wanted = S.openTab || location.hash.slice(1);
+  if (wanted && wanted !== S.tab) selectTab(wanted);
   fillGeneral();
   fillLocalCard();
   await Promise.all([loadModels(), loadDisk(), refreshRuntime(), refreshAutostart(), refreshDownloads()]);

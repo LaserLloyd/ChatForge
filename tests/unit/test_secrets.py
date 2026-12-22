@@ -67,13 +67,20 @@ def test_key_status_sources(fake_keyring, monkeypatch):
         "source": "keyring",
         "env_name": "MINIMAX_API_KEY",
         "env_overrides_saved": False,
+        "ends_with": FAKE_KEY[-4:],
     }
     monkeypatch.setenv("MINIMAX_API_KEY", OTHER_KEY)
     assert key_status("minimax", "MINIMAX_API_KEY") == {
         "source": "env",
         "env_name": "MINIMAX_API_KEY",
         "env_overrides_saved": True,
+        "ends_with": OTHER_KEY[-4:],
     }
+
+
+def test_a_short_key_shows_no_ending(fake_keyring):
+    set_api_key("minimax", "short9pass")
+    assert "ends_with" not in key_status("minimax", None)
 
 
 def test_env_only_does_not_claim_override(fake_keyring, monkeypatch):

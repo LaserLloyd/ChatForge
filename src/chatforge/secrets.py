@@ -20,6 +20,8 @@ from chatforge.logging_setup import register_secret
 
 SERVICE = "ChatForge"
 MAX_KEY_LEN = 512
+#: Shorter keys show no ending: four characters would be too much of them.
+MIN_LEN_FOR_ENDING = 16
 
 KeySource = Literal["env", "keyring", "none"]
 
@@ -130,7 +132,12 @@ def delete_api_key(provider_id: str) -> bool:
 
 
 def key_status(provider_id: str, env_name: str | None) -> dict[str, Any]:
-    """``{"source", "env_name", "env_overrides_saved"}``; never contains the key itself."""
-    _value, source = get_api_key(provider_id, env_name)
+    """``{"source", "env_name", "env_overrides_saved"}``; never contains the key itself. For a
+    key of :data:`MIN_LEN_FOR_ENDING` characters or more also ``ends_with``, its last four, so
+    the user can tell which key it is."""
+    value, source = get_api_key(provider_id, env_name)
     overrides = source == "env" and _keyring_get(provider_id) is not None
-    return {"source": source, "env_name": env_name, "env_overrides_saved": overrides}
+    status = {"source": source, "env_name": env_name, "env_overrides_saved": overrides}
+    if value and len(value) >= MIN_LEN_FOR_ENDING:
+        status["ends_with"] = value[-4:]
+    return status

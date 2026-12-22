@@ -38,11 +38,41 @@ _SECRET_KEYS = {
     "set-cookie",
     "x-goog-api-key",
     "proxy-authorization",
+    "access_token",
+    "refresh_token",
+    "client_secret",
 }
 _REDACTED = "***REDACTED***"
 
 # A bearer credential embedded in free text (a header dump, an httpx repr).
 _BEARER_RE = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}")
+
+# Keys nobody registered (a key from an earlier session, one inside an address or a
+# provider's own error text) are recognised by where they stand or what they look like.
+# Between a secret's name and its value: ``: ``, ``=``, or ``', b'`` in a list of headers.
+_SEP = r"(?:[\"']?\s*[:=]\s*|[\"']\s*,\s*)(?:b(?=[\"']))?[\"']?"
+#: ``Authorization: Basic ...`` / ``('authorization', 'Bearer ...')``.
+_AUTH_HEADER_RE = re.compile(
+    rf"(?i)\b((?:proxy-)?authorization{_SEP})(?:(?:basic|bearer|token)\s+)?[^\s\"',;)}}\]]+"
+)
+#: ``"api_key": "..."``, ``x-api-key: ...``, ``client_secret=...``.
+_NAMED_SECRET_RE = re.compile(
+    r"(?i)(?<![a-z0-9])((?:api[-_]?key|access[-_]?token|refresh[-_]?token|hf[-_]?token"
+    rf"|client[-_]?secret|password|passwd){_SEP})[^\s\"'&,;)}}\]]+"
+)
+#: ``?key=...`` and the like in an address.
+_QUERY_SECRET_RE = re.compile(r"(?i)([?&](?:key|token|auth|sig|signature|secret)=)[^&\s\"'#]+")
+#: ``https://name:password@host``.
+_URL_CREDS_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@\"']+@")
+#: The key shapes of the seeded providers (OpenAI and DeepSeek ``sk-``, MiniMax ``sk-`` or a
+#: JWT, StudioForge ``sf-``), Hugging Face and other common services.
+_KEY_SHAPE_RE = re.compile(
+    r"\b(?:(?:sk|pk|rk|sf|xai|gsk)[-_](?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}"
+    r"|(?:hf|gh[opsu])_[A-Za-z0-9]{16,}"
+    r"|github_pat_[A-Za-z0-9_]{16,}"
+    r"|AIza[A-Za-z0-9_-]{30,}"
+    r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+)?)"
+)
 
 # Registered at runtime so log lines that embed a secret in a longer string
 # (a launch command line, an error message) still get scrubbed.
@@ -58,12 +88,44 @@ def register_secret(value: str | None) -> None:
         _secret_values.add(value)
 
 
-def _scrub_text(text: str) -> str:
+def scrub_secrets(text: str) -> str:
+    """``text`` without keys: every registered secret, and whatever stands where a key
+    stands or looks like one. Also for text shown to the user that a provider wrote."""
     # Snapshot: register_secret can run from another thread while this iterates.
     for secret in tuple(_secret_values):
         if secret in text:
             text = text.replace(secret, _REDACTED)
-    return _BEARER_RE.sub(rf"\1 {_REDACTED}", text)
+    text = _AUTH_HEADER_RE.sub(rf"\1{_REDACTED}", text)
+    text = _BEARER_RE.sub(rf"\1 {_REDACTED}", text)
+    text = _NAMED_SECRET_RE.sub(rf"\1{_REDACTED}", text)
+    text = _QUERY_SECRET_RE.sub(rf"\1{_REDACTED}", text)
+    text = _URL_CREDS_RE.sub(rf"\1{_REDACTED}@", text)
+    return _KEY_SHAPE_RE.sub(_REDACTED, text)
+
+
+def _home_re() -> re.Pattern[str] | None:
+    """Matches the user's profile folder however it is written (``C:\\Users\\Ann``, with
+    doubled backslashes in a repr, with ``/`` in an address)."""
+    try:
+        parts = [p for p in re.split(r"[\\/]+", str(Path.home())) if p]
+    except RuntimeError:  # no home folder
+        return None
+    if len(parts) < 2:  # "/root" or a drive: too short to be worth replacing
+        return None
+    lead = "" if sys.platform == "win32" else "/"
+    body = r"[\\/]+".join(re.escape(p) for p in parts)
+    flags = re.IGNORECASE if sys.platform == "win32" else 0
+    return re.compile(rf"(?<![\w]){lead}{body}(?![\w.-])", flags)
+
+
+_HOME_RE = _home_re()
+
+
+def _scrub_text(text: str) -> str:
+    """What every log line goes through: no keys, and ``~`` for the profile folder, whose
+    name is usually the user's own (logs get pasted into bug reports)."""
+    text = scrub_secrets(text)
+    return _HOME_RE.sub("~", text) if _HOME_RE is not None else text
 
 
 def _redact_value(value: Any) -> Any:
@@ -259,6 +321,9 @@ def configure_logging(
     # Chatty libraries: keep them, but quieter. httpx logs full request URLs at INFO.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+    # The web search library logs each address it asks, and with it the user's search words.
+    logging.getLogger("primp").setLevel(logging.WARNING)
+    logging.getLogger("ddgs").setLevel(logging.WARNING)
 
 
 def get_logger(name: str) -> Any:

@@ -62,6 +62,7 @@ CONTRACT_METHODS: tuple[str, ...] = (
     "open_document",
     "reveal_document",
     "save_document",
+    "open_documents_folder",
     "stop_generation",
     "new_chat",
     "drop_last_turn",
@@ -116,6 +117,8 @@ CONTRACT_METHODS: tuple[str, ...] = (
 
 LOCAL_ID = "local-npu"
 SEED_IDS = frozenset(seed_providers())
+#: The Settings page's tabs (``open_settings``).
+SETTINGS_TABS = ("models", "providers", "general", "logs")
 DOWNLOAD_HEADROOM_BYTES = 2 * 1024**3
 CALL_TIMEOUT_S = 30.0
 PROBE_TIMEOUT_S = 90.0
@@ -340,6 +343,8 @@ class Api:
         self._request_ids = itertools.count(1)
         #: Request ids the page stopped or abandoned (``stop_generation``), newest last.
         self._stopped_ids: collections.deque[str] = collections.deque(maxlen=STOPPED_IDS_KEPT)
+        #: The tab a Settings window that is being created opens on (``open_settings``).
+        self._settings_tab: str | None = None
 
     # --- plumbing ---------------------------------------------------------------------
 
@@ -957,6 +962,21 @@ class Api:
 
         return self._guard(impl, "save_document")
 
+    def open_documents_folder(self) -> dict[str, Any]:
+        """Show the folder ``create_document`` saves in (made if it is not there yet): how
+        to find a document again once its chat was cleared."""
+
+        def impl() -> dict[str, Any]:
+            from chatforge.desktop import win32util
+            from chatforge.tools import documents
+
+            folder = documents.documents_dir(self._cfg.tools.documents_dir)
+            folder.mkdir(parents=True, exist_ok=True)
+            win32util.open_path(folder)
+            return ok(path=str(folder))
+
+        return self._guard(impl, "open_documents_folder")
+
     def stop_generation(self, request_id: str) -> dict[str, Any]:
         def impl() -> dict[str, Any]:
             engine = self._s.engine
@@ -964,7 +984,7 @@ class Api:
                 self._stopped_ids.append(str(request_id))  # no on_reply_end for it
             if engine is not None and request_id:
                 loop = self._s.loop
-                if loop is not None and loop.in_loop_thread():
+                if loop is None or loop.in_loop_thread():
                     # An add-on's on_event/on_turn callback (api.chat.cancel) runs on the core
                     # loop; CoreLoop.call would refuse there, so cancel directly.
                     engine.cancel(str(request_id))
@@ -1184,13 +1204,23 @@ class Api:
             self._s.popup.reset_size(*size)
         return self._popup_size(size)
 
-    def open_settings(self) -> dict[str, Any]:
+    def open_settings(self, tab: str | None = None) -> dict[str, Any]:
+        """Show Settings, on ``tab`` (:data:`SETTINGS_TABS`) when one is named. A window
+        that is open already is told with a ``settings.tab`` event; a new one asks for it
+        with its first ``get_settings``."""
+
         def impl() -> dict[str, Any]:
             if self._s.popup is not None:
                 self._s.popup.note_settings_opening()
-            if self._s.settings_window is None:
+            window = self._s.settings_window
+            if window is None:
                 return fail("server", "The settings window is not available.")
-            self._s.settings_window.open()
+            name = tab if isinstance(tab, str) and tab in SETTINGS_TABS else None
+            already_open = bool(getattr(window, "is_open", False))
+            self._settings_tab = None if already_open else name
+            window.open()
+            if already_open and name is not None:
+                self._emit({"type": "settings.tab", "tab": name})
             return ok()
 
         return self._guard(impl, "open_settings")
@@ -1373,7 +1403,14 @@ class Api:
         }
 
     def get_settings(self) -> dict[str, Any]:
-        return self._guard(lambda: self._settings_reply(self._cfg, [], {}), "get_settings")
+        """The whole config, plus ``tab`` once when ``open_settings`` named one."""
+
+        def impl() -> dict[str, Any]:
+            reply = self._settings_reply(self._cfg, [], {})
+            tab, self._settings_tab = self._settings_tab, None
+            return {**reply, "tab": tab} if tab else reply
+
+        return self._guard(impl, "get_settings")
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         """Apply a config patch. ``tools.documents_dir`` and ``tools.block_private_addresses``

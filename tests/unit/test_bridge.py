@@ -1244,3 +1244,67 @@ def test_update_settings_ignores_unchanged_readonly_values(api: Api, services: S
     same = {"documents_dir": "", "block_private_addresses": True, "location": "Oslo"}
     reply = api.update_settings({"tools": same})
     assert reply["ok"] is True and services.config.tools.location == "Oslo"
+
+
+class FakeSettingsWindow:
+    def __init__(self) -> None:
+        self.is_open = False
+        self.opens = 0
+
+    def open(self) -> None:
+        self.is_open = True
+        self.opens += 1
+
+
+def test_open_settings_can_name_a_tab(api: Api, services: Services) -> None:
+    window = services.settings_window = FakeSettingsWindow()
+    assert api.open_settings("providers")["ok"] is True
+    # A new window asks with its first get_settings, once.
+    assert services.events.drain() == []
+    assert api.get_settings()["tab"] == "providers"
+    assert "tab" not in api.get_settings()
+    # An open one is told, and nothing is left over for the next time it is created.
+    assert api.open_settings("general")["ok"] is True
+    assert services.events.drain() == [{"type": "settings.tab", "tab": "general"}]
+    assert "tab" not in api.get_settings()
+    # Nonsense and no tab at all just open it.
+    for value in (None, "nope", ["models"]):
+        assert api.open_settings(value)["ok"] is True
+    assert services.events.drain() == [] and window.opens == 5
+
+
+def test_open_documents_folder_makes_and_shows_it(
+    api: Api, services: Services, tmp_path: Path, monkeypatch
+) -> None:
+    from chatforge.desktop import win32util
+
+    docs = tmp_path / "docs"
+    services.config = services.config.model_copy(
+        update={"tools": services.config.tools.model_copy(update={"documents_dir": str(docs)})}
+    )
+    shown: list[Path] = []
+    monkeypatch.setattr(win32util, "open_path", lambda p: shown.append(Path(p)))
+    assert api.open_documents_folder() == {"ok": True, "path": str(docs)}
+    assert docs.is_dir() and shown == [docs]
+
+
+def test_a_document_path_on_another_computer_is_never_visited(
+    api: Api, services: Services, tmp_path: Path, monkeypatch
+) -> None:
+    services.config = services.config.model_copy(
+        update={
+            "tools": services.config.tools.model_copy(update={"documents_dir": str(tmp_path / "d")})
+        }
+    )
+    real = Path.resolve
+    visited: list[str] = []
+
+    def resolve(self: Path, strict: bool = False) -> Path:
+        visited.append(str(self))
+        return real(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    share = "//evil.invalid/share/report.docx"
+    for call in (api.open_document, api.reveal_document):
+        assert call(share)["error"]["code"] == "bad_request"
+    assert not any("evil" in v for v in visited)

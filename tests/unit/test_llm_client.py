@@ -6,6 +6,7 @@ import asyncio
 import socket
 import time
 
+import httpx
 import pytest
 
 from chatforge.config import Timeouts
@@ -181,12 +182,74 @@ async def test_200_non_sse_base_resp_2049_minimax() -> None:
 
 
 async def test_200_non_sse_body_generic_is_server_error() -> None:
-    with fake_openai_server(raw_reply("<html>not an api</html>", content_type="text/html")) as srv:
+    with fake_openai_server(raw_reply("not an api")) as srv:
         async with _client(srv) as client:
             with pytest.raises(LLMError) as ei:
                 await _collect(client)
     assert ei.value.code == "server"
     assert "No SSE data" in ei.value.hint
+
+
+async def test_a_web_page_instead_of_an_api_is_said_plainly() -> None:
+    page = "<!DOCTYPE html><html><body>Hotel Wi-Fi: sign in</body></html>"
+    with fake_openai_server(raw_reply(page, content_type="text/html")) as srv:
+        async with _client(srv) as client:
+            with pytest.raises(LLMError) as ei:
+                await _collect(client)
+    err = ei.value
+    assert "web page" in err.message and err.action == "open_settings"
+    assert "/v1" in err.hint and "<html" not in err.hint.lower()
+
+
+async def test_a_redirect_is_not_followed_and_is_explained() -> None:
+    seen: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.host)
+        return httpx.Response(301, headers={"Location": "https://elsewhere.test/v1"})
+
+    async with OpenAICompatClient(
+        "http://api.test/v1",
+        KEY,
+        quirks=GenericQuirks(),
+        timeouts=FAST,
+        transport=httpx.MockTransport(answer),
+    ) as client:
+        with pytest.raises(LLMError) as chat:
+            await _collect(client)
+        with pytest.raises(LLMError) as listing:
+            await client.list_models()
+    assert seen == ["api.test", "api.test"]  # the key went nowhere else
+    for err in (chat.value, listing.value):
+        assert "another one" in err.message and err.action == "open_settings"
+        assert "301" in err.hint
+
+
+async def test_nothing_on_a_local_port_names_the_right_program() -> None:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{sock.getsockname()[1]}/v1"
+    hints = {}
+    for quirks in (GenericQuirks(), OvmsQuirks()):
+        async with OpenAICompatClient(url, None, quirks=quirks, timeouts=FAST) as client:
+            with pytest.raises(LLMError) as ei:
+                await _collect(client)
+        assert ei.value.code == "unreachable"
+        hints[quirks.name] = ei.value.hint
+    assert "StudioForge" in hints["generic"] and "reload" not in hints["generic"]
+    assert "try again to reload it" in hints["ovms"]
+
+
+async def test_a_key_the_provider_repeats_is_not_shown() -> None:
+    said = json_reply({"error": {"message": f"Incorrect API key provided: {KEY}."}}, status=401)
+    other = json_reply({"error": {"message": "Bad key sk-9f8e7d6c5b4a39281706"}}, status=400)
+    with fake_openai_server(said, other) as srv:
+        async with _client(srv) as client:
+            for leak in (KEY, "9f8e7d6c5b4a"):
+                with pytest.raises(LLMError) as ei:
+                    await _collect(client)
+                assert "The provider said" in ei.value.hint
+                assert leak not in ei.value.hint
 
 
 async def test_200_non_stream_completion_is_accepted() -> None:

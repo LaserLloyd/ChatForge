@@ -86,9 +86,12 @@ def resolve_request_path(root: Path, raw_path: str) -> Path | None:
     inside the resolved root. ``/`` serves ``index.html``. Symlinks or junctions leading
     out of the root are refused because the *resolved* path is what is checked.
     """
-    path = urlsplit(raw_path).path
-    path = unquote(path)
-    if "\x00" in path or "\\" in path:
+    try:
+        path = unquote(urlsplit(raw_path).path)
+    except ValueError:  # "//[": not an address urlsplit can read
+        return None
+    # ":" would name an NTFS stream ("index.html::$DATA") or a drive.
+    if "\x00" in path or "\\" in path or ":" in path:
         return None
     # posixpath.normpath keeps a leading '..' only when it escapes the root; the
     # relative_to check below refuses that case regardless. Leading slashes are
@@ -115,6 +118,8 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "ChatForgeStatic/1"
     sys_version = ""
     protocol_version = "HTTP/1.1"
+    #: A connection that sends nothing for this long is closed (each one holds a thread).
+    timeout = 60
 
     # Set by StaticServer.
     root: Path = WEB_ROOT
@@ -159,6 +164,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
+        # No other site may load these files, or find out from them that ChatForge is running.
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.end_headers()
 
     def _serve(self, *, head: bool) -> None:

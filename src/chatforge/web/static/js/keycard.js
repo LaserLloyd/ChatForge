@@ -84,11 +84,14 @@ export function createKeyCard({ api, provider, onSuccess, onCancel, onOpenLink }
     for (const b of regionBtns) b.setAttribute('aria-checked', String(b.dataset.region === id));
     linkA.textContent = siteLabel();
   }
-  const siteLabel = () => `Get a key at ${(REGIONS.find((r) => r.id === region) || REGIONS[0]).site.replace('https://', '')}`;
+  // Where to get one: MiniMax per region, the others from the provider's docs_url (if any).
+  const keySite = () => (hasRegions ? (REGIONS.find((r) => r.id === region) || REGIONS[0]).site : String(provider.docs_url || ''));
+  const siteLabel = () => `Get a key at ${keySite().replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`;
   const linkA = el('a', { class: 'kc-link', href: '#', text: siteLabel() });
   linkA.addEventListener('click', (e) => {
     e.preventDefault();
-    const url = (REGIONS.find((r) => r.id === region) || REGIONS[0]).site;
+    e.stopPropagation();   // not a link in a reply: chat.js would open "#" as well
+    const url = keySite();
     if (onOpenLink) onOpenLink(url); else api.call('open_external', url);
   });
 
@@ -166,7 +169,7 @@ export function createKeyCard({ api, provider, onSuccess, onCancel, onOpenLink }
     el('label', { class: 'kc-label', for: `${uid}-key`, text: 'API key' }),
     el('div', { class: 'kc-field' }, [input, eye]),
     status,
-    el('div', { class: 'kc-actions' }, [save, cancel, hasRegions ? linkA : null]),
+    el('div', { class: 'kc-actions' }, [save, cancel, keySite() ? linkA : null]),
   ]);
 
   return {

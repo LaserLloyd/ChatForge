@@ -192,3 +192,14 @@ def test_misdirected_host_is_refused_for_every_method(server: StaticServer) -> N
         assert _status(reply) == 421, method
         if method != "HEAD":
             assert b"index.html" not in reply.split(b"\r\n\r\n", 1)[1]
+
+
+def test_other_sites_cannot_load_the_pages(server: StaticServer) -> None:
+    for path in ("index.html", "static/js/app.js", "does-not-exist.html"):
+        headers = _get(server.url(path))[1]
+        assert headers["Cross-Origin-Resource-Policy"] == "same-origin"
+
+
+@pytest.mark.parametrize("target", ["//[", "/index.html::$DATA", "/C:/Windows/win.ini", "/%3A"])
+def test_odd_request_targets_are_refused_not_raised(root: Path, target: str) -> None:
+    assert resolve_request_path(root, target) is None

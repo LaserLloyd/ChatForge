@@ -186,7 +186,7 @@
 
           <section class="ui-card" aria-labelledby="h-add">
             <h3 id="h-add" class="ui-card__title">Add a custom provider</h3>
-            <p class="ui-text-secondary ui-small">Any OpenAI-compatible endpoint. The key is stored in Windows Credential Manager, or read from the environment variable you name.</p>
+            <p class="ui-text-secondary ui-small">Any OpenAI-compatible endpoint. You add its key in the next step; it is stored in Windows Credential Manager.</p>
             <form id="add-form" class="add-form" autocomplete="off" novalidate>
               <div class="grid2">
                 <div class="ui-field">
@@ -204,11 +204,6 @@
                   <label class="ui-label" for="add-url">Base URL</label>
                   <input id="add-url" class="ui-input" type="url" spellcheck="false" placeholder="https://api.example.com/v1">
                   <p class="ui-error" id="err-add-url" role="alert"></p>
-                </div>
-                <div class="ui-field">
-                  <label class="ui-label" for="add-env">API key environment variable (optional)</label>
-                  <input id="add-env" class="ui-input ui-mono" type="text" spellcheck="false" autocapitalize="characters" placeholder="MY_PROVIDER_API_KEY" aria-describedby="err-add-env">
-                  <p class="ui-error" id="err-add-env" role="alert"></p>
                 </div>
               </div>
               <div class="ui-field">
@@ -350,7 +345,8 @@
               </li>
               <li class="tool">
                 <label class="ui-check" for="tool-create_document"><input id="tool-create_document" type="checkbox" class="ui-checkbox" value="create_document" data-tool> <span>Create documents</span></label>
-                <p class="ui-help">Writes a file in Documents\ChatForge on this PC.</p>
+                <button type="button" id="docs-open" class="ui-btn ui-btn--sm tool-act">Open documents folder</button>
+                <p class="ui-help">Writes a file in Documents\ChatForge on this PC. Every document it made is in that folder, also after you clear the chat.</p>
               </li>
             </ul>
             <p class="ui-error" id="err-tools.enabled" role="alert"></p>

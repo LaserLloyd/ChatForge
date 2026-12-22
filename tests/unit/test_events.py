@@ -159,3 +159,9 @@ def test_emitter_helper_sets_type() -> None:
     assert _events_from(delivered[0]) == [
         {"state": "ready", "model_id": "m", "type": "runtime.status"}
     ]
+
+
+def test_a_malformed_event_is_not_quoted_in_the_log(caplog) -> None:
+    EventSink(deliver=lambda _s: None).emit({"content": "a private sentence"})
+    assert "dropping malformed event" in caplog.text
+    assert "private" not in caplog.text

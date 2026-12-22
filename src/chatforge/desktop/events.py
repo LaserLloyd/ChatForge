@@ -109,7 +109,8 @@ class EventSink:
     def emit(self, evt: dict[str, Any]) -> None:
         """Queue one event (``{"type": ..., ...}``). Never blocks, never raises."""
         if not isinstance(evt, dict) or not isinstance(evt.get("type"), str):
-            _log.warning("dropping malformed event: %r", evt)
+            # Its type only: an event can carry the text of the chat.
+            _log.warning("dropping malformed event: %s", type(evt).__name__)
             return
         self._queue.put(evt)
 

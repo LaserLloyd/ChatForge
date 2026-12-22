@@ -1898,3 +1898,219 @@ test('a paste that goes over the limit is kept and offers Attach as text; the co
   input.dispatchEvent(small);
   assert.equal($('toast').hidden, true);
 });
+
+// ------------------------------------------------ after a failure, first run ----
+
+const buttonIn = (root, label) => [...root.querySelectorAll('button')].find((b) => b.textContent === label && !b.hidden);
+const errorRowNow = () => $('messages').querySelector('.msg.error');
+/** Send `text` as `id` and fail it with `err`. */
+async function failed(text, id, err) {
+  await sendAs(text, id);
+  emit({ type: 'chat.error', request_id: id, hint: '', action: 'retry', provider: S().selected.provider, ...err });
+  await settle();
+}
+
+test('Edit under a message that failed gives it back and leaves the chat before it alone', async () => {
+  await fresh();
+  await answered('first question', 'req_e1', 'First answer.');
+  await attachViaDialog([view('f1', 'notes.md')]);
+  $('input').value = 'second question';
+  $('input').dispatchEvent(new win.Event('input'));
+  $('send').click();
+  await settle();
+  sends.shift().resolve(ok({ request_id: 'req_e2' }));
+  await settle();
+  emit({ type: 'chat.error', request_id: 'req_e2', code: 'server', message: 'boom', hint: '', action: 'retry' });
+  await settle();
+  calls.length = 0;
+  // The engine took the failed message back out, so drop_last_turn would delete the first one.
+  buttonIn([...$('messages').querySelectorAll('.msg.user')].at(-1), 'Edit').click();
+  await settle();
+  assert.deepEqual(calls.filter((c) => c[0] === 'drop_last_turn'), []);
+  assert.equal($('input').value, 'second question');
+  assert.deepEqual(chipNames($('attach-list')), ['notes.md']);
+  assert.equal(errorRowNow(), null);
+  assert.deepEqual([...$('messages').querySelectorAll('.msg.user .bubble')].map((n) => n.textContent), ['first question']);
+  assert.match(lastAssistant().textContent, /First answer/);
+  assert.equal(buttonIn(lastAssistant(), 'Regenerate').hidden, false);
+});
+
+test('a send the bridge refuses can be edited the same way', async () => {
+  await fresh();
+  win.__chat.send('never sent');
+  await settle();
+  sends.shift().resolve({ ok: false, error: { code: 'server', message: 'no', hint: '', action: null } });
+  await settle();
+  calls.length = 0;
+  buttonIn($('messages').querySelector('.msg.user'), 'Edit').click();
+  await settle();
+  assert.equal($('input').value, 'never sent');
+  assert.deepEqual(calls.filter((c) => c[0] === 'drop_last_turn'), []);
+  assert.ok($('messages').querySelector('.empty-state'));
+});
+
+test('a rejected key can be changed on the spot, and the message goes again by itself', async () => {
+  await fresh({ provider: 'minimax', model: 'MiniMax-M3' });
+  await failed('hello', 'req_k1', { code: 'auth', message: 'The provider rejected the API key', action: 'open_settings' });
+  buttonIn(errorRowNow(), 'Change key').click();
+  assert.equal(errorRowNow(), null);
+  assert.ok($('messages').querySelector('.key-card'));
+  emit({ type: 'key.status', provider_id: 'minimax', source: 'keyring', env_name: null });   // saved (here: in Settings)
+  await settle();
+  assert.equal($('messages').querySelector('.key-card'), null);
+  assert.equal(sends.length, 1);
+  assert.equal(sends[0].text, 'hello');
+  assert.equal($('messages').querySelectorAll('.msg.user').length, 1, 'the message is not shown twice');
+  sends.shift().resolve(ok({ request_id: 'req_k2' }));
+  await settle();
+  emit({ type: 'chat.done', request_id: 'req_k2', content: 'Hi', model: 'MiniMax-M3', provider: 'minimax' });
+});
+
+test('every failed message can be tried again; a full context offers a fresh chat that keeps it', async () => {
+  await fresh();
+  await failed('q', 'req_b1', { code: 'balance', message: 'out of credit', action: null });
+  assert.ok(buttonIn(errorRowNow(), 'Retry'));
+  await fresh();
+  await failed('too much', 'req_b2', { code: 'context_overflow', message: 'too long', action: null });
+  calls.length = 0;
+  buttonIn(errorRowNow(), 'Clear chat, keep my message').click();
+  await settle();
+  assert.deepEqual(calls.filter((c) => c[0] === 'new_chat').length, 1);
+  assert.equal($('messages').querySelectorAll('.msg').length, 0);
+  assert.equal($('input').value, 'too much');
+});
+
+test('Clear chat that the app refuses keeps the chat on screen and says so', async () => {
+  await fresh();
+  await answered('q', 'req_n1', 'Still here.');
+  const api = win.pywebview.api;
+  const real = api.new_chat;
+  api.new_chat = async () => ({ ok: false, error: { code: 'timeout', message: 'The operation timed out.' } });
+  $('btn-new').click();
+  await settle();
+  api.new_chat = real;
+  assert.match(lastAssistant().textContent, /Still here/);
+  assert.equal(toastParts().text, 'The operation timed out.');
+});
+
+const SETUP = { phase: 'idle', needed: true, runtime_installed: false, model_installed: false, runtime_bytes: 1.4e8, model_bytes: 9.4e8,
+  model_label: 'Qwen', percent: 0, autostart_asked: true };
+
+test('no local AI yet: the error offers the setup in the chat, and the message is answered when it is done', async () => {
+  await fresh();
+  emit({ type: 'setup.progress', ...SETUP });
+  await failed('hello', 'req_s1', { code: 'model_loading_failed', message: 'The local model runtime is not installed', action: 'open_settings' });
+  buttonIn(errorRowNow(), 'Set up local AI').click();
+  await settle();
+  assert.equal(errorRowNow(), null);
+  assert.ok($('messages').querySelector('.msg.card .setup-card'));
+  emit({ type: 'setup.progress', phase: 'done', runtime_installed: true, model_installed: true, needed: false, percent: 100 });
+  await settle();
+  assert.equal($('messages').querySelector('.setup-card'), null);
+  assert.equal(sends.length, 1);
+  assert.equal(sends[0].text, 'hello');
+  sends.shift().resolve(ok({ request_id: 'req_s2' }));
+  await settle();
+  emit({ type: 'chat.done', request_id: 'req_s2', content: 'Hi', model: 'm', provider: 'local-npu' });
+});
+
+test('Not now works after a cancelled or failed setup, and the status line brings the card back', async () => {
+  await fresh();
+  win.pywebview.api.setup_local_dismiss = async () => ok();
+  for (const phase of ['cancelled', 'error']) {
+    S().setup = null;
+    emit({ type: 'setup.progress', ...SETUP, phase, dismissed: false });
+    await settle();
+    assert.ok($('messages').querySelector('.setup-card'), phase);
+    buttonIn($('messages'), 'Not now').click();
+    await settle();
+    assert.equal($('messages').querySelector('.setup-card'), null, phase);
+    assert.ok($('messages').querySelector('.qa-grid'), 'the empty chat is usable again');
+  }
+  emit({ type: 'runtime.status', state: 'not_installed' });
+  assert.equal($('status-action').textContent, 'Set up local AI');
+  $('status-action').click();
+  await settle();
+  assert.ok($('messages').querySelector('.setup-card'));
+  assert.equal($('status-line').hidden, true, 'said twice');
+  emit({ type: 'runtime.status', state: 'ready' });
+});
+
+test('setup progress stays in sight while the card is not', async () => {
+  await fresh({ provider: 'minimax', model: 'MiniMax-M3' });
+  emit({ type: 'setup.progress', ...SETUP, phase: 'model', percent: 41.7, message: 'Downloading Qwen' });
+  assert.equal($('status-line').hidden, false);
+  assert.equal($('status-text').textContent, 'Setting up local AI: 42%');
+  assert.equal($('status-action').textContent, 'Cancel');
+  S().setup = null;
+  emit({ type: 'runtime.status', state: 'ready' });
+});
+
+test('a reply cut off at the length limit says so, and names the model that was asked', async () => {
+  await fresh();
+  await sendAs('q', 'req_l1');
+  emit({ type: 'chat.start', request_id: 'req_l1', provider: LOCAL.provider, model: LOCAL.model, user_ts: 1700001000 });
+  // The model is changed in Settings while the reply is written: this one is not "via" it.
+  emit({ type: 'settings.changed', config: { chat: { provider: 'minimax', model: 'MiniMax-M3' } } });
+  emit({ type: 'chat.done', request_id: 'req_l1', content: 'And so', finish_reason: 'length', provider: LOCAL.provider });
+  await settle();
+  assert.match(metaText(lastAssistant()), /Qwen2\.5-1\.5B.* · cut off at the reply length limit/);
+  assert.doesNotMatch(metaText(lastAssistant()), /via/);
+});
+
+test('a link dropped on the popup goes into the message box; the popup never follows it', async () => {
+  await fresh();
+  const drop = (type, target) => {
+    const e = new win.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'dataTransfer', { value: { types: ['text/uri-list', 'text/plain'], dropEffect: 'none',
+      getData: (t) => (t === 'text/plain' ? 'https://example.com/a' : '') } });
+    target.dispatchEvent(e);
+    return e;
+  };
+  $('input').value = 'Summarize';
+  assert.equal(drop('dragover', $('messages')).defaultPrevented, true);
+  assert.equal(drop('drop', $('messages')).defaultPrevented, true);
+  assert.equal($('input').value, 'Summarize https://example.com/a');
+  assert.equal(drop('drop', $('input')).defaultPrevented, false, 'the box takes text by itself');
+});
+
+test('the key card links to where the key comes from, and only there', async () => {
+  await fresh({ provider: 'minimax', model: 'MiniMax-M3' });
+  const opened = [];
+  const real = win.pywebview.api.open_external;
+  win.pywebview.api.open_external = async (url) => { opened.push(url); return ok(); };
+  win.__chat.showKeyCard('minimax', '');
+  $('messages').querySelector('.kc-link').click();
+  await settle();
+  assert.deepEqual(opened, ['https://platform.minimax.io']);   // not this page's own "#" as well
+  const p = S().providers.find((x) => x.id === 'studioforge');
+  p.docs_url = 'https://keys.example.com/new';
+  win.__chat.showKeyCard('studioforge', '');
+  assert.equal($('messages').querySelector('.kc-link').textContent, 'Get a key at keys.example.com');
+  win.pywebview.api.open_external = real;
+  buttonIn($('messages'), 'Cancel').click();
+});
+
+test('Regenerate on a provider without a key: the old reply stays, and adding the key regenerates', async () => {
+  await fresh();
+  await answered('q', 'req_g1', 'Old reply.');
+  emit({ type: 'settings.changed', config: { chat: { provider: 'minimax', model: 'MiniMax-M3' } } });
+  await settle();
+  buttonIn(lastAssistant(), 'Regenerate').click();
+  await settle();
+  regens.shift().resolve(ok({ request_id: 'req_g2' }));
+  await settle();
+  emit({ type: 'chat.error', request_id: 'req_g2', code: 'no_key', action: 'add_key', provider: 'minimax', message: 'Add your MiniMax API key', hint: '', restored: true });
+  await settle();
+  assert.match(lastAssistant().textContent, /Old reply/);
+  buttonIn(errorRowNow(), 'Add key').click();
+  assert.ok($('messages').querySelector('.key-card'));
+  emit({ type: 'key.status', provider_id: 'minimax', source: 'keyring', env_name: null });
+  await settle();
+  assert.equal(regens.length, 1, 'it was not asked again');
+  assert.equal(sends.length, 0);
+  regens.shift().resolve(ok({ request_id: 'req_g3' }));
+  await settle();
+  emit({ type: 'chat.done', request_id: 'req_g3', content: 'New reply.', model: 'MiniMax-M3', provider: 'minimax' });
+  assert.match(lastAssistant().textContent, /New reply/);
+});
