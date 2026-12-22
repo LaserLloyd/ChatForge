@@ -109,6 +109,14 @@ def test_stop_ends_accept_thread(tmp_path):
 # --------------------------------------------------------------------------- #
 
 
+@pytest.fixture(autouse=True)
+def _no_locks_left():
+    yield
+    for fh in single_instance._locks.values():
+        fh.close()
+    single_instance._locks.clear()
+
+
 @pytest.fixture
 def two_ports():
     """Two free ports in a row of our own choosing."""
@@ -187,3 +195,42 @@ def test_every_port_taken_is_reported_as_such(two_ports, tmp_path, monkeypatch):
     monkeypatch.setattr(single_instance, "acquire_single_instance", lambda _port: None)
     monkeypatch.setattr(single_instance, "_ask", lambda *_a: None)
     assert single_instance.claim(tmp_path, two_ports) == (None, False)
+
+
+# --------------------------------------------------------------------------- #
+# One copy per data folder, whatever the ports do
+# --------------------------------------------------------------------------- #
+
+
+def test_two_copies_never_share_a_data_folder(two_ports, tmp_path, monkeypatch):
+    """Another program had the first port, so the copy took the second. Then the first came
+    free, and the next start took it: two copies wrote the same chats and settings."""
+    monkeypatch.setattr(single_instance, "_held_by_chatforge", lambda _port: False)
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", two_ports[0]))
+        other.listen(4)
+        first, _ = single_instance.claim(tmp_path, two_ports)
+    assert first.getsockname()[1] == two_ports[1]
+    shown = threading.Event()
+    server = start_server(first, shown.set, key=single_instance.home_key(tmp_path))
+    try:
+        assert single_instance.claim(tmp_path, two_ports) == (None, True)
+        assert shown.wait(5)
+    finally:
+        server.stop()
+        single_instance.release(tmp_path)
+
+
+def test_the_folder_is_free_again_after_a_start_that_failed(two_ports, tmp_path, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(single_instance, "_claim_port", lambda *_a: (None, False))
+        assert single_instance.claim(tmp_path, two_ports) == (None, False)
+    sock, running = single_instance.claim(tmp_path, two_ports)
+    assert sock is not None and running is False
+    sock.close()
+
+
+def test_a_folder_without_a_lock_file_still_starts(two_ports, tmp_path):
+    sock, running = single_instance.claim(tmp_path / "missing", two_ports)
+    assert sock is not None and running is False
+    sock.close()

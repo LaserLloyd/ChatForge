@@ -1569,7 +1569,7 @@ function makeApi() {
           open: c.id === S.chatId, snippet: at < 0 ? '' : `${at > 36 ? '…' : ''}${text.slice(Math.max(0, at - 36), at + 74).replace(/\s+/g, ' ')}` };
       }).filter(Boolean).sort((a, b) => b.updated - a.updated);
       const reason = S.config.chat.persist_conversation === false ? 'not_saved' : S.config.chat.keep_history === false ? 'setting' : null;
-      return ok({ chats, total: Object.keys(S.past).length, unreadable: 0, enabled: !reason, off_reason: reason, limit: PAST_LIMIT });
+      return ok({ chats, total: Object.keys(S.past).length, unreadable: 0, enabled: !reason, off_reason: reason, limit: PAST_LIMIT, limit_mb: 500 });
     },
 
     async open_chat(id, discard) {

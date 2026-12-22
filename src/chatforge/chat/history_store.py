@@ -18,6 +18,9 @@ The list needs only the first line, so it does not read the chats themselves.
   or moved, and the rest work as usual.
 * At most ``max_chats`` chats and ``max_bytes`` (their pictures included) are kept; the ones
   not used for longest go first.
+* The pictures of a chat are copied to ``pictures\\`` in the same folder when it is written, and
+  back to the attachments folder when it is opened. The attachments folder is only about the
+  chat on screen (and an older ChatForge empties it of everything else).
 * An id from a page is a file name only after :func:`valid_id` has accepted it.
 * Titles and text are the user's: nothing here logs them or puts them in an error message.
 
@@ -27,10 +30,12 @@ thread, never on the core loop. The store is safe to use from several threads at
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import unicodedata
@@ -191,7 +196,9 @@ class HistoryStore:
         self.folder = Path(folder)
         self.max_chats = max_chats
         self.max_bytes = max_bytes
-        self._pictures_dir = Path(pictures_dir) if pictures_dir is not None else None
+        #: Where the chat on screen has its pictures, and where past chats have copies.
+        self._screen_pictures = Path(pictures_dir) if pictures_dir is not None else None
+        self._pictures_dir = self.folder / "pictures"
         self._lock = threading.RLock()
         #: Replaced as a whole, never changed in place: readers need no lock.
         self._index: dict[str, Entry] | None = None
@@ -344,7 +351,15 @@ class HistoryStore:
         return head, conv
 
     def load(self, chat_id: Any) -> Conversation:
-        return self._read(checked_id(chat_id))[1]
+        """A chat to continue, with its pictures back where the chat on screen has them."""
+        conv = self._read(checked_id(chat_id))[1]
+        if self._screen_pictures is not None:
+            for name in images.referenced(conv.messages):
+                try:
+                    _copy_picture(name, self._pictures_dir, self._screen_pictures)
+                except OSError as exc:  # it reaches the model as "no longer available"
+                    log.warning("past_picture_not_restored", error=type(exc).__name__)
+        return conv
 
     def listing(self, query: Any = "", *, open_id: str | None = None) -> dict[str, Any]:
         """``{chats: [{id, title, created, updated, messages, open, snippet}], total,
@@ -414,6 +429,9 @@ class HistoryStore:
                 return False  # it was only read
             items = conv.items()
             pictures = sorted(images.referenced(conv.messages))
+            if self._screen_pictures is not None:
+                for name in pictures:
+                    _copy_picture(name, self._screen_pictures, self._pictures_dir)
             title = known.title if known is not None and known.readable else title_of(items)
             head = {
                 "id": chat_id,
@@ -430,8 +448,6 @@ class HistoryStore:
             return known is None
 
     def _picture_size(self, name: str) -> int:
-        if self._pictures_dir is None:
-            return 0
         try:
             return (self._pictures_dir / name).stat().st_size
         except OSError:
@@ -450,7 +466,10 @@ class HistoryStore:
         entries = sorted(
             (e for e in (self._index or {}).values() if e.readable), key=lambda e: e.updated
         )
-        count, size = len(entries), sum(e.size for e in entries)
+        # A picture several chats use is on disk once, and goes with the last of them.
+        used = collections.Counter(n for e in entries for n in e.pictures or ())
+        count = len(entries)
+        size = sum(e.stamp[1] for e in entries) + sum(self._picture_size(n) for n in used)
         dropped = 0
         for entry in entries:
             if count <= self.max_chats and size <= self.max_bytes:
@@ -459,9 +478,19 @@ class HistoryStore:
                 continue
             with contextlib.suppress(AppError):
                 self._unlink(entry.id)
-                count, size, dropped = count - 1, size - entry.size, dropped + 1
+                count, size, dropped = count - 1, size - entry.stamp[1], dropped + 1
+                used.subtract(entry.pictures or ())
+                size -= sum(self._picture_size(n) for n in entry.pictures or () if not used[n])
         if dropped:
             log.info("past_chats_pruned", count=dropped)
+            self._clean_pictures()
+
+    def _clean_pictures(self) -> None:
+        """Delete the copies no past chat needs; none while that is not known."""
+        keep = self.pictures()
+        if keep is not None:
+            with contextlib.suppress(OSError):
+                images.cleanup(self._pictures_dir, keep)
 
     def rename(self, chat_id: Any, title: Any) -> str:
         """Give a chat another title ("" : the one from its first message). Returns it."""
@@ -503,6 +532,7 @@ class HistoryStore:
         with self._lock:
             self.refresh()
             self._unlink(chat_id)
+            self._clean_pictures()
 
     def delete_all(self) -> list[str]:
         """Delete every chat, the unreadable ones too: whoever asks for this wants nothing
@@ -517,6 +547,7 @@ class HistoryStore:
                     gone.append(chat_id)
                 except AppError as exc:
                     failed = exc
+            self._clean_pictures()
         log.info("past_chats_deleted", count=len(gone))
         if failed is not None:
             raise AppError(
@@ -533,6 +564,23 @@ class HistoryStore:
         head, conv = self._read(checked_id(chat_id))
         title = clean_title(head.get("title")) or UNTITLED
         return title, to_markdown(title, conv.items())
+
+
+def _copy_picture(name: str, source: Path, target: Path) -> None:
+    """Copy one stored picture, whole or not at all. One that is there already (the name is
+    the hash of the bytes) or not in ``source`` is fine. Raises ``OSError``."""
+    if images.stored_file({"file": name}) is None or not (source / name).is_file():
+        return
+    if (target / name).is_file():
+        return
+    target.mkdir(parents=True, exist_ok=True)
+    tmp = target / f"{name}.{os.getpid()}.tmp"
+    try:
+        shutil.copyfile(source / name, tmp)
+        os.replace(tmp, target / name)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
 
 
 def _last_ts(conv: Conversation) -> float:

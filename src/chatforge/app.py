@@ -442,6 +442,11 @@ class App:
                 lambda: s.popup.show(source="instance"),
                 key=single_instance.home_key(self.paths.home),
             )
+        if getattr(s.engine, "unread", False):
+            self.tray.notify(
+                "Your last chat could not be opened: another program is using its file. It is "
+                "safe, and will be in Past chats."
+            )
         if notice := take_load_notice():
             self.tray.notify(notice)  # settings were repaired: never change them silently
         if s.manager is not None:
@@ -789,6 +794,7 @@ def main(mode: Mode = "show", *, paths: Paths | None = None) -> int:
     if not _webview2_ready():
         with contextlib.suppress(OSError):
             sock.close()
+        single_instance.release(paths.home)
         return 1
 
     _migrate_legacy(paths, cfg)

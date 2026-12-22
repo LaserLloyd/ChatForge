@@ -8,7 +8,8 @@ second instance fails to bind, connects, sends ``SHOW <key>\\n`` and exits; the 
 the data folder, so another Windows user's ChatForge (the port is shared by everyone signed in
 to the PC) is not mistaken for this user's.
 
-A port can also be taken by some other program, or reserved by Windows. :func:`claim` then
+Which copy has a data folder is settled by a lock on ``running.lock`` in it (:func:`claim`); the
+port is how the others reach it. A port can also be taken by some other program, or reserved by Windows. :func:`claim` then
 moves on to the next of :data:`PORTS` instead of taking silence for a running copy.
 """
 
@@ -22,6 +23,7 @@ import socket
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 SINGLE_INSTANCE_HOST = "127.0.0.1"
 SINGLE_INSTANCE_PORT = 47831
@@ -108,11 +110,68 @@ def _held_by_chatforge(port: int) -> bool:
     return False
 
 
+LOCK_FILE = "running.lock"
+#: The open lock files, by data folder: each holds its lock for as long as the process lives.
+_locks: dict[str, Any] = {}
+
+
+def _lock_home(home: Path | str) -> bool | None:
+    """Take the data folder for this process: two copies must never write in one folder, and
+    a port alone does not see to that (the first one can come free while a copy sits on the
+    second). ``False``: another copy has it. ``None``: the lock file cannot be used here."""
+    key = home_key(home)
+    try:
+        fh = open(Path(home) / LOCK_FILE, "a+b")  # noqa: SIM115 - held until the process ends
+    except OSError as exc:
+        _log.warning("no lock file: %s", type(exc).__name__)
+        return None
+    try:
+        fh.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return False
+    _locks[key] = fh
+    return True
+
+
+def release(home: Path | str) -> None:
+    """Give the data folder back (a start that did not go through; tests)."""
+    fh = _locks.pop(home_key(home), None)
+    if fh is not None:
+        fh.close()
+
+
+def _wake(key: str, ports: Sequence[int]) -> None:
+    """Ask the copy that runs somewhere on ``ports`` to show itself. One that is still
+    starting does not answer yet; it finds the message when it gets there."""
+    for port in ports:
+        if _ask(port, key) == key:
+            return
+
+
 def claim(home: Path | str, ports: Sequence[int] = PORTS) -> tuple[socket.socket | None, bool]:
     """Become the running copy for ``home``: ``(mutex socket, False)``, or ``(None, True)``
     when one already runs (it was asked to show itself), or ``(None, False)`` when every port
     is taken by something else."""
     key = home_key(home)
+    if _lock_home(home) is False:
+        _wake(key, ports)
+        return None, True
+    sock, running = _claim_port(key, ports)
+    if sock is None:
+        release(home)
+    return sock, running
+
+
+def _claim_port(key: str, ports: Sequence[int]) -> tuple[socket.socket | None, bool]:
     for port in ports:
         sock = acquire_single_instance(port)
         if sock is not None:

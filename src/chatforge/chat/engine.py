@@ -99,7 +99,7 @@ import json
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -354,7 +354,7 @@ class ChatEngine:
         self._save_seq = 0
         self._written_seq = 0
         self._write_lock = threading.Lock()
-        self._saves: set[asyncio.Future[None]] = set()
+        self._saves: set[asyncio.Future[Any]] = set()
         self._conv = Conversation()
         #: What the last Clear chat took away, for :meth:`undo_clear`; dropped by the next
         #: ``send``.
@@ -368,8 +368,15 @@ class ChatEngine:
         else:
             self._pictures = self._file.parent / "attachments" if self._file else None
         self._ocr = ocr
+        #: The saved chat could not be read at the start (another program held the file): it
+        #: is rescued before anything is written over it (``_rescue``).
+        self.unread = False
         if self._file is not None and self._persist_enabled():
-            self._conv = conv_store.load(self._file)
+            try:
+                self._conv = conv_store.load(self._file)
+            except OSError as exc:
+                log.warning("conversation_locked", error=type(exc).__name__)
+                self.unread = True
             self._conv.ensure_id()
         self._start_history()
         self._clean_pictures()
@@ -470,13 +477,22 @@ class ChatEngine:
         becomes a past chat (True) unless those are off. Raises :class:`AppError` and
         changes nothing when it could not be saved. :meth:`undo_clear` takes it back until
         the next message is sent; its stored pictures stay on disk until then."""
-        return await self._switch(None)
+        return await self._to_the_end(self._switch(None))
 
     async def open_chat(self, chat_id: str, *, discard: bool = False) -> None:
         """Continue a past chat. The chat on screen becomes a past chat first, as in
         :meth:`clear_chat`; when past chats are off and it would be lost, this raises
         ``not_kept`` unless ``discard`` says that is fine."""
-        await self._switch(checked_id(chat_id), discard=discard)
+        await self._to_the_end(self._switch(checked_id(chat_id), discard=discard))
+
+    async def _to_the_end(self, change: Coroutine[Any, Any, Any]) -> Any:
+        """Run ``change`` (a chat takes the place of another) to its end also when the caller
+        gives up waiting: half of it could leave a chat nowhere. ``flush`` waits for it."""
+        # Eager: the switch lock is taken before anything sent after this call gets its turn.
+        job = asyncio.Task(change, loop=asyncio.get_running_loop(), eager_start=True)
+        self._saves.add(job)
+        job.add_done_callback(self._saves.discard)
+        return await asyncio.shield(job)
 
     async def _switch(self, chat_id: str | None, *, discard: bool = False) -> bool:
         async with self._switch_lock:
@@ -538,12 +554,16 @@ class ChatEngine:
         """Undo the last Clear chat, if no message was sent since: the chat is back on screen
         and, if clearing had just made it a past chat, no longer one. False when there is
         nothing to undo."""
+        return await self._to_the_end(self._undo_clear())
+
+    async def _undo_clear(self) -> bool:
         async with self._switch_lock:
             cleared = self._cleared
             if cleared is None or not self._put_cleared_back():
                 return False
-            await self._settle(self._submit())  # first: it must be somewhere at every moment
-            if cleared.new and self._history is not None:
+            # First: it must be somewhere at every moment. Not saved: the past chat stays.
+            saved = await self._settle(self._submit())
+            if saved and cleared.new and self._history is not None:
                 # A copy that would not go is no harm: it has this chat's id.
                 with contextlib.suppress(AppError):
                     await self._in_thread(self._history.delete, cleared.conv.chat_id)
@@ -957,6 +977,7 @@ class ChatEngine:
         self._match_style(req, conv, text)
         content = "\n\n".join(p.strip() for p in req.turn_parts if p and p.strip())
         self._store_context(req, conv)
+        req.settled, req.restore = True, None  # the reply stands: nothing to put back any more
         self._emit(
             req,
             "chat.done",
@@ -1418,14 +1439,14 @@ class ChatEngine:
 
     def _clean_pictures(self) -> None:
         """Remove the stored pictures nothing refers to any more: not the chat on screen, a
-        message being answered, a clear that can be undone, or a past chat."""
+        message being answered or a clear that can be undone. (Past chats have copies of
+        theirs: ``history_store``.)"""
         if self._pictures is None or self._switch_lock.locked():
             return  # (a switch cleans up when it is done)
-        past = self._history.pictures() if self._history is not None else set()
-        if past is None:
-            return
+        if self.unread:
+            return  # it is not known yet which pictures that chat needs
         try:
-            keep = past | images.referenced(self._conv.messages)
+            keep = images.referenced(self._conv.messages)
             for req in self._active.values():
                 keep |= images.referenced([{"_attachments": req.files}, *(req.restore or [])])
             if self._cleared is not None:
@@ -1486,23 +1507,41 @@ class ChatEngine:
             return seq, None
         return seq, conv_store.serialize(self._conv) if self._persist_enabled() else None
 
-    def _write(self, seq: int, payload: str | None) -> None:
-        """Blocking: put save ``seq`` on disk unless a newer one already is."""
+    def _write(self, seq: int, payload: str | None) -> bool:
+        """Blocking: put save ``seq`` on disk unless a newer one already is. False when it
+        is not there (the disk is full, another program holds the file)."""
         if self._file is None:
-            return
+            return False
         with self._write_lock:
             if seq < self._written_seq:
-                return
-            self._written_seq = seq
+                return True
             try:
+                if self.unread:
+                    self._rescue(self._file)
                 if payload is None:
                     conv_store.delete(self._file)
                 else:
                     conv_store.write_atomic(self._file, payload)
             except OSError as exc:
-                log.warning("conversation_save_failed", error=str(exc)[:200])
+                log.warning("conversation_save_failed", error=type(exc).__name__)
+                return False
+            self._written_seq = seq
+            return True
 
-    def _submit(self) -> asyncio.Future[None] | None:
+    def _rescue(self, path: Path) -> None:
+        """The chat that could not be read at the start becomes a past chat (or, without
+        those, a file beside it) before its file is written over. Raises ``OSError`` while it
+        still cannot be read: then nothing is written either."""
+        found = conv_store.load(path)
+        if len(found):
+            if self._history is not None:
+                self._history.archive(found)
+            else:
+                conv_store.set_aside(path)
+        self.unread = False
+        log.info("conversation_rescued", messages=len(found))
+
+    def _submit(self) -> asyncio.Future[bool] | None:
         """Serialise now, write in a worker thread. The returned future is already tracked
         (``flush`` waits for it); await it through ``_settle``."""
         if self._file is None:
@@ -1514,10 +1553,10 @@ class ChatEngine:
         return save
 
     @staticmethod
-    async def _settle(save: asyncio.Future[None] | None) -> None:
-        """Wait for a save. If this task is cancelled meanwhile the write carries on."""
-        if save is not None:
-            await asyncio.shield(save)
+    async def _settle(save: asyncio.Future[bool] | None) -> bool:
+        """Wait for a save; whether it is on disk. If this task is cancelled meanwhile the
+        write carries on."""
+        return save is not None and bool(await asyncio.shield(save))
 
     async def flush(self) -> None:
         """Wait until every save started so far is on disk (call before shutdown)."""

@@ -59,6 +59,7 @@ class PastChats:
                 "enabled": reason is None,
                 "off_reason": reason,
                 "limit": store.max_chats,
+                "limit_mb": store.max_bytes // 1024**2,
             }
 
         return self._guard(impl, "list_chats")

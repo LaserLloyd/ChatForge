@@ -113,7 +113,7 @@ export function createHistoryPanel({ api, onOpen, docCard, toast, announce, conf
       note.replaceChildren(...kids);
     }
     const lines = [];
-    if (data.total) lines.push(`Kept on this PC only. The newest ${Number(data.limit || 0).toLocaleString()} chats are kept.`);
+    if (data.total) lines.push(`Kept on this PC only. The newest ${Number(data.limit || 0).toLocaleString()} chats are kept${data.limit_mb ? `, up to ${data.limit_mb} MB` : ''}.`);
     if (data.unreadable) lines.push(`${count(data.unreadable, 'chat', 'chats')} could not be read; ${data.unreadable === 1 ? 'its file was' : 'their files were'} left alone.`);
     foot.textContent = lines.join(' ');
     foot.hidden = !lines.length;

@@ -460,18 +460,25 @@ def save(path: Path, conv: Conversation) -> None:
 def load(path: Path) -> Conversation:
     """Read ``path``; a missing file is an empty conversation. A corrupt file is moved
     aside to ``<name>.bad`` (dated when there is one already), so that neither the next save
-    nor the next corrupt file destroys it, and ignored."""
+    nor the next corrupt file destroys it, and ignored. A file that cannot be read just now
+    (another program holds it) raises ``OSError``: it is probably fine, so whoever asked must
+    not write over it."""
     path = Path(path)
-    if not path.exists():
-        return Conversation()
     try:
         text = _patiently(lambda: path.read_text(encoding="utf-8-sig"))
         return Conversation.from_json(json.loads(text))
-    except (OSError, ValueError, RecursionError) as exc:
+    except FileNotFoundError:
+        return Conversation()
+    except (ValueError, RecursionError) as exc:
         log.warning("conversation_unreadable", path=str(path), error=str(exc)[:200])
         with contextlib.suppress(OSError):
             os.replace(path, _unused_bad_name(path))
         return Conversation()
+
+
+def set_aside(path: Path) -> None:
+    """Move ``path`` out of the way of the next save, under a ``.bad`` name. Raises ``OSError``."""
+    os.replace(path, _unused_bad_name(path))
 
 
 def _unused_bad_name(path: Path) -> Path:

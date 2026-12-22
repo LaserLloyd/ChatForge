@@ -220,30 +220,40 @@ async def test_chats_that_are_not_saved_leave_no_history(h: PastHarness) -> None
     assert await h.engine.undo_clear() is True
 
 
+def kept(h: PastHarness) -> list[str]:
+    """The pictures past chats have copies of."""
+    folder = h.paths.chats_dir / "pictures"
+    return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+
+
 async def test_delete_frees_pictures_and_keeps_the_others(tmp_path) -> None:
     red, blue, both = photo("r.png"), photo("b.png", (10, 10, 200)), photo("x.png", (9, 99, 9))
+
+    def files(*pictures) -> list[str]:
+        return sorted(p.image.file for p in pictures)
+
     with fake_openai_server(*[sse(text_chunks("ok", 1)) for _ in range(4)]) as srv:
         h = PastHarness(tmp_path, srv.base_url)
         await h.engine.send("Red", "r1", h.events.append, attachments=[red, both])
         await h.engine.clear_chat()
         await h.engine.send("Blue", "r2", h.events.append, attachments=[blue, both])
-        everything = sorted(p.image.file for p in (red, blue, both))
-        assert stored(h) == everything  # the end of a turn cleans up, but not a past chat's
+        assert stored(h) == files(blue, both) and kept(h) == files(red, both)
         h.restart()
-        await asyncio.sleep(0.2)  # the start does too
-        assert stored(h) == everything
+        await asyncio.sleep(0.2)
+        assert stored(h) == files(blue, both) and kept(h) == files(red, both)
         await h.engine.clear_chat()
+        assert kept(h) == files(red, blue, both)
         await h.engine.delete_chats(h.id_of("Red"))
-        assert stored(h) == sorted(p.image.file for p in (blue, both))
+        assert kept(h) == files(blue, both)
         # A file nobody can read may need any picture: it keeps the ones it names.
         path = h.paths.chats_dir / f"{h.id_of('Blue')}.json"
         path.write_bytes(path.read_bytes()[200:])
         await h.engine.send("Third", "r3", h.events.append)
         h.restart()
         await asyncio.sleep(0.2)
-        assert stored(h) == sorted(p.image.file for p in (blue, both))
+        assert kept(h) == files(blue, both) and stored(h) == []
         assert await h.engine.delete_chats() == 1
-        assert stored(h) == [] and h.screen == ["Third", "ok"]
+        assert kept(h) == [] and h.screen == ["Third", "ok"]
 
 
 async def test_pictures_of_a_message_being_answered_survive_a_delete(tmp_path) -> None:
@@ -373,3 +383,115 @@ async def test_an_engine_without_a_running_loop_reads_the_list_at_once(h: PastHa
     await h.engine.clear_chat()
     engine = await asyncio.to_thread(h.new_engine)
     assert h.store.pictures() == set() and engine.chat_id is None
+
+
+# --------------------------------------------------------------------------- #
+# Found by a review of the finished feature
+# --------------------------------------------------------------------------- #
+
+
+async def test_undo_keeps_the_past_chat_when_the_disk_is_full(h: PastHarness, monkeypatch) -> None:
+    """Undo deleted the past chat although putting the chat back on disk had failed."""
+    h.say("Alpha")
+    await h.engine.clear_chat()
+
+    def full(*_a, **_kw):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(conv_store, "write_atomic", full)
+        assert await h.engine.undo_clear() is True
+    assert h.screen == ["Alpha", "About Alpha"]
+    h.restart()  # a crash right after
+    assert h.past() == ["Alpha"]
+
+
+async def test_a_chat_locked_at_the_start_is_not_written_over(h: PastHarness, monkeypatch) -> None:
+    """A backup program held conversation.json: it was taken for damaged, and the next message
+    replaced it."""
+    h.say("Alpha")
+    await h.engine._settle(h.engine._submit())  # noqa: SLF001
+    locked = [True]
+    real = Path.read_text
+
+    def read_text(self, *a, **kw):
+        if locked[0] and self == h.paths.conversation_file:
+            raise PermissionError(13, "in use")
+        return real(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr(conv_store, "LOCK_RETRY_S", (0.0,))
+    h.restart()
+    assert h.engine.unread and h.screen == []
+    h.say("Beta")
+    await h.engine._settle(h.engine._submit())  # noqa: SLF001 - still locked: nothing is written
+    assert "Alpha" in real(h.paths.conversation_file, encoding="utf-8")
+    locked[0] = False
+    await h.engine._settle(h.engine._submit())  # noqa: SLF001
+    assert not h.engine.unread and h.past() == ["Alpha"]
+    h.restart()
+    assert h.screen == ["Beta", "About Beta"] and h.past() == ["Alpha"]
+
+
+async def test_a_caller_that_gives_up_does_not_stop_a_clear_half_way(
+    h: PastHarness, monkeypatch
+) -> None:
+    """The bridge waits 30 s; a hung disk then failed, and the chat was in no place."""
+    h.say("Alpha")
+    real = h.store.archive
+
+    def slow_and_broken(_conv):
+        import time
+
+        time.sleep(0.2)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(h.store, "archive", slow_and_broken)
+    waiting = asyncio.ensure_future(h.engine.clear_chat())
+    await asyncio.sleep(0.05)
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+    await h.engine.flush()
+    assert h.screen == ["Alpha", "About Alpha"]
+    monkeypatch.setattr(h.store, "archive", real)
+    h.restart()
+    assert h.screen == ["Alpha", "About Alpha"]
+
+
+async def test_clearing_right_after_a_regenerate_keeps_the_new_reply(tmp_path) -> None:
+    replies = [sse(text_chunks("Old reply", 2)), sse(text_chunks("New reply", 2))]
+    with fake_openai_server(*replies) as srv:
+        h = PastHarness(tmp_path, srv.base_url)
+        await h.engine.send("Question", "r1", h.events.append)
+        cleared: list[asyncio.Future] = []
+
+        def emit(evt: dict) -> None:
+            if evt["type"] == "chat.done":  # the reply is on screen, not on disk yet
+                cleared.append(asyncio.ensure_future(h.engine.clear_chat()))
+
+        await h.engine.regenerate("r2", emit)
+        await asyncio.gather(*cleared)
+        assert await h.engine.undo_clear() is True
+        assert h.screen == ["Question", "New reply"]
+
+
+async def test_an_older_version_cannot_take_the_pictures_of_past_chats(tmp_path) -> None:
+    """0.2.1 empties the attachments folder of everything its one chat does not use."""
+    with fake_openai_server(sse(text_chunks("Nice", 2))) as srv:
+        h = PastHarness(tmp_path, srv.base_url)
+        await h.engine.send(
+            "Look", "r1", h.events.append, attachments=[photo("cat.jpg", (200, 30, 30))]
+        )
+        names = stored(h)
+        assert names
+        await h.engine.clear_chat()
+        await h.engine.send("Something else", "r2", h.events.append)
+        assert not stored(h)  # the chat on screen has none
+        for left in h.paths.attachments_dir.glob("*"):
+            left.unlink()  # 0.2.1
+        h.restart()
+        await h.engine.open_chat(h.id_of("Look"))
+        assert stored(h) == names
+        await h.engine.clear_chat()
+        await h.engine.delete_chats()
+        assert not list((h.paths.chats_dir / "pictures").glob("*"))
