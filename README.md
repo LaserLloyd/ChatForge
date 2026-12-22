@@ -47,7 +47,7 @@ You should now see the popup answering from the local model. `Ctrl+Alt+C` brings
 ## Requirements
 
 - Windows 11, 64-bit. An Intel NPU is optional; without one the model runs on the CPU, more slowly.
-- Internet for the first download. Free disk space of about 3 GB.
+- Internet for the first download. Free disk space of about 5 GB (the app and its libraries, the starter model, and room to work).
 - Linux has an untested port and macOS is not supported; see [docs/install.md](docs/install.md).
 
 ## Documentation

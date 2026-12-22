@@ -16,7 +16,8 @@ administrator rights and write nothing outside the install folder, your Start me
 ## What the installer does, in order
 
 1. Checks the PC: Windows, 64-bit Intel/AMD (the local AI runtime has no ARM build), 1.5 GB free. Closes a
-   running ChatForge from the install folder so it can be replaced.
+   running ChatForge from the install folder so it can be replaced. A folder that holds something else is refused; an
+   earlier install, finished or not, is always accepted.
 2. **uv**: uses the one it finds; otherwise downloads `uv 0.12.23` (about 18 MB) from the `astral-sh/uv`
    GitHub release and refuses to use it unless its SHA-256 matches the value written in the script
    (`winget install astral-sh.uv` is the fallback).
@@ -25,9 +26,11 @@ administrator rights and write nothing outside the install folder, your Start me
 4. **The app**: copies it from the folder next to the `.bat` (the release zip, or a git clone); if there is none,
    `git clone`, or the GitHub source archive when git is missing.
 5. `uv sync --locked --no-dev --inexact`: the app's own libraries (about 150 MB), the versions in `uv.lock`;
-   `--inexact` leaves anything you added to that environment (an add-on) in place.
+   `--inexact` leaves anything you added to that environment (an add-on) in place. If that fails it is tried with the
+   certificates Windows trusts, then with the pinned uv when the PC's own uv is another version.
 6. Start menu and desktop shortcuts, and the entry in Settings > Apps > Installed apps (current user only).
-7. **Asks once**: "Start ChatForge automatically when you sign in to Windows? [Y/n]". Enter means yes. If it cannot
+7. **Asks once**: "Start ChatForge automatically when you sign in to Windows? [Y/n]". Enter means yes. "No" is only
+   remembered; it never removes an entry another copy of ChatForge made. If it cannot
    ask (no console) it registers nothing. Then it opens ChatForge, whose first-run card downloads the model.
 
 Where things go:
@@ -69,9 +72,13 @@ already on the PC, to exercise the download paths).
   in `%LOCALAPPDATA%\ChatForge`.
 - **Purge** (`--purge`, or answer Y when the uninstaller asks, then type YES): also deletes `%LOCALAPPDATA%\ChatForge`
   and the API keys ChatForge (and the voice add-on) stored in Credential Manager. `Documents\ChatForge` (files the model made for you) is
-  never touched. uv and Python are shared tools and stay; `uv python uninstall 3.12` removes a uv-managed Python.
+  never touched. A data folder chosen with `CHATFORGE_HOME` loses only ChatForge's own files, and the keys stay when
+  the default data folder of another copy is still there. uv and Python are shared tools and stay; `uv python uninstall 3.12` removes a uv-managed Python.
 
 ## Windows warnings you may see
+
+On a PC with **Smart App Control** (many new Windows 11 PCs) an unsigned script from the internet is blocked without a
+*Run anyway*; unblocking the zip before extracting, as below, is the way that can work.
 
 The scripts are not signed, so Windows may say "Windows protected your PC" (SmartScreen) the first time you run
 the `.bat`: choose **More info**, then **Run anyway**. They are plain text; open them in Notepad first if you like.

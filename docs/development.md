@@ -91,3 +91,7 @@ runs `wscript.exe` on `%LOCALAPPDATA%\ChatForge\ChatForge.vbs`, which starts the
 the tray. If Task Scheduler refuses the task, a copy goes in your Startup folder
 (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`) instead; `chatforge autostart
 enable` (or turning start at login off and on) replaces a Startup-folder copy with the task.
+
+The task has the same name for every copy of ChatForge on the account. Whose it is, is read from the script it runs:
+a copy never replaces or deletes an entry that starts one with another data folder, and the uninstaller also leaves an
+entry that starts another install with the same data folder.

@@ -62,7 +62,8 @@ Installed with the double-click installer: use the Start menu or desktop **ChatF
   them again.
 - **When something goes wrong.** The error row under a failed message has **Retry**, **Open
   logs** (the log folder) and **Copy details** (the error, the model and the time, for a bug
-  report).
+  report), plus the button that fixes it when there is one: **Set up local AI** (your message is
+  sent when the setup finishes), **Change key**, or **Clear chat, keep my message**.
 - **When a reply finishes.** If the popup was put away while the model was answering, it comes
   back in its corner when the reply finishes or fails, without taking the focus, and stays up
   until you click into it. A reply you stopped does not bring it back. Turn this off with

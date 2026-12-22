@@ -59,7 +59,12 @@ Windows APIs must stay behind a platform check so the Ubuntu CI job still import
   (a failed probe means "unknown", never "absent"; the first load waits for it, `LocalModelManager._settle_device`).
 - Autostart is opt-in: `startup.autostart` defaults to false and `autostart_asked` records the answer; never call
   `autostart.enable` without a user action. `chatforge autostart enable|disable` records the answer in `config.toml`
-  (`--no-record` for the uninstaller).
+  (`--no-record` for the uninstaller, `--record-only` for the installer's "no"). The task name is shared by every copy on
+  the PC: never delete or replace one without the ownership check (`_is_foreign_task`). Before running the installer,
+  the uninstaller or the app on a PC with a real install, set `CHATFORGE_HOME`, `-InstallDir`, `-ShortcutDir`, `-DataHome`
+  and `-UninstallKeyName`; never `-Purge` there.
+- Failures a user sees are a plain sentence plus the next step: `runtime/trouble.py` for downloads and installs,
+  `llm/errors.py` for providers, `app.tell_start_failure` when there is no window yet.
 - `extensions.py` is the add-on socket (`chatforge.extensions` entry points); its API is documented in
   `docs/extensions.md` and is version 1: change it with the CHANGELOG.
 - Settings file is TOML (`config.example.toml` is validated by a test); schema version is in `config.SCHEMA_VERSION` with

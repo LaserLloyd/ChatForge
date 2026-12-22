@@ -5,6 +5,33 @@ All notable changes to ChatForge. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+A review of installing, the first run and everyday use; the findings are in
+[`docs/REVIEW-20261222.md`](docs/REVIEW-20261222.md).
+
+### Added
+- Settings > General > **About ChatForge**: the version and **Check for updates** (asks github.com only when pressed).
+- **Open documents folder** in Settings > General; the last four characters of a saved key on its card.
+- `chatforge keys list|set|test|remove`: the API keys from a terminal, never shown and never taken from the command line.
+- **Set up local AI**, **Change key** and **Clear chat, keep my message** on the error row, when they are the way out.
+- `Install ChatForge.bat --help`; a mistyped option stops instead of being ignored.
+
+### Fixed
+- **Start at login** of one copy was deleted when another copy was installed with "no", uninstalled or switched off.
+- The installer overwrote a folder called `app` that was not ChatForge's, stopped when a path had characters outside the
+  PC's character set, refused to upgrade a folder with an extra file in it, and failed with an old uv.
+- `--purge` deleted everything in a data folder chosen with `CHATFORGE_HOME`, and keys another copy still used.
+- When ChatForge could not start it said nothing. It now says why: no WebView2, an unusable data folder, a crash.
+- Another program (or another Windows user's ChatForge) on port 47831 made ChatForge exit without a word.
+- Closing the app during the set-up threw away the partly downloaded model; a stopped download could pass for a whole one.
+- One wrong value in `config.toml` reset every setting; a locked file could be replaced with defaults.
+- Downloads, providers and tools work where antivirus programs or work networks inspect HTTPS.
+- **Edit** after a failed message deleted the previous question and answer; **Clear chat** then **Undo** lost a partial reply.
+- Web search words, keys the app had not loaded itself and the Windows user name were written to the log.
+- Error messages for the set-up, downloads and providers are plain sentences with a next step.
+
+### Changed
+- The doctor no longer warns that start at login is off (it is optional), and no NPU is a warning, not a failure.
+
 ## [0.2.1] - 2026-11-01
 
 ### Fixed

@@ -9,7 +9,7 @@
 | **MiniMax** | `api.minimax.io/v1` (International), `api.minimaxi.com/v1` (China) or a custom URL | `MINIMAX_API_KEY` | `MiniMax-M3` |
 | **OpenAI** | `api.openai.com/v1` | `OPENAI_API_KEY` | `gpt-4o-mini` |
 | **DeepSeek** | `api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
-| **Custom** | any OpenAI-compatible endpoint you add in Settings | an environment variable you name, or a saved key | the models you list, or fetch with **Test** |
+| **Custom** | any OpenAI-compatible endpoint you add in Settings | a saved key | the models you list, or fetch with **Test** |
 
 Each provider card in **Settings > Providers** has the base URL (MiniMax: the region), a model
 picker with a custom-name field, the context window and the longest reply in tokens, the key,

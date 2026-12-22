@@ -11,7 +11,7 @@
 3. **Click "Set up local AI"** in the window. About 1.1 GB downloads (a minute on a fast connection), then type.
    Prefer a bigger model? Click **Use StudioForge** or **Use an API key** on the same card instead.
 
-Then try the prompts in [`docs/demo-prompts.md`](demo-prompts.md). Every method, with pros and cons, is under
+Then try the prompts in [`docs/demo-prompts.md`](demo-prompts.md). If something stops you, see [Troubleshooting](troubleshooting.md). Every method, with pros and cons, is under
 [Install](#install); the installer in detail is [`deploy/windows/README.md`](../deploy/windows/README.md).
 
 **Status:** v0.2.1, formerly *AI Chat* (existing AI Chat settings, keys and models migrate automatically).
@@ -116,15 +116,15 @@ you want a chat server in a container, use DisPatch and point it at StudioForge.
 | Listener | Address | Why | Reachable from another PC |
 | --- | --- | --- | --- |
 | Pages for the popup and Settings | `127.0.0.1`, a random free port each start | The windows load their HTML from it; GET only, Host-checked | no |
-| Second-launch signal | `127.0.0.1:47831` | A second start tells the first to show the popup (it accepts the text `SHOW`) | no |
+| Second-launch signal | `127.0.0.1:47831` (the next free one up to `47835` when another program has it) | A second start tells the first to show the popup (it accepts the text `SHOW`) | no |
 | Local model runtime (OpenVINO Model Server) | `127.0.0.1`, the first free port from `18611` | Serves the model to the app; stopped after 10 idle minutes | no |
-| Everything else | none | ChatForge only makes outgoing connections: Hugging Face and GitHub for downloads, the provider you choose, and the tools' public services | n/a |
+| Everything else | none | ChatForge only makes outgoing connections: Hugging Face and GitHub for downloads, the provider you choose, the tools' public services, and GitHub when you press **Check for updates** | n/a |
 
 ### Upgrade and uninstall
 
 | If you installed with | Upgrade | Uninstall |
 | --- | --- | --- |
-| The double-click installer | Run `Install ChatForge` again (a newer zip, or `git pull` in the folder you ran it from); settings and data stay | `Uninstall ChatForge` (or Settings > Apps > ChatForge): the app goes, your data stays; `--purge` also deletes `%LOCALAPPDATA%\ChatForge` and the saved API keys |
+| The double-click installer | Settings > General > **Check for updates** says whether there is one. Run `Install ChatForge` again (a newer zip, or `git pull` in the folder you ran it from); settings and data stay | `Uninstall ChatForge` (or Settings > Apps > ChatForge): the app goes, your data stays; `--purge` also deletes `%LOCALAPPDATA%\ChatForge` and the saved API keys (kept when another copy with its own data folder still uses them) |
 | A clone and uv | `git pull; uv sync` | `uv run chatforge autostart disable`, delete the clone, and delete `%LOCALAPPDATA%\ChatForge` if you want your data gone |
 
 A first start on 0.2.0 migrates your `config.toml` in place; what changes is listed in
