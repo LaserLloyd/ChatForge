@@ -226,7 +226,7 @@ keep it or delete it.
 
 The runtime supervisor, downloader, tray, autostart and logging are adapted from
 **StudioForge**; the chat UI, Markdown pipeline and key card from **DisPatch_Chat**; the
-streaming client from **CrucibleForge**; the theme bundle from **ThemeForge** (<https://github.com/LaserLloyd/ThemeForge>, public, MIT; update it
+streaming client from **CrucibleForge**; the theme bundle from **ThemeForge** (<https://github.com/LaserLloyd/ThemeForge>, public, MIT-0; update it
 with `python src/chatforge/web/static/ui-theme/update.py`, see [Settings and themes](settings.md)). See
 [`PLAN.md`](PLAN.md) §1.3 (the original plan) for the file-by-file map and
 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) for licences.

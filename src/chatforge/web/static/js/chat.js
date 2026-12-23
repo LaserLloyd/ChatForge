@@ -169,7 +169,7 @@ function toast(text, { action = null, timeout = 2200 } = {}) {
   if (action) {
     const b = el('button', { class: 'toast-act', type: 'button', text: action.label });
     b.addEventListener('click', () => { dismissToast(); action.fn(); });
-    node.append(b);
+    node.insertBefore(b, node.querySelector('.ui-toast__close'));   // before the bundle's close button
   }
   toastTimer = setTimeout(dismissToast, timeout);
 }

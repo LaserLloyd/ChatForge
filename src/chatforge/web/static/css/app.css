@@ -436,7 +436,7 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 
 /* The bundle's toast region (UIComponents.toast, used when ui-components.js is loaded) is centred just
  * above the composer; a toast with an action puts its button on the same line. */
-.ui-toasts { inset-inline: 16px; bottom: calc(var(--composer-h, 72px) + 12px); align-items: center; }
+.ui-toasts { inset-inline: 16px; width: auto; bottom: calc(var(--composer-h, 72px) + 12px); align-items: center; }
 .ui-toast:has(.toast-act), .toast:has(.toast-act) { display: flex; align-items: center; gap: 12px; }
 .toast-act {
   flex: none; padding: 2px 8px; background: transparent; border: 1px solid var(--border-strong);

@@ -76,7 +76,7 @@ Windows APIs must stay behind a platform check so the Ubuntu CI job still import
 
 ## UI styling: ThemeForge
 
-UI styling uses ThemeForge 1.0.0 (default theme for new installs: Glacier) in `src/chatforge/web/static/ui-theme/` (read
+UI styling uses ThemeForge 2.1.0 (default theme for new installs: Glacier) in `src/chatforge/web/static/ui-theme/` (read
 `src/chatforge/web/static/ui-theme/README.md` before writing CSS). Both page heads carry the
 theme block: `ui-theme.js` first and blocking, `ui-theme-base.css` + `ui-components.css` before
 the app's CSS, `ui-theme.css` after it, `ui-components.js` deferred. Build from its tokens and

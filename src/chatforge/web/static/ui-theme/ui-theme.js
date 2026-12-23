@@ -1,7 +1,7 @@
-/* GENERATED theme runtime: ThemeForge 1.0.0, drop-in bundle (ui-theme/).
+/* GENERATED theme runtime: ThemeForge 2.1.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: b5b5faa78e1ca015 */
+   body sha256: 9ee2fdc48205eadf */
 /* ============================================================================
    ui-theme.js — the theme runtime · ThemeForge
    ----------------------------------------------------------------------------
@@ -35,8 +35,12 @@
      - validates the slug against the enabled list, falling back to the default;
      - sets <html data-palette>, or removes it for Purple (the :root base);
      - sets the derived <html data-theme>: amoled | dark | light;
+     - sets <html data-contrast-profile>: standard | high | night (the theme's
+       contrast profile, so component CSS can adapt to a night theme
+       without naming a slug);
      - updates <meta name="theme-color"> (created if missing) and any
-       <meta name="color-scheme"> the page already has.
+       <meta name="color-scheme"> the page already has ("only light" for a
+       light theme, so forced dark modes leave it alone).
 
    Afterwards it exposes window.UITheme (API at the end of this file) and
    mounts every <select data-ui-theme-picker> and [data-ui-theme-toggle] it
@@ -52,16 +56,19 @@
 
   /* Registry: generated from src/themes.json by `sync_theme.py build`. */
   var REGISTRY = /*@registry*/[
-    {"slug": "purple", "name": "Purple", "family": "purple", "ground": "dark", "colorScheme": "dark", "themeColor": "#0e0e1b", "set": "core", "swatch": "#7c3aed", "fonts": ["Inter", "JetBrains Mono"]},
-    {"slug": "midnight-gold", "name": "Midnight Gold", "family": "midnight-gold", "ground": "oled", "colorScheme": "dark", "themeColor": "#000000", "set": "core", "swatch": "#e3bf5a", "fonts": ["Inter", "JetBrains Mono"]},
-    {"slug": "glacier", "name": "Glacier", "family": "glacier", "ground": "oled", "colorScheme": "dark", "themeColor": "#000000", "set": "core", "swatch": "#7fe0f2", "fonts": ["Inter", "JetBrains Mono"]},
-    {"slug": "forest", "name": "Forest", "family": "forest", "ground": "oled", "colorScheme": "dark", "themeColor": "#000000", "set": "core", "swatch": "#b5d59b", "fonts": ["Inter", "JetBrains Mono"]},
-    {"slug": "paper", "name": "Paper", "family": "paper", "ground": "light", "colorScheme": "light", "themeColor": "#e6d2a8", "set": "core", "swatch": "#a3241c", "fonts": ["Inter", "JetBrains Mono"]},
-    {"slug": "daylight", "name": "Daylight", "family": "daylight", "ground": "light", "colorScheme": "light", "themeColor": "#ffffff", "set": "core", "swatch": "#2c56c9", "fonts": ["Inter", "JetBrains Mono"]},
-    {"slug": "electric-yellow", "name": "Electric Yellow", "family": "electric-yellow", "ground": "dark", "colorScheme": "dark", "themeColor": "#0a0a0b", "set": "opt-in", "swatch": "#e8ff00", "fonts": ["Archivo", "JetBrains Mono"]},
-    {"slug": "laserlloyd", "name": "LaserLloyd", "family": "laserlloyd", "ground": "dark", "colorScheme": "dark", "themeColor": "#080a0d", "set": "opt-in", "swatch": "#2ea8ff", "fonts": ["Inter", "Space Grotesk"]},
-    {"slug": "laserlloyd-light", "name": "LaserLloyd Light", "family": "laserlloyd", "ground": "light", "colorScheme": "light", "themeColor": "#f2f5f9", "set": "opt-in", "swatch": "#0b78d0", "fonts": ["Inter", "Space Grotesk"]},
-    {"slug": "night-red", "name": "Night Red", "family": "night-red", "ground": "oled", "colorScheme": "dark", "themeColor": "#000000", "set": "opt-in", "swatch": "#ff0000", "fonts": ["Inter", "JetBrains Mono"]}
+    {"slug": "purple", "name": "Purple", "family": "purple", "ground": "dark", "colorScheme": "dark", "themeColor": "#0e0e1b", "set": "core", "swatch": "#7c3aed", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "standard"},
+    {"slug": "midnight-gold", "name": "Midnight Gold", "family": "midnight-gold", "ground": "oled", "colorScheme": "dark", "themeColor": "#000000", "set": "core", "swatch": "#e3bf5a", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "standard"},
+    {"slug": "glacier", "name": "Glacier", "family": "glacier", "ground": "oled", "colorScheme": "dark", "themeColor": "#000000", "set": "core", "swatch": "#7fe0f2", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "standard"},
+    {"slug": "forest", "name": "Forest", "family": "forest", "ground": "oled", "colorScheme": "dark", "themeColor": "#000000", "set": "core", "swatch": "#b5d59b", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "standard"},
+    {"slug": "paper", "name": "Paper", "family": "paper", "ground": "light", "colorScheme": "light", "themeColor": "#e6d2a8", "set": "core", "swatch": "#2b3a66", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "standard"},
+    {"slug": "daylight", "name": "Daylight", "family": "daylight", "ground": "light", "colorScheme": "light", "themeColor": "#ffffff", "set": "core", "swatch": "#2c56c9", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "standard"},
+    {"slug": "slate", "name": "Slate", "family": "slate", "ground": "dark", "colorScheme": "dark", "themeColor": "#0f1318", "set": "core", "swatch": "#2f6db3", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "standard"},
+    {"slug": "high-contrast", "name": "High Contrast", "family": "high-contrast", "ground": "dark", "colorScheme": "dark", "themeColor": "#000000", "set": "core", "swatch": "#ffd400", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "high"},
+    {"slug": "high-contrast-light", "name": "High Contrast Light", "family": "high-contrast", "ground": "light", "colorScheme": "light", "themeColor": "#ffffff", "set": "core", "swatch": "#1a47c8", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "high"},
+    {"slug": "electric-yellow", "name": "Electric Yellow", "family": "electric-yellow", "ground": "dark", "colorScheme": "dark", "themeColor": "#0a0a0b", "set": "opt-in", "swatch": "#e8ff00", "fonts": ["Archivo", "JetBrains Mono"], "contrastProfile": "standard"},
+    {"slug": "laserlloyd", "name": "LaserLloyd", "family": "laserlloyd", "ground": "dark", "colorScheme": "dark", "themeColor": "#080a0d", "set": "opt-in", "swatch": "#2ea8ff", "fonts": ["Inter", "Space Grotesk"], "contrastProfile": "standard"},
+    {"slug": "laserlloyd-light", "name": "LaserLloyd Light", "family": "laserlloyd", "ground": "light", "colorScheme": "light", "themeColor": "#f2f5f9", "set": "opt-in", "swatch": "#0b78d0", "fonts": ["Inter", "Space Grotesk"], "contrastProfile": "standard"},
+    {"slug": "night-red", "name": "Night Red", "family": "night-red", "ground": "oled", "colorScheme": "dark", "themeColor": "#000000", "set": "opt-in", "swatch": "#ff0000", "fonts": ["Inter", "JetBrains Mono"], "contrastProfile": "night"}
   ]/*@end-registry*/;
 
   var BASE = 'purple';
@@ -250,11 +257,14 @@
     if (theme.slug === BASE) root.removeAttribute('data-palette');
     else root.setAttribute('data-palette', theme.slug);
     root.setAttribute('data-theme', DATA_THEME[theme.ground] || 'dark');
+    root.setAttribute('data-contrast-profile', theme.contrastProfile || 'standard');
     if (config.mirrorAttr) root.setAttribute(config.mirrorAttr, theme.slug);
     var themeColor = meta('theme-color', true);
     if (themeColor) themeColor.setAttribute('content', theme.themeColor);
     var scheme = meta('color-scheme', false);
-    if (scheme) scheme.setAttribute('content', theme.colorScheme);
+    // "only light": a light theme is already light, so a browser's forced dark mode
+    // (Android Chrome's auto-dark) must leave it alone.
+    if (scheme) scheme.setAttribute('content', theme.colorScheme === 'light' ? 'only light' : theme.colorScheme);
     loadFonts(theme);
     current = theme.slug;
     return theme;
@@ -376,12 +386,35 @@
     var value = global.getComputedStyle(probe).color;
     // A mixed colour computes to color(srgb r g b [/ a]); make it rgb()/rgba().
     var m = /^color\(srgb\s+([-\d.e]+)\s+([-\d.e]+)\s+([-\d.e]+)(?:\s*\/\s*([-\d.e]+))?\)$/.exec(value);
-    if (!m) return value;
+    if (!m) return /^rgba?\(/.test(value) || !value ? value : viaCanvas(value);
     var c = [m[1], m[2], m[3]].map(function (v) {
       return Math.round(Math.min(1, Math.max(0, parseFloat(v))) * 255);
     });
     var a = m[4] === undefined ? 1 : parseFloat(m[4]);
     return a < 1 ? 'rgba(' + c.join(', ') + ', ' + a + ')' : 'rgb(' + c.join(', ') + ')';
+  }
+  // Any other syntax the browser computes (oklch(), lab(), color(display-p3 ...)):
+  // paint one pixel and read it back as sRGB.
+  var pixel = null;
+  // Not a colour the browser knows: give it back unchanged rather than a silent black.
+  // (Canvas readback can be noised by anti-fingerprinting modes; the value is then a few
+  // units off.)
+  function viaCanvas(value) {
+    if (global.CSS && global.CSS.supports && !global.CSS.supports('color', value)) return value;
+    try {
+      if (!pixel) {
+        var canvas = doc.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        pixel = canvas.getContext('2d', { willReadFrequently: true });
+      }
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = '#000';
+      pixel.fillStyle = value;
+      pixel.fillRect(0, 0, 1, 1);
+      var d = pixel.getImageData(0, 0, 1, 1).data;
+      var a = Math.round(d[3] / 255 * 1000) / 1000;
+      return a < 1 ? 'rgba(' + d[0] + ', ' + d[1] + ', ' + d[2] + ', ' + a + ')' : 'rgb(' + d[0] + ', ' + d[1] + ', ' + d[2] + ')';
+    } catch (e) { return value; }
   }
   function colors(names) {
     var out = {};
@@ -540,7 +573,8 @@
 
   /* ---- API ----
      UITheme.current()              -> active slug
-     UITheme.theme([slug])          -> metadata copy (active theme by default)
+     UITheme.theme([slug])          -> metadata copy (active theme by default),
+                                       incl. contrastProfile: 'standard' | 'high' | 'night'
      UITheme.list()                 -> enabled themes, picker order
      UITheme.set(slug)              -> apply + persist; unknown/disabled -> default
      UITheme.reset()                -> forget the choice; back to the default
@@ -556,7 +590,7 @@
      UITheme.mountPicker(target[, {label, coreLabel, optInLabel, systemLabel}]) -> the <select>
      document 'ui-theme-change' event carries the same detail as onChange. */
   global.UITheme = {
-    version: /*@version*/'1.0.0',
+    version: /*@version*/'2.1.0',
     config: config,
     current: function () { return current; },
     theme: function (slug) { var t = find(slug || current); return t ? copy(t) : null; },
