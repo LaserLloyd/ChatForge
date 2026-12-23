@@ -14,7 +14,17 @@ import pytest
 from chatforge.desktop import theme
 from chatforge.desktop.webserver import WEB_ROOT, StaticServer
 
-CORE = ["purple", "midnight-gold", "glacier", "forest", "paper", "daylight"]
+CORE = [
+    "purple",
+    "midnight-gold",
+    "glacier",
+    "forest",
+    "paper",
+    "daylight",
+    "slate",
+    "high-contrast",
+    "high-contrast-light",
+]
 TAG_RE = re.compile(r'<script src="/static/ui-theme/ui-theme\.js"([^>]*)>')
 
 

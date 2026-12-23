@@ -119,7 +119,7 @@ function toast(msg, kind = 'info') {
   const host = $('toast');
   let node;
   if (UC && typeof UC.toast === 'function') {
-    node = UC.toast(msg, { kind: variant, timeout: 0 });
+    node = UC.toast(msg, { kind: variant, timeout: 0, close: false });   // the close button is added below
   } else {
     host.hidden = false;
     node = el('div', { class: `ui-toast ui-toast--${variant}`, text: msg });
