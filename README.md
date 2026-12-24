@@ -32,7 +32,7 @@ ChatForge is a small desktop app. It sits next to the clock and opens a chat pop
 <table align="center">
   <tr>
     <td align="center" valign="top" width="50%"><img src="docs/images/chat-file.png" width="300" alt="A file called seed-trays.csv is attached to the question Which seed tray germinated best. The reply names tray A and shows a table of germination rates for four trays"><br><sub>Attach a file and ask about it.</sub></td>
-    <td align="center" valign="top" width="50%"><img src="docs/images/chat-document.png" width="300" alt="The user asked for a spreadsheet of seed tray counts. A create_document chip shows seed-trays.xlsx was saved, and a document card offers Open, Download and Show in folder"><br><sub>A bigger model can save a Word, Excel, PowerPoint or text file for you.</sub></td>
+    <td align="center" valign="top" width="50%"><img src="docs/images/chat-document.png" width="300" alt="The user asked for a spreadsheet of seed tray counts. A Document chip shows seed-trays.xlsx was saved, and a document card offers Open, Download and Show in folder"><br><sub>A bigger model can save a Word, Excel, PowerPoint or text file for you.</sub></td>
   </tr>
 </table>
 
@@ -59,11 +59,11 @@ There are nine [tools](docs/tools.md): web search, news search, page fetch, weat
 
 ### Settings, themes and keys
 
-<p align="center"><img src="docs/images/settings-theme.png" width="720" alt="The General tab of Settings: the global hotkey Ctrl+Alt+C with Record and Copilot key buttons, eight theme swatches with Glacier selected, and switches for start at login, sticky popup and showing the popup when a reply finishes"></p>
+<p align="center"><img src="docs/images/settings-theme.png" width="720" alt="The Appearance section of Settings, with the list of sections and a search box on the left. Eleven theme swatches, dark and light, are shown, with Glacier selected"></p>
 
-The Settings window has Models, Providers, Keys, General and Logs tabs. General holds the hotkey, theme, personality and standing instructions, tools, quick actions and past chats. See [Settings and themes](docs/settings.md).
+The Settings window lists its sections on the left, with a search box above them: General (hotkey, start at login, updates), Appearance, Chat (personality, standing instructions, past chats), Quick actions, Tools, Models, Providers, Keys and Logs. Switches and menus save as soon as you change them; text you type waits for **Save changes**. See [Settings and themes](docs/settings.md).
 
-<p align="center"><img src="docs/images/settings-keys.png" width="720" alt="The Keys tab of Settings. It says keys are kept in Windows Credential Manager. Demo server and StudioForge show Works and the last four characters of their keys, with Replace key, Test and Remove buttons. MiniMax shows Not set"></p>
+<p align="center"><img src="docs/images/settings-keys.png" width="720" alt="The Keys section of Settings. It says keys are kept in Windows Credential Manager. Demo server and StudioForge show Works and the last four characters of their keys, with Replace key, Test and Remove buttons. MiniMax shows Not set"></p>
 
 <p align="center"><img src="docs/images/chat-light.png" width="300" alt="The popup in the light Daylight theme, answering a question about water temperature for green tea with a table of three kinds of tea"></p>
 
@@ -159,7 +159,7 @@ To check the PC, run `uv run chatforge doctor` in a clone, or `chatforge.exe doc
 **What goes out.**
 
 - The provider you choose gets your messages and attached files. With the local model, that provider is your own PC.
-- Web search, news, weather, Wikipedia and exchange rates send the query, place or currency to public services; page fetch contacts the page. With the local model, a question that clearly needs live data (weather, news, prices) starts the lookup by itself. Switch tools off in Settings > General.
+- Web search, news, weather, Wikipedia and exchange rates send the query, place or currency to public services; page fetch contacts the page. With the local model, a question that clearly needs live data (weather, news, prices) starts the lookup by itself. Switch tools off in Settings > Tools.
 - Downloads come from GitHub and Hugging Face. Opening the Settings window also asks Hugging Face for a list of models.
 - Model lists of online providers that have a key are refreshed once a day (Settings > Providers turns this off).
 - **Check for updates** asks GitHub, only when you press it.
