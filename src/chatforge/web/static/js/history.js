@@ -107,7 +107,7 @@ export function createHistoryPanel({ api, onOpen, docCard, toast, announce, conf
       const kids = [el('span', { text: `${why}${data.total ? ' The ones below stay until you delete them.' : ''} ` })];
       if (data.off_reason !== 'not_saved') {
         const b = el('button', { class: 'link-btn', type: 'button', text: 'Change this in Settings' });
-        b.addEventListener('click', () => openSettings('general'));
+        b.addEventListener('click', () => openSettings('chat'));
         kids.push(b);
       }
       note.replaceChildren(...kids);
@@ -121,7 +121,7 @@ export function createHistoryPanel({ api, onOpen, docCard, toast, announce, conf
   }
 
   function button(act, text, label, fn, cls = '') {
-    const b = el('button', { class: `ui-btn ui-btn--sm ${cls}`.trim(), type: 'button', 'aria-label': label, text, dataset: { act } });
+    const b = el('button', { class: `ui-btn ui-btn--ghost ui-btn--sm ${cls}`.trim(), type: 'button', 'aria-label': label, text, dataset: { act } });
     b.addEventListener('click', fn);
     return b;
   }
@@ -153,7 +153,7 @@ export function createHistoryPanel({ api, onOpen, docCard, toast, announce, conf
           if (box) { box.focus(); box.select(); }
         }),
         button('export', 'Save as file', `Save “${title}” as a file`, (e) => exportChat(chat, e.currentTarget)),
-        chat.open ? null : button('delete', 'Delete', `Delete “${title}”`, () => deleteChat(chat), 'ui-btn--danger'),
+        chat.open ? null : button('delete', 'Delete', `Delete “${title}”`, () => deleteChat(chat), 'history-delete'),
       ]),
       shown && doc && editing !== chat.id ? docCard(doc) : null,
     ]);

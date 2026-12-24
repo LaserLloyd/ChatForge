@@ -1577,7 +1577,7 @@ function makeApi() {
       if (!chat) return NO_CHAT();
       if (id === S.chatId) return ok({ conversation: conversationItems() });
       if (S.conversation.length && !discard && !keepsHistory()) {
-        return fail('not_kept', 'The chat on screen would be lost, because past chats are turned off.', 'Turn on Keep past chats in Settings, General to keep it.');
+        return fail('not_kept', 'The chat on screen would be lost, because past chats are turned off.', 'Turn on Keep past chats in Settings, Chat to keep it.');
       }
       for (const r of requests.values()) r.cancelled = true;
       putAway();
@@ -1684,7 +1684,7 @@ function makeApi() {
     },
     async open_settings(tab) {
       // The app names the tab in get_settings / settings.tab; a browser page takes a #hash.
-      const hash = ['models', 'providers', 'general', 'logs'].includes(tab) ? `#${tab}` : '';
+      const hash = ['general', 'appearance', 'chat', 'actions', 'tools', 'models', 'providers', 'keys', 'logs'].includes(tab) ? `#${tab}` : '';
       try { window.open(`settings.html${hash}`, 'chatforge-settings', 'width=900,height=700'); } catch { /* popup blocked */ }
       return ok();
     },

@@ -153,7 +153,7 @@ async function popup(browser) {
   await page.context().close();
 }
 
-/** The Settings page has loaded its mock data (the subtitle leaves "Loading…") and is quiet. */
+/** The Settings page has loaded its mock data (the line under the list leaves "Loading…") and is quiet. */
 async function openSettings(page) {
   await page.goto(`${BASE}/settings.html`);
   await page.waitForFunction(() => {
@@ -180,6 +180,7 @@ async function settings(browser) {
   // Models: the first installed model is made active and loaded, then shown as Loaded.
   let page = await newPage(browser, { viewport: VIEWPORT_SETTINGS });
   await openSettings(page);
+  await showTab(page, 'models');
   await page.click('.model-row [data-fk$=":load"]');
   await page.waitForFunction(() => {
     const row = document.querySelector('.model-row');
@@ -191,23 +192,19 @@ async function settings(browser) {
   await calm(page);
   await shot(page, 'settings-models.png');
 
-  // Providers: scrolled to the cloud provider cards.
+  // Providers: the list, with StudioForge open.
   await showTab(page, 'providers');
-  await page.evaluate(() => {
-    document.getElementById('h-cloud').scrollIntoView({ block: 'start' });
-    window.scrollBy(0, -(document.querySelector('[role="tablist"]')?.getBoundingClientRect().bottom ?? 0) - 12);
-  });
+  await page.click('.provider-card[data-id="studioforge"] > summary');
   await page.waitForTimeout(400);
   await page.mouse.move(VIEWPORT_SETTINGS.width - 2, VIEWPORT_SETTINGS.height - 2);
   await page.evaluate(() => document.activeElement?.blur?.());
   await shot(page, 'settings-providers.png');
   await page.context().close();
 
-  // General: top of the tab (hotkey Record button, theme swatch grid).
+  // General: the hotkey with its Record button, and the window's switches.
   page = await newPage(browser, { viewport: VIEWPORT_SETTINGS });
   await openSettings(page);
   await showTab(page, 'general');
-  await page.waitForFunction(() => document.querySelectorAll('#g-theme-grid > *').length > 1);
   await calm(page);
   await shot(page, 'settings-general.png');
   await page.context().close();

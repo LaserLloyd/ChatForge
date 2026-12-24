@@ -129,8 +129,18 @@ CONTRACT_METHODS: tuple[str, ...] = (
 
 LOCAL_ID = "local-npu"
 SEED_IDS = frozenset(seed_providers())
-#: The Settings page's tabs (``open_settings``).
-SETTINGS_TABS = ("models", "providers", "keys", "general", "logs")
+#: The Settings page's sections (``open_settings``).
+SETTINGS_TABS = (
+    "general",
+    "appearance",
+    "chat",
+    "actions",
+    "tools",
+    "models",
+    "providers",
+    "keys",
+    "logs",
+)
 DOWNLOAD_HEADROOM_BYTES = 2 * 1024**3
 CALL_TIMEOUT_S = 30.0
 PROBE_TIMEOUT_S = 90.0

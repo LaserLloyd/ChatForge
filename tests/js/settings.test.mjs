@@ -1,5 +1,5 @@
 // Smoke test for the settings window: load settings.html in jsdom against dev-mock.js and
-// check that the four tabs render, follow the ARIA tabs pattern and get their content.
+// check that the sections render, follow the ARIA tabs pattern and get their content.
 //
 // jsdom does not run <script type="module">, so the page markup is loaded WITHOUT scripts and
 // settings.js is imported by Node with jsdom's window/document exposed as globals. bridge.js
@@ -79,38 +79,41 @@ test('the page finished loading against dev-mock', () => {
   assert.match($('s-sub').textContent, /Development mock/);
 });
 
-test('five tabs render with the ARIA tabs pattern', () => {
+test('nine sections render with the ARIA tabs pattern', () => {
   const tabs = [...doc.querySelectorAll('[role="tab"]')];
-  assert.deepEqual(tabs.map((t) => t.textContent.trim()), ['Models', 'Providers', 'Keys', 'General', 'Logs']);
+  assert.deepEqual(tabs.map((t) => t.querySelector('.s-nav-name').textContent),
+    ['General', 'Appearance', 'Chat', 'Quick actions', 'Tools', 'Models', 'Providers', 'Keys', 'Logs']);
   assert.equal(doc.querySelector('[role="tablist"]').getAttribute('aria-label'), 'Settings sections');
+  assert.equal(doc.querySelector('[role="tablist"]').getAttribute('aria-orientation'), 'vertical');
   for (const t of tabs) {
     const panel = $(t.getAttribute('aria-controls'));
     assert.equal(panel.getAttribute('role'), 'tabpanel');
     assert.equal(panel.getAttribute('aria-labelledby'), t.id);
   }
   assert.equal(tabs.filter((t) => t.getAttribute('aria-selected') === 'true').length, 1);
-  assert.equal($('tab-models').tabIndex, 0);
+  assert.equal($('tab-general').tabIndex, 0, 'it opens on General');
   assert.equal($('tab-logs').tabIndex, -1);
 });
 
 test('the page is built from ThemeForge ui-* components, with none of the old duplicates left', () => {
-  const tabs = $('tab-models').parentElement;
-  assert.ok(tabs.classList.contains('ui-tabs'));
-  assert.ok([...tabs.children].every((t) => t.classList.contains('ui-tab')));
-  // aria-selected is the only selected-state signal (ui-tab styles it).
-  assert.equal(doc.querySelectorAll('.ui-tab[aria-selected="true"]').length, 1);
-  assert.ok($('panel-models').querySelector('.ui-card .ui-card__title'));
+  // Every setting is a .ui-setting row (name and help, then the control) in a .ui-settings card.
+  for (const id of ['g-hotkey', 'g-sticky', 'g-reasoning', 'g-location', 'local-device', 'auto-refresh', 'tool-calculator']) {
+    const row = $(id).closest('.ui-setting');
+    assert.ok(row.querySelector(`.ui-setting__label label[for="${id}"]`), id);
+    assert.ok($(id).closest('.ui-setting__control'), id);
+  }
+  assert.ok($('s-search').closest('.ui-search'));
+  // aria-selected is the only selected-state signal.
+  assert.equal(doc.querySelectorAll('[role="tab"][aria-selected="true"]').length, 1);
   // The OVMS download bar is the native element (role and value come with it).
   assert.equal($('rt-bar').tagName, 'PROGRESS');
   assert.ok($('rt-bar').classList.contains('ui-progress'));
   assert.equal($('rt-bar').getAttribute('aria-label'), 'OVMS download');
-  // Boolean settings are switches; the tool list uses checkboxes.
-  for (const id of ['g-autostart', 'g-sticky', 'g-reply', 'auto-refresh', 'log-auto']) {
+  // Boolean settings are switches, the tools included.
+  for (const id of ['g-autostart', 'g-sticky', 'g-reply', 'g-history', 'auto-refresh', 'log-auto', 'tool-calculator']) {
     assert.equal($(id).getAttribute('role'), 'switch', id);
     assert.ok($(id).classList.contains('ui-switch'), id);
-    assert.ok($(id).closest('label').querySelector('.ui-switch-state'), id);
   }
-  assert.ok($('tool-calculator').classList.contains('ui-checkbox'));
   // Fields: label + control + error from the bundle.
   assert.ok($('g-idle').classList.contains('ui-input'));
   assert.ok($('g-reasoning').classList.contains('ui-select'));
@@ -162,8 +165,9 @@ test('search results carry badges and the author filter defaults to OpenVINO', a
 });
 
 test('arrow keys move between tabs and show the matching panel', () => {
+  $('tab-models').click();
   $('tab-models').focus();
-  $('tab-models').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  $('tab-models').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   assert.equal($('tab-providers').getAttribute('aria-selected'), 'true');
   assert.equal($('panel-providers').hidden, false);
   assert.equal($('panel-models').hidden, true);
@@ -214,6 +218,17 @@ test('Enter in the key field saves the key, then tests it', async () => {
   assert.equal(st.providers.find((p) => p.id === 'minimax').key.source, 'keyring');
 });
 
+test('a closed provider says its model and whether it has a key; a custom address sits in view', () => {
+  const card = (id) => doc.querySelector(`.provider-card[data-id="${id}"]`);
+  assert.equal(card('openai').open, false);
+  assert.match(card('openai').querySelector('summary').textContent, /OpenAI.*gpt-4o-mini.*No key$/);
+  assert.match(card('minimax').querySelector('summary').textContent, /Key saved$/);
+  assert.match(card('studioforge').querySelector('summary').textContent, /No key needed$/);
+  // Your own server: its address is not something to look for under Advanced.
+  assert.equal(card('studioforge').querySelector('input[type="url"]').closest('.svc-adv'), null);
+  assert.ok(card('openai').querySelector('input[type="url"]').closest('.svc-adv'));
+});
+
 test('Enter on an empty key field asks for a key instead of testing', async () => {
   const card = doc.querySelector('.provider-card[data-id="openai"]');
   const key = card.querySelector('input[data-key-input]');
@@ -228,13 +243,16 @@ test('the local prompt window is checked against config.py (1024 to 8192)', asyn
   assert.equal(input.getAttribute('min'), '1024');
   assert.equal(input.getAttribute('max'), '8192');
   input.value = '512';
-  $('local-save').click();
+  $('g-save').click();
   await sleep(20);
+  assert.equal($('panel-models').hidden, false, 'its section is shown');
+  assert.equal($('local-advanced').open, true, 'and the fold it is in');
   assert.match($('err-local.max_prompt_len').textContent, /1024 to 8192/);
   assert.equal(input.getAttribute('aria-invalid'), 'true');
   input.value = '8192';
-  $('local-save').click();
-  assert.ok(await until(() => $('local-msg').textContent === 'Saved.'), $('local-msg').textContent);
+  $('g-save').click();
+  assert.ok(await until(() => $('g-msg').textContent === 'Saved.'), $('g-msg').textContent);
+  assert.equal($('local-restart').hidden, false, 'the model loads again with it');
   assert.equal($('err-local.max_prompt_len').textContent, '');
 });
 
@@ -250,7 +268,7 @@ test('a typed key is masked but kept when switching tabs, and wiped when the win
   assert.equal(key.value, '');
 });
 
-test('General tab is populated and exposes the theme picker', () => {
+test('the settings are filled in, and every one has its row', () => {
   assert.equal($('g-idle').value, '10');
   assert.equal($('g-mpc').value, '4000');
   assert.equal($('g-hotkey').value, 'Ctrl+Alt+C');
@@ -261,94 +279,125 @@ test('General tab is populated and exposes the theme picker', () => {
   assert.equal($('tool-create_document').checked, true);
   // ui.sticky and ui.show_on_reply: both on by default, side by side.
   assert.equal($('g-sticky').checked, true);
-  assert.match($('g-sticky').closest('label').textContent, /Sticky popup/);
+  assert.match($('g-sticky').closest('.ui-setting').textContent, /Keep the popup open/);
   assert.equal($('g-reply').checked, true);
-  assert.match($('g-reply').closest('label').textContent, /Show the popup when a reply finishes/);
-  assert.equal($('g-sticky').closest('.switches'), $('g-reply').closest('.switches'));
+  assert.match($('g-reply').closest('.ui-setting').textContent, /Show the popup when a reply finishes/);
+  assert.equal($('g-sticky').closest('.ui-settings'), $('g-reply').closest('.ui-settings'));
 });
 
-test('the sticky checkbox saves ui.sticky', async () => {
+/** Flip a switch (or set a menu) as a person does, and wait for its "Saved". */
+async function flip(id, value) {
+  const node = $(id);
+  if (typeof value === 'boolean') node.checked = value; else node.value = value;
+  node.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  const note = () => node.closest('.ui-setting').querySelector('.saved-note');
+  assert.ok(await until(() => note() && note().textContent === 'Saved'), `${id} says Saved`);
+  note().textContent = '';
+}
+
+test('switches and menus save as soon as they change, and say so beside themselves', async () => {
+  const cfg = async () => (await window.pywebview.api.get_settings()).config;
+  await flip('g-sticky', false);
+  assert.equal((await cfg()).ui.sticky, false);
+  await flip('g-sticky', true);
+  assert.equal((await cfg()).ui.sticky, true);
+  await flip('g-reply', false);
+  assert.equal((await cfg()).ui.show_on_reply, false);
+  await flip('g-reply', true);
+  assert.equal((await cfg()).ui.show_on_reply, true);
+  await flip('g-reasoning', 'hidden');
+  assert.equal((await cfg()).chat.show_reasoning, 'hidden');
+  await flip('g-reasoning', 'collapsed');
+  await flip('g-units', 'imperial');
+  assert.equal((await cfg()).tools.units, 'imperial');
+  await flip('g-units', 'metric');
+  await flip('g-fallback', 'openai');
+  assert.equal((await cfg()).chat.fallback_provider, 'openai');
+  assert.equal($('g-fallback-model-row').hidden, false);
+  await flip('g-fallback', '');
+  assert.equal($('g-fallback-model-row').hidden, true, 'no provider, so no model to name');
+  await flip('local-device', 'CPU');
+  assert.equal((await cfg()).local.device, 'CPU');
+  await flip('local-device', 'NPU');
+  assert.equal($('g-savebar').hidden, true, 'nothing waits for Save');
+});
+
+test('a switch whose save fails goes back, and its row says why', async () => {
   const api = window.pywebview.api;
-  const submit = async () => {
-    $('g-msg').textContent = '';
-    $('general-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
-    for (let i = 0; i < 30 && $('g-msg').textContent !== 'Saved.'; i++) await sleep(20);
-    assert.equal($('g-msg').textContent, 'Saved.');
-  };
+  const orig = api.update_settings;
+  api.update_settings = async () => ({ ok: false, error: { code: 'server', message: 'The settings file is locked.' } });
   $('g-sticky').checked = false;
-  await submit();
-  assert.equal((await api.get_settings()).config.ui.sticky, false);
-  $('g-sticky').checked = true;
-  await submit();
-  assert.equal((await api.get_settings()).config.ui.sticky, true);
+  $('g-sticky').dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  const row = $('g-sticky').closest('.ui-setting');
+  assert.ok(await until(() => row.querySelector('.live-error')));
+  assert.equal(row.querySelector('.live-error').textContent, 'Not saved. The settings file is locked.');
+  assert.equal($('g-sticky').checked, true, 'it shows what is saved');
+  api.update_settings = orig;
+  await flip('g-sticky', true);
+  assert.equal(row.querySelector('.live-error').textContent, '');
 });
 
-test('the popup pin changing sticky while General has unsaved edits is not undone by Save', async () => {
+test('the popup pin changing sticky while a text field has an unsaved edit leaves that edit alone', async () => {
   const api = window.pywebview.api;
-  const submit = async () => {
-    $('g-msg').textContent = '';
-    $('general-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
-    for (let i = 0; i < 30 && $('g-msg').textContent !== 'Saved.'; i++) await sleep(20);
-    assert.equal($('g-msg').textContent, 'Saved.');
-  };
-  assert.equal($('g-sticky').checked, true);
-  $('g-reply').checked = false;   // an unsaved edit elsewhere on the tab
-  $('general-form').dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  $('g-instructions').value = 'Keep answers short.';   // typed, not saved
+  $('g-instructions').dispatchEvent(new dom.window.Event('input', { bubbles: true }));
   await api.set_sticky(false);   // the pin in the popup
   for (let i = 0; i < 30 && $('g-sticky').checked; i++) await sleep(10);
-  assert.equal($('g-sticky').checked, false, 'the box did not follow the pin');
-  assert.equal($('g-reply').checked, false, 'the unsaved edit was thrown away');
-  await submit();
-  const ui = (await api.get_settings()).config.ui;
-  assert.equal(ui.sticky, false);
-  assert.equal(ui.show_on_reply, false);
-  $('g-sticky').checked = true;
-  $('g-reply').checked = true;
-  await submit();
+  assert.equal($('g-sticky').checked, false, 'the switch did not follow the pin');
+  assert.equal($('g-instructions').value, 'Keep answers short.', 'the unsaved edit was thrown away');
+  assert.equal($('g-savebar').hidden, false);
+  $('g-msg').textContent = '';
+  $('general-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.ok(await until(() => $('g-msg').textContent === 'Saved.'));
+  const { ui, chat } = (await api.get_settings()).config;
+  assert.equal(ui.sticky, false, 'and Save did not switch it back');
+  assert.equal(chat.instructions, 'Keep answers short.');
+  await api.update_settings({ chat: { instructions: '' }, ui: { sticky: true } });
+  assert.ok(await until(() => $('g-sticky').checked && $('g-instructions').value === ''));
 });
 
-test('the reply checkbox saves ui.show_on_reply', async () => {
+test('a fallback provider that could not be saved leaves the saved provider and model', async () => {
   const api = window.pywebview.api;
-  const submit = async () => {
-    $('g-msg').textContent = '';
-    $('general-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
-    for (let i = 0; i < 30 && $('g-msg').textContent !== 'Saved.'; i++) await sleep(20);
-    assert.equal($('g-msg').textContent, 'Saved.');
-  };
-  $('g-reply').checked = false;
-  await submit();
-  assert.equal((await api.get_settings()).config.ui.show_on_reply, false);
-  $('g-reply').checked = true;
-  await submit();
-  assert.equal((await api.get_settings()).config.ui.show_on_reply, true);
+  await api.update_settings({ chat: { fallback_provider: 'openai', fallback_model: 'gpt-4o' } });
+  assert.ok(await until(() => $('g-fallback').value === 'openai' && $('g-fallback-model').value === 'gpt-4o'));
+  const orig = api.update_settings;
+  api.update_settings = async () => ({ ok: false, error: { code: 'server', message: 'Disk is full.' } });
+  $('g-fallback').value = 'minimax';
+  $('g-fallback').dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  assert.equal($('g-fallback-model').value, '', 'the old model is not offered for the new provider');
+  assert.ok(await until(() => $('g-fallback').value === 'openai'));
+  await sleep(0);
+  assert.equal($('g-fallback-model').value, 'gpt-4o');
+  assert.equal($('g-savebar').hidden, true, 'nothing is left to save');
+  api.update_settings = orig;
+  await flip('g-fallback', '');
+  assert.equal($('g-fallback-model').value, '');
 });
 
-test('saving the General tab unchanged keeps every tool on, even one without a box', async () => {
+test('saved text with Windows line endings is not an unsaved change', async () => {
+  const api = window.pywebview.api;
+  await api.update_settings({ chat: { instructions: 'One\r\nTwo' } });
+  assert.ok(await until(() => $('g-instructions').value === 'One\nTwo'));
+  assert.equal($('g-savebar').hidden, true, $('g-dirty').textContent);
+  await api.update_settings({ chat: { instructions: '' } });
+  assert.ok(await until(() => $('g-instructions').value === ''));
+});
+
+test('changing a tool keeps the others, even one without a switch here', async () => {
   const api = window.pywebview.api;
   const all = (await api.get_settings()).config.tools.enabled;
-  const submit = async () => {
-    $('general-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
-    for (let i = 0; i < 30 && $('g-msg').textContent !== 'Saved.'; i++) await sleep(20);
-    assert.equal($('g-msg').textContent, 'Saved.');
-  };
-  await submit();
-  assert.deepEqual((await api.get_settings()).config.tools.enabled, all);
   assert.ok(all.includes('create_document'));
-
   // A tool this page does not list (a newer one) survives a save; settings.changed reloads it.
   await api.update_settings({ tools: { enabled: [...all, 'future_tool'] } });
-  for (let i = 0; i < 30 && !(await api.get_settings()).config.tools.enabled.includes('future_tool'); i++) await sleep(20);
   await sleep(50);
-  $('tool-calculator').checked = false;
-  await submit();
+  await flip('tool-calculator', false);
   assert.deepEqual((await api.get_settings()).config.tools.enabled,
     [...all.filter((t) => t !== 'calculator'), 'future_tool']);
   await api.update_settings({ tools: { enabled: all } });
-  await sleep(50);
-  assert.equal($('tool-calculator').checked, true);
+  assert.ok(await until(() => $('tool-calculator').checked));
 });
 
-test('General tab shows a per-field error for an invalid value', async () => {
+test('an invalid value gets its error beside the field', async () => {
   $('g-mpc').value = '50';
   $('general-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
   await sleep(50);
@@ -374,13 +423,15 @@ async function saveGeneral() {
   for (let i = 0; i < 40 && !/Saved\.|Nothing was saved|Give|Write/.test($('g-msg').textContent + $('err-chat.quick_actions').textContent); i++) await sleep(20);
 }
 
-test('General lists the quick actions: the built-in ones, Proof / Improve / Check me / News insight first', () => {
-  $('tab-general').click();
+test('Quick actions lists the built-in ones, Proof / Improve / Check me / News insight first', () => {
+  $('tab-actions').click();
   $('g-mpc').value = '4000';   // an earlier test left an invalid value here
   assert.deepEqual(qaNames().slice(0, 4), ['Proof this', 'Improve this', 'Check me on this', 'News insight']);
   assert.equal(qaRows().length, 12);
   const proof = qaRows()[0];
-  assert.match(proof.querySelector('.ui-badge').textContent, /Built in/);
+  assert.equal(proof.querySelector('.qa-name').textContent, 'Proof this');
+  assert.equal(proof.querySelector('.ui-badge'), null, 'only a custom action has a badge');
+  assert.equal(proof.querySelector('details').open, false, 'closed until it is edited');
   assert.match(proof.querySelector('.qa-instructions').value, /Proofread/);
   assert.equal(proof.querySelector('.qa-style').checked, true);
   assert.equal(qaRows()[3].querySelector('.qa-tools').checked, true, 'News insight may look things up');
@@ -426,7 +477,7 @@ test('Restore defaults brings back the built-in quick actions once saved', async
   const api = window.pywebview.api;
   confirmAnswer = true;
   $('qa-restore').click();
-  assert.ok(await until(() => /Press Save to keep them/.test($('g-msg').textContent)), $('g-msg').textContent);
+  assert.ok(await until(() => /Press Save changes to keep them/.test($('g-msg').textContent)), $('g-msg').textContent);
   assert.equal(qaRows().length, 12);
   assert.equal(qaNames()[0], 'Proof this');
   await saveGeneral();
@@ -470,14 +521,19 @@ test('a refused hotkey says "Saved, except the hotkey" and keeps only the hotkey
   assert.equal($('g-msg').textContent, 'Saved.');
 });
 
-test('unsaved changes: marker, Revert, a Settings saved toast and a leave warning', async () => {
+test('unsaved changes: a count, a marker, Discard changes, a Settings saved toast and a leave warning', async () => {
   assert.equal($('g-dirty').hidden, true);
   assert.equal($('g-revert').disabled, true);
   $('g-location').value = 'Lisbon'; input($('g-location'));
   assert.equal($('g-dirty').hidden, false);
-  assert.match($('g-dirty').textContent, /Unsaved changes/);
+  assert.equal($('g-dirty').textContent, 'Unsaved changes: 1');
+  assert.equal($('g-savebar').hidden, false);
+  $('g-personality').value = 'Be brief.'; input($('g-personality'));
+  assert.equal($('g-dirty').textContent, 'Unsaved changes: 2');
+  assert.equal($('tab-chat').dataset.dirty, 'true');
   assert.equal($('g-revert').disabled, false);
-  assert.equal($('tab-general').dataset.dirty, 'true');
+  assert.equal($('tab-tools').dataset.dirty, 'true', 'its section is marked');
+  assert.equal($('tab-general').dataset.dirty, undefined);
   const leave = new dom.window.Event('beforeunload', { cancelable: true });
   dom.window.dispatchEvent(leave);
   assert.equal(leave.defaultPrevented, true, 'leaving with unsaved edits is questioned');
@@ -485,6 +541,8 @@ test('unsaved changes: marker, Revert, a Settings saved toast and a leave warnin
   $('g-revert').click();
   assert.equal($('g-location').value, '');
   assert.equal($('g-dirty').hidden, true);
+  assert.equal($('g-savebar').hidden, true, 'the bar goes with the last change');
+  assert.equal($('tab-tools').dataset.dirty, undefined);
   assert.equal($('g-revert').disabled, true);
   const quiet = new dom.window.Event('beforeunload', { cancelable: true });
   dom.window.dispatchEvent(quiet);
@@ -503,6 +561,43 @@ test('unsaved changes: marker, Revert, a Settings saved toast and a leave warnin
   assert.ok($('g-save').closest('.savebar'), 'Save lives in the sticky bar');
   $('g-location').value = ''; input($('g-location'));
   await saveGeneral();
+});
+
+test('what is typed while a save is running stays, and stays unsaved', async () => {
+  const api = window.pywebview.api;
+  const orig = api.update_settings;
+  let release;
+  api.update_settings = async (patch) => { await new Promise((r) => { release = r; }); return orig(patch); };
+  const name = () => qaRows()[0].querySelector('.qa-label');
+  const builtIn = name().value;
+  $('g-instructions').value = 'one'; input($('g-instructions'));
+  $('g-location').value = '  Lisbon   city '; input($('g-location'));
+  name().value = 'First'; input(name());
+  $('g-msg').textContent = '';
+  $('general-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.ok(await until(() => release));
+  $('g-instructions').value = 'one two'; input($('g-instructions'));
+  name().value = builtIn; input(name());   // back to what it was: still not what is being saved
+  release();
+  assert.ok(await until(() => /^Saved/.test($('g-msg').textContent)));
+  await sleep(20);
+  assert.equal($('g-msg').textContent, 'Saved, except what you typed since.');
+  assert.equal($('g-instructions').value, 'one two');
+  assert.equal(name().value, builtIn);
+  assert.equal($('g-location').value, 'Lisbon city', 'a field left alone shows what was saved');
+  assert.equal($('g-dirty').textContent, 'Unsaved changes: 2');
+  assert.equal($('g-savebar').hidden, false);
+  const { chat } = (await api.get_settings()).config;
+  assert.equal(chat.instructions, 'one');
+  assert.equal(chat.quick_actions[0].label, 'First');
+
+  api.update_settings = orig;
+  $('g-instructions').value = ''; input($('g-instructions'));
+  $('g-location').value = ''; input($('g-location'));
+  await saveGeneral();
+  assert.equal($('g-msg').textContent, 'Saved.');
+  assert.deepEqual((await api.get_settings()).config.chat.quick_actions, []);
+  assert.equal($('g-savebar').hidden, true);
 });
 
 test('Record captures the next key combination; Esc cancels, Backspace clears, Reset restores', () => {
@@ -579,7 +674,7 @@ test('Restore defaults asks first; names and instructions get a counter and a pr
   assert.equal(counter.hidden, false);
   assert.equal(counter.textContent, '36/40');
   const text = row.querySelector('.qa-instructions');
-  const textCount = row.querySelector('.qa-more .qa-count');
+  const textCount = row.querySelector('.qa-instructions ~ .qa-count');
   assert.equal(textCount.hidden, true);
   text.value = 'a'.repeat(3300); input(text);
   assert.equal(textCount.textContent, '3300/4000');
@@ -591,6 +686,7 @@ test('Restore defaults asks first; names and instructions get a counter and a pr
 
 test('quick actions can be moved up and down; the new order is what Save writes', async () => {
   const api = window.pywebview.api;
+  $('tab-actions').click();
   const before = qaNames();
   assert.equal(qaRows()[0].querySelector('.qa-up').disabled, true);
   assert.equal(qaRows().at(-1).querySelector('.qa-down').disabled, true);
@@ -631,7 +727,7 @@ test('the fallback card warns when the chosen provider has no key', async () => 
 test('every tool says what it sends where; the five local tools carry a Local badge', () => {
   const items = [...doc.querySelectorAll('.tool-list .tool')];
   assert.equal(items.length, 9);
-  for (const li of items) assert.ok(li.querySelector('.ui-help').textContent.length > 10, li.textContent);
+  for (const li of items) assert.ok(li.querySelector('.ui-setting__desc').textContent.length > 10, li.textContent);
   const local = items.filter((li) => li.querySelector('[data-local-tool]')).map((li) => li.querySelector('[data-tool]').value);
   assert.deepEqual(local, ['web_search', 'fetch_url', 'weather', 'current_datetime', 'calculator']);
   assert.match(items[0].textContent, /DuckDuckGo/);
@@ -675,6 +771,33 @@ test('provider cards are built once: a typed key and a test result survive a tab
   assert.equal(card.querySelector('.test-line').textContent, 'Connected in 0.42 s.');
   keyIn.value = '';
   card.querySelector('.test-line').textContent = '';
+});
+
+test('a closed provider names the new model after its list changed; without any it says where to type one', async () => {
+  const api = window.pywebview.api;
+  const card = () => doc.querySelector('.provider-card[data-id="openai"]');
+  const saved = (await api.get_settings()).config.providers.openai;
+  const orig = api.refresh_models;
+  api.refresh_models = async () => ({ ok: true, results: { openai: { ok: true, models: ['gpt-9', 'gpt-9-mini'], contexts: {} } }, providers: [{ id: 'openai', default_model: 'gpt-9' }] });
+  [...card().querySelectorAll('button')].find((b) => b.textContent === 'Refresh models').click();
+  assert.ok(await until(() => $('pc-openai-model').value === 'gpt-9'));
+  assert.equal(card().querySelector('.svc-sum').textContent, 'gpt-9');
+  assert.equal(card().querySelector('.svc-adv').open, false);
+  api.refresh_models = orig;
+  await api.upsert_provider({ ...saved, id: 'openai' });
+
+  $('add-id').value = 'bare'; $('add-name').value = 'Bare'; $('add-url').value = 'https://bare.example/v1';
+  $('add-form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.ok(await until(() => doc.querySelector('.provider-card[data-id="bare"]')));
+  const bare = doc.querySelector('.provider-card[data-id="bare"]');
+  assert.equal(bare.querySelector('.svc-adv').open, true);
+  assert.match($('pc-bare-model-hint').textContent, /^No models yet\. .*type a name under Advanced\.$/);
+  $('pc-bare-model-custom').value = 'my-model'; change($('pc-bare-model-custom'));
+  assert.ok(await until(() => bare.querySelector('.svc-sum').textContent === 'my-model'));
+  assert.match($('pc-bare-model-hint').textContent, /^Used when/);
+  [...bare.querySelectorAll('button')].find((b) => b.textContent === 'Remove provider').click();
+  [...bare.querySelectorAll('button')].find((b) => b.textContent === 'Remove').click();
+  assert.ok(await until(() => !doc.querySelector('.provider-card[data-id="bare"]')));
 });
 
 test('base URL, context window and reply length get their own error and aria-invalid', async () => {
@@ -735,8 +858,8 @@ test('the key card says Save & test, toggles Show/Hide, and Remove key is a dang
   eye.click();
   assert.equal(eye.textContent, 'Show');
   assert.ok([...card.querySelectorAll('button')].find((b) => b.textContent === 'Remove key').classList.contains('ui-btn--danger'));
-  assert.ok(card.querySelector('h3.ui-card__title'));
-  assert.equal($('h-cloud').tagName, 'H2');
+  assert.ok(card.querySelector('summary h4.ui-card__title'));
+  assert.equal($('h-cloud').tagName, 'H3');
 });
 
 test('a save that removes the key because the address changed says so', async () => {
@@ -901,7 +1024,7 @@ test('a failed download shows a friendly reason with the raw error in a title; C
   $('dl-clear').click();
   assert.equal(doc.querySelector('.dl-row[data-id="dl_fail"]'), null);
   assert.equal($('dl-clear').hidden, true);
-  assert.equal($('download-empty').hidden, false);
+  assert.equal($('downloads').hidden, true, 'the whole group goes with the last row');
 });
 
 test('a model rated Avoid shows a danger callout and asks before downloading', async () => {
@@ -994,6 +1117,8 @@ test('Settings opens on the tab it was asked for; a custom provider is not offer
   assert.equal($('tab-providers').getAttribute('aria-selected'), 'true');
   window.__chatforge.emit({ type: 'settings.tab', tab: 'nonsense' });
   assert.equal($('tab-providers').getAttribute('aria-selected'), 'true');
+  window.__chatforge.emit({ type: 'settings.tab', tab: 'actions' });   // "Edit quick actions" in the popup
+  assert.equal($('panel-actions').hidden, false);
   // The bridge refuses api_key_env for a custom provider, so the form must not ask for one.
   assert.equal($('add-env'), null);
 });
@@ -1044,18 +1169,16 @@ test('Past chats: turning them off is saved and offers to delete the old ones', 
   assert.ok(await until(() => /3 past chats are kept/.test($('chats-count').textContent)));
   assert.equal($('g-history').checked, true);
   assert.match($('g-history-hint').textContent, /the ones already there stay until you delete them/);
-  const save = async () => { $('g-msg').textContent = ''; $('g-save').click(); assert.ok(await until(() => $('g-msg').textContent === 'Saved.')); };
 
   confirms.length = 0;
   confirmAnswer = false;   // keep them
-  $('g-history').checked = false;
-  await save();
+  await flip('g-history', false);
   assert.equal((await api.get_settings()).config.chat.keep_history, false);
   assert.ok(await until(() => confirms.length === 1));
   assert.match(confirms[0].message, /All 3 past chats/);
   assert.equal(confirms[0].cancelLabel, 'Keep the old ones');
   assert.equal(deleted, 0);
-  await save();
+  await flip('g-history', true);
   await sleep(50);
   assert.equal(confirms.length, 1, 'asked only when it is turned off');
 
@@ -1063,8 +1186,7 @@ test('Past chats: turning them off is saved and offers to delete the old ones', 
   $('chats-delete').click();
   assert.ok(await until(() => deleted === 1 && /no past chats/.test($('chats-count').textContent)));
   assert.equal($('chats-delete').disabled, true);
-  $('g-history').checked = true;
-  await save();
+  await flip('g-history', true);
   assert.equal((await api.get_settings()).config.chat.keep_history, true);
   api.list_chats = real.list; api.delete_all_chats = real.del;
 });

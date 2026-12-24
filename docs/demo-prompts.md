@@ -30,7 +30,7 @@ or cloud model gets all nine.
    Calls `calculator`. Say "use the calculator" for sums: left to itself, a 1.5B model sometimes does the
    arithmetic in its head and gets it wrong (in testing it once answered 455.4 to this question).
 8. **"What is the weather in Lisbon?"**
-   Calls `weather` (Open-Meteo, no key). Needs internet. Set *Your location* in Settings > General and then
+   Calls `weather` (Open-Meteo, no key). Needs internet. Set *Your location* in Settings > Tools and then
    "what is the weather like here?" works too.
 9. **"Search the web for the latest OpenVINO Model Server release and name it."**
    Calls `web_search` (DuckDuckGo) and answers from the results, with a source. Needs internet; small models

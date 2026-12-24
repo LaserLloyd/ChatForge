@@ -98,7 +98,7 @@ LEFT_OUT = "left_out"  # a note: it did not fit the context window
 MISSING = "missing"  # a note: the stored file is gone
 
 HINT_SYSTEM = (
-    "Shorten the personality or instructions in Settings → General, or switch to a model "
+    "Shorten the personality or instructions in Settings → Chat, or switch to a model "
     "with a larger context window."
 )
 HINT_TOO_LONG = (

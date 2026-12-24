@@ -2158,3 +2158,60 @@ test('"Use an API key" can be backed out of', async () => {
   assert.equal($('messages').querySelector('.key-card'), null);
   assert.ok(buttonIn($('messages'), 'Set up local AI'));
 });
+
+// ------------------------------------------------- popup: the message box and the tail ----
+
+test('the files, the picked quick action, the text and Send share one box', () => {
+  const box = $('input').closest('.composer-box');
+  assert.ok(box);
+  for (const id of ['attach-list', 'action-bar', 'attach', 'quick', 'send', 'stop']) assert.ok(box.contains($(id)), `${id} is outside the box`);
+  assert.equal(box.contains($('btn-new')), false, 'Clear chat is about the chat, not about the message');
+});
+
+test('from the second line on the text has the whole width, and an emptied box is one line again', async () => {
+  await fresh();
+  const input = $('input');
+  const box = input.closest('.composer-box');
+  let height = 0;
+  Object.defineProperty(input, 'scrollHeight', { configurable: true, get: () => height });
+  const type = (v) => { input.value = v; input.dispatchEvent(new win.Event('input')); };
+  try {
+    type('one line');
+    assert.equal(box.dataset.tall, undefined);
+    height = 60; type('a\nb\nc');
+    assert.equal(box.dataset.tall, 'true');
+    height = 0; type('');
+    assert.equal(box.dataset.tall, undefined);
+  } finally { delete input.scrollHeight; }
+});
+
+test('a tool chip says what the tool does; its own name is in the title, and an add-on shows its own', async () => {
+  await fresh();
+  await sendAs('look it up', 'req_tn');
+  emit({ type: 'chat.tool_call', request_id: 'req_tn', call_id: 't1', name: 'web_search', arguments: '{"query":"tea"}' });
+  emit({ type: 'chat.tool_result', request_id: 'req_tn', call_id: 't1', name: 'web_search', ok: true, summary: '5 results' });
+  emit({ type: 'chat.tool_call', request_id: 'req_tn', call_id: 't2', name: 'my_addon_tool', arguments: '{}' });
+  const chips = [...lastAssistant().querySelectorAll('.tool-chip')];
+  assert.deepEqual(chips.map((c) => c.querySelector('.tool-name').textContent), ['Web search', 'my_addon_tool']);
+  assert.equal(chips[0].title, 'web_search: 5 results');
+  emit({ type: 'chat.done', request_id: 'req_tn', content: 'Done.', provider: 'local-npu', model: LOCAL.model });
+});
+
+test('a finished reply stays in view to its last line; a reader who scrolled up is left alone', async () => {
+  await fresh();
+  const box = $('messages');
+  const finish = async (id, from) => {
+    await sendAs('hi', id);
+    emit({ type: 'chat.delta', request_id: id, content: 'Hello.' });
+    await new Promise((r) => setTimeout(r, 80));
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => 2000 });
+    Object.defineProperty(box, 'clientHeight', { configurable: true, get: () => 500 });
+    box.scrollTop = from;
+    emit({ type: 'chat.done', request_id: id, content: 'Hello.', provider: 'local-npu', model: LOCAL.model });
+    const at = box.scrollTop;
+    delete box.scrollHeight; delete box.clientHeight;
+    return at;
+  };
+  assert.equal(await finish('req_tail', 1450), 2000);
+  assert.equal(await finish('req_up', 300), 300);
+});

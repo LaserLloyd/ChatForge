@@ -53,12 +53,12 @@ export function createSetupCard({ api, onUseStudioForge, onUseKey }) {
   const problem = el('p', { class: 'sc-problem', role: 'alert' });
   const primary = el('button', { class: 'ui-btn ui-btn--primary', type: 'button', text: 'Set up local AI' });
   const cancel = el('button', { class: 'ui-btn', type: 'button', text: 'Cancel' });
-  const sf = el('button', { class: 'ui-btn', type: 'button', text: 'Use StudioForge' });
-  const key = el('button', { class: 'ui-btn', type: 'button', text: 'Use an API key' });
-  const later = el('button', { class: 'ui-btn ui-btn--ghost sc-later', type: 'button', text: 'Not now' });
+  const sf = el('button', { class: 'ui-btn ui-btn--ghost ui-btn--sm', type: 'button', text: 'Use StudioForge' });
+  const key = el('button', { class: 'ui-btn ui-btn--ghost ui-btn--sm', type: 'button', text: 'Use an API key' });
+  const later = el('button', { class: 'ui-btn ui-btn--ghost ui-btn--sm', type: 'button', text: 'Not now' });
   const actions = el('div', { class: 'sc-actions' }, [primary, cancel]);
   const alts = el('div', { class: 'sc-alts' }, [
-    el('span', { class: 'sc-or', text: 'Or use' }), sf, key, later,
+    el('span', { class: 'sc-or', text: 'Or' }), sf, key, later,
   ]);
 
   const node = el('section', { class: 'setup-card', 'aria-labelledby': `${uid}-title` }, [
@@ -148,8 +148,8 @@ export function createAutostartCard({ api, onAnswered, hotkey = 'Ctrl+Alt+C' }) 
   const uid = `ac-${Math.random().toString(36).slice(2, 8)}`;
   const status = el('p', { class: 'sc-problem', role: 'alert' });
   status.hidden = true;
-  const yes = el('button', { class: 'ui-btn ui-btn--primary', type: 'button', text: 'Yes, start at sign-in' });
-  const no = el('button', { class: 'ui-btn', type: 'button', text: 'No thanks' });
+  const yes = el('button', { class: 'ui-btn ui-btn--sm', type: 'button', text: 'Yes, start at sign-in' });
+  const no = el('button', { class: 'ui-btn ui-btn--ghost ui-btn--sm', type: 'button', text: 'No thanks' });
   const node = el('section', { class: 'setup-card setup-card--small', 'aria-labelledby': `${uid}-title` }, [
     el('h2', { class: 'sc-title', id: `${uid}-title`, text: 'Start ChatForge when you sign in?' }),
     el('p', { class: 'sc-body', text: `It waits in the notification area and opens with ${hotkey}. You can change this any time from the tray menu.` }),

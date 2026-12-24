@@ -110,7 +110,7 @@ They are kept on this PC only, one file per chat, with their pictures: the newes
 oldest go first. A file that is damaged is counted at the bottom of the list and left alone; the others are not
 affected. If a chat cannot be saved (a full disk), **Clear chat** says so and leaves it on screen.
 
-Settings > General > *Past chats* turns this off and has **Delete all past chats**. Off, a chat you clear is gone once
+Settings > Chat > *Past chats* turns this off and has **Delete all past chats**. Off, a chat you clear is gone once
 **Undo** is; the chats kept so far stay, and stay as they are, until you delete them (ChatForge offers that when you turn it off).
 
 ### The empty chat
@@ -139,7 +139,7 @@ Rewrites keep the form of your text: plain text stays plain, the same paragraphs
 quotes, dashes, spelling and tone, and no emojis unless yours had them. After a reply finishes,
 ChatForge also corrects those surface conventions inside the copyable block itself, for models
 that ignore the instructions. Actions that don't need the internet run without tools. Edit, add
-or hide actions, and put them in order with the up and down buttons, in Settings > General >
+or hide actions, and put them in order with the up and down buttons, in Settings >
 *Quick actions*; **Restore defaults** brings the built-in ones back (it asks first).
 
 ### The Copilot key

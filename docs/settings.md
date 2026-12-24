@@ -6,13 +6,26 @@ Settings are stored in `%LOCALAPPDATA%\ChatForge\config.toml` (set `CHATFORGE_HO
 whole data folder; `CHATFORGE_<SECTION>__<KEY>` environment variables override single values).
 Secrets are never written there.
 
-| Tab | What you can change |
+The window lists its sections on the left and shows one at a time. **Search settings** (`Ctrl+F`) finds a setting by
+name or by what it does, in every section at once. In a window narrower than 640 pixels the list is a page of its own
+and each section has a Back button.
+
+| Section | What you can change |
 | --- | --- |
-| **Models** | Installed models (set active, load, unload, delete, clear compile cache), disk usage, the OVMS runtime card (install, re-check), Hugging Face search with badges (*Recommended*, *Supported*, *Untested*, *Avoid*), downloads with progress, cancel (after a confirmation) and resume |
-| **Providers** | Local: device (NPU, GPU, CPU) and `max_prompt_len` (reload required). Model lists: refresh all, refresh once a day. One card per provider: base URL (MiniMax: region), model, context window (with what the provider reported for the selected model), longest reply, API key (its last four characters are shown) with Save key, Test, Refresh models and Remove key. Add a custom OpenAI-compatible provider; custom ones can be removed |
+| **General** | Hotkey (text such as `Ctrl+Alt+C`, or press **Record** and then the keys; the **Copilot key** button fills in the `Copilot` preset, Windows only; conflicts are reported), start at login (off until you turn it on), keep the popup open (until closed or the hotkey is pressed again), show the popup when a reply finishes, the version and **Check for updates** (asks github.com, only when you press it), and the settings of installed [add-ons](extensions.md) |
+| **Appearance** | The theme: Glacier by default for new installs, LaserLloyd and its light partner, and the nine core ThemeForge themes; see [Themes](#themes) |
+| **Chat** | **Personality** and **Instructions**, show reasoning, the longest message you can type (200 to 4,000,000 characters), whether [past chats](usage.md#past-chats) are kept (on; with **Delete all past chats**) |
+| **Quick actions** | The one-tap prompts: open one to edit its name and instructions, move it up or down, remove it, add your own, **Restore defaults** |
+| **Tools** | The nine tools, each with what leaves your PC when it is used, **Open documents folder** for the files the model made, your location and units |
+| **Models** | Installed models (set active, load, unload, delete, clear compile cache), disk usage, downloads with progress, cancel (after a confirmation) and resume, the provider that answers when the local model fails, *Advanced* (device, idle unload minutes with 0 = never, `max_prompt_len`; the model loads again after a change), *Local runtime* (OVMS: install, check again), and Hugging Face search with badges (*Recommended*, *Supported*, *Untested*, *Avoid*) |
+| **Providers** | One fold per provider: its region (MiniMax) or address, model, API key (its last four characters are shown) with Save key, Save & test, Refresh models and Remove key, and under *Advanced* a custom model name, the context window (with what the provider reported for the selected model) and the longest reply. Add a custom OpenAI-compatible provider; custom ones can be removed. Model lists: refresh once a day, or all of them now |
 | **Keys** | Every API key in one list: what it is for, whether it works, its last four characters, last tested and last used; Set, Replace, Test, Remove; where keys are kept, with a button to open Windows Credential Manager |
-| **General** | Idle unload minutes (0 = never), max prompt characters (200 to 4,000,000, the typed text), hotkey (text such as `Ctrl+Alt+C`, or press **Record** and then the keys; the **Copilot key** button fills in the `Copilot` preset, Windows only; conflicts are reported), theme (a grid of swatch cards: Glacier by default for new installs, LaserLloyd and its light partner, and the nine core ThemeForge themes; see [Themes](#themes)), show reasoning, **Personality** and **Instructions**, start at login (off until you turn it on), sticky popup (stays open until closed or the hotkey is pressed again), show the popup when a reply finishes, the nine tools, home location and units, the local-model fallback, whether [past chats](usage.md#past-chats) are kept (on; with **Delete all past chats**), and the quick actions (reorder, **Restore defaults**). **Open documents folder** shows the files the model made. **About ChatForge** has the version and **Check for updates** (asks github.com, only when you press it). Unsaved changes are flagged beside **Save**, and **Revert** puts the saved values back; the theme and start at login apply at once and are not part of Save |
-| **Logs** | The last 500 redacted lines with a level filter and a text filter, auto-refresh, Copy, Open folder, **Copy diagnostics** (a redacted report for bug reports: versions, the runtime state, the active provider and model, `config.toml` with key-like values removed, and the last 50 log lines) and **Open config folder** |
+| **Logs** | The last 500 redacted lines with a level filter and a text filter, live update, Copy, Open folder, **Copy diagnostics** (a redacted report for bug reports: versions, the runtime state, the active provider and model, `config.toml` with key-like values removed, and the last 50 log lines) and **Open config folder** |
+
+**Saving.** A switch or a menu saves as soon as you change it and says *Saved* beside it. Text you type (the hotkey,
+personality, instructions, location, limits, quick actions) waits: a bar counts the unsaved changes, in whichever
+sections they are, with **Save changes** and **Discard changes**. What you change on a provider's own fold is saved
+when you leave the field.
 
 **Personality and instructions.** The *Personality* box is the system prompt: who the assistant
 is and how it sounds (leave it empty for the default, a concise desktop assistant). The

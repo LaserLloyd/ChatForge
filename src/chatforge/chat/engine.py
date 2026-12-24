@@ -507,7 +507,7 @@ class ChatEngine:
                     raise AppError(
                         "The chat on screen would be lost, because past chats are turned off.",
                         code="not_kept",
-                        hint="Turn on Keep past chats in Settings, General to keep it.",
+                        hint="Turn on Keep past chats in Settings, Chat to keep it.",
                     )
             self.cancel_all("new_chat")
             left = self._as_stopped()
@@ -932,7 +932,7 @@ class ChatEngine:
             raise LLMError(
                 f"The message is longer than {limit} characters",
                 code="bad_request",
-                hint="Shorten it, or raise the limit in Settings → General.",
+                hint="Shorten it, or raise the limit in Settings → Chat.",
             )
         if req.action_id is not None and req.action is None:
             self._start_action(req, cfg, text)

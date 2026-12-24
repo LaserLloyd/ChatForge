@@ -14,7 +14,7 @@
 | `calculator` | Evaluate a maths expression (a whitelisted evaluator, no `eval`) | your PC | yes |
 | `create_document` | Save a file the model wrote: a Word `.docx`, Excel `.xlsx` or PowerPoint `.pptx` built from Markdown, or CSV, Markdown, text, JSON, HTML or code ([details](files.md#documents-the-model-saves)) | your PC, into `Documents\ChatForge` | – |
 
-Tools are switched on or off in Settings > General; all nine are on by default. The small local
+Tools are switched on or off in Settings > Tools; all nine are on by default. The small local
 model has a 4096-token prompt window and gets confused by long tool lists, so it is offered the
 five marked *yes*; StudioForge and cloud models get every tool that is on.
 
@@ -30,7 +30,7 @@ call) cover that:
   ("let me search…") is dropped; the engine runs the lookup and the model answers again. The
   popup shows "Looking it up…" meanwhile.
 
-**Home location and units.** Settings > General > *Your location* (a city and country, say) is
+**Home location and units.** Settings > Tools > *Your location* (a city and country, say) is
 used for weather and "near me" questions when no place is named; *Units* switches the weather
 between metric and imperial. Leave the location empty and the assistant asks.
 

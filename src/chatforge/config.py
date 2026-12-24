@@ -442,7 +442,7 @@ _QUICK_ACTION_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 
 
 class QuickActionCfg(BaseModel):
-    """One entry of ``chat.quick_actions`` (Settings → General; ``chat.actions``). An
+    """One entry of ``chat.quick_actions`` (Settings → Quick actions; ``chat.actions``). An
     ``id`` naming a built-in action replaces it (empty ``instructions``/``hint`` and unset
     ``tools``/``match_style`` keep the built-in's); any other entry is a custom action
     (no ``id``: one is made from the label)."""
@@ -477,7 +477,7 @@ class QuickActionCfg(BaseModel):
 class ChatCfg(BaseModel):
     provider: str = "local-npu"
     model: str = "OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov"
-    #: The personality: who the assistant is and how it talks (Settings → General).
+    #: The personality: who the assistant is and how it talks (Settings → Chat).
     system_prompt: str = Field(default=DEFAULT_SYSTEM_PROMPT, max_length=20_000)
     #: Standing instructions from the user: facts about them, preferences, rules ("answer
     #: in metric", "I work in IT"). Sent after the personality with every message.

@@ -18,28 +18,396 @@
   <link rel="stylesheet" href="/static/ui-theme/ui-theme.css">
   <script defer src="/static/ui-theme/ui-components.js"></script>
 </head>
-<body>
+<body data-view="list">
   <div class="shell">
-    <header class="s-hdr">
+    <aside class="s-side">
       <h1 class="s-title">Settings</h1>
-      <p id="s-sub" class="s-sub ui-text-tertiary">Loading&hellip;</p>
-    </header>
-
-    <div class="ui-tabs s-tabs" role="tablist" aria-label="Settings sections" aria-orientation="horizontal">
-      <button type="button" role="tab" id="tab-models" class="ui-tab" aria-selected="true" aria-controls="panel-models" tabindex="0">Models</button>
-      <button type="button" role="tab" id="tab-providers" class="ui-tab" aria-selected="false" aria-controls="panel-providers" tabindex="-1">Providers</button>
-      <button type="button" role="tab" id="tab-keys" class="ui-tab" aria-selected="false" aria-controls="panel-keys" tabindex="-1">Keys</button>
-      <button type="button" role="tab" id="tab-general" class="ui-tab" aria-selected="false" aria-controls="panel-general" tabindex="-1">General</button>
-      <button type="button" role="tab" id="tab-logs" class="ui-tab" aria-selected="false" aria-controls="panel-logs" tabindex="-1">Logs</button>
-    </div>
+      <div class="ui-search s-search" role="search">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#search"/></svg>
+        <input id="s-search" type="search" class="ui-input" placeholder="Search settings" aria-label="Search settings" aria-describedby="s-found" aria-keyshortcuts="Control+F" autocomplete="off" spellcheck="false">
+        <button id="s-search-clear" class="ui-search__clear" type="button" aria-label="Clear the search"></button>
+      </div>
+      <p id="s-found" class="sr-only" role="status"></p>
+      <div class="s-navs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+        <button type="button" role="tab" id="tab-general" class="s-nav" aria-selected="true" aria-controls="panel-general" tabindex="0">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#settings"/></svg>
+          <span class="s-nav-text"><span class="s-nav-name">General</span><span class="s-nav-hint" aria-hidden="true">Shortcut, start-up, updates</span></span>
+          <svg class="ui-icon s-nav-go" aria-hidden="true"><use href="/static/ui-theme/icons.svg#chevron-right"/></svg>
+        </button>
+        <button type="button" role="tab" id="tab-appearance" class="s-nav" aria-selected="false" aria-controls="panel-appearance" tabindex="-1">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#palette"/></svg>
+          <span class="s-nav-text"><span class="s-nav-name">Appearance</span><span class="s-nav-hint" aria-hidden="true">Colour theme</span></span>
+          <svg class="ui-icon s-nav-go" aria-hidden="true"><use href="/static/ui-theme/icons.svg#chevron-right"/></svg>
+        </button>
+        <button type="button" role="tab" id="tab-chat" class="s-nav" aria-selected="false" aria-controls="panel-chat" tabindex="-1">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#message-circle"/></svg>
+          <span class="s-nav-text"><span class="s-nav-name">Chat</span><span class="s-nav-hint" aria-hidden="true">Personality, instructions, past chats</span></span>
+          <svg class="ui-icon s-nav-go" aria-hidden="true"><use href="/static/ui-theme/icons.svg#chevron-right"/></svg>
+        </button>
+        <button type="button" role="tab" id="tab-actions" class="s-nav" aria-selected="false" aria-controls="panel-actions" tabindex="-1">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#zap"/></svg>
+          <span class="s-nav-text"><span class="s-nav-name">Quick actions</span><span class="s-nav-hint" aria-hidden="true">One-tap prompts</span></span>
+          <svg class="ui-icon s-nav-go" aria-hidden="true"><use href="/static/ui-theme/icons.svg#chevron-right"/></svg>
+        </button>
+        <button type="button" role="tab" id="tab-tools" class="s-nav" aria-selected="false" aria-controls="panel-tools" tabindex="-1">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#wrench"/></svg>
+          <span class="s-nav-text"><span class="s-nav-name">Tools</span><span class="s-nav-hint" aria-hidden="true">Web search, weather, documents</span></span>
+          <svg class="ui-icon s-nav-go" aria-hidden="true"><use href="/static/ui-theme/icons.svg#chevron-right"/></svg>
+        </button>
+        <button type="button" role="tab" id="tab-models" class="s-nav" aria-selected="false" aria-controls="panel-models" tabindex="-1">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#cpu"/></svg>
+          <span class="s-nav-text"><span class="s-nav-name">Models</span><span class="s-nav-hint" aria-hidden="true">The AI on this PC</span></span>
+          <svg class="ui-icon s-nav-go" aria-hidden="true"><use href="/static/ui-theme/icons.svg#chevron-right"/></svg>
+        </button>
+        <button type="button" role="tab" id="tab-providers" class="s-nav" aria-selected="false" aria-controls="panel-providers" tabindex="-1">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#globe"/></svg>
+          <span class="s-nav-text"><span class="s-nav-name">Providers</span><span class="s-nav-hint" aria-hidden="true">Online AI services</span></span>
+          <svg class="ui-icon s-nav-go" aria-hidden="true"><use href="/static/ui-theme/icons.svg#chevron-right"/></svg>
+        </button>
+        <button type="button" role="tab" id="tab-keys" class="s-nav" aria-selected="false" aria-controls="panel-keys" tabindex="-1">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#key"/></svg>
+          <span class="s-nav-text"><span class="s-nav-name">Keys</span><span class="s-nav-hint" aria-hidden="true">API keys for online services</span></span>
+          <svg class="ui-icon s-nav-go" aria-hidden="true"><use href="/static/ui-theme/icons.svg#chevron-right"/></svg>
+        </button>
+        <button type="button" role="tab" id="tab-logs" class="s-nav" aria-selected="false" aria-controls="panel-logs" tabindex="-1">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#activity"/></svg>
+          <span class="s-nav-text"><span class="s-nav-name">Logs</span><span class="s-nav-hint" aria-hidden="true">When something goes wrong</span></span>
+          <svg class="ui-icon s-nav-go" aria-hidden="true"><use href="/static/ui-theme/icons.svg#chevron-right"/></svg>
+        </button>
+      </div>
+      <p id="s-sub" class="s-sub" role="status">Loading&hellip;</p>
+    </aside>
 
     <main class="panels">
-      <!-- ============================== Models ============================== -->
-      <section id="panel-models" class="ui-stack panel" role="tabpanel" aria-labelledby="tab-models" tabindex="0">
+      <button type="button" id="s-back" class="ui-btn ui-btn--ghost" aria-label="Back to all settings"><svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#arrow-left"/></svg>Settings</button>
+      <div id="s-none" class="ui-empty" hidden>
+        <p class="ui-empty__title">Nothing found</p>
+        <p id="s-none-text" class="ui-empty__desc"></p>
+        <div class="ui-empty__actions"><button type="button" id="s-none-clear" class="ui-btn">Clear the search</button></div>
+      </div>
+
+      <section id="panel-general" class="panel" role="tabpanel" aria-labelledby="tab-general">
+        <header class="s-head">
+          <h2 id="head-general" class="s-heading" tabindex="-1">General</h2>
+          <p class="s-lead">How you open ChatForge, and how its window behaves.</p>
+        </header>
+        <section class="s-group" aria-labelledby="h-window">
+          <h3 id="h-window" class="s-group-title">Shortcut</h3>
+          <div class="ui-settings">
+            <div class="ui-setting s-stack" data-find="hotkey global keyboard">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-hotkey">Open ChatForge with</label></div>
+                <p id="g-hotkey-hint" class="ui-setting__desc">Works from any app. Press Record and then the keys you want, or type a combination such as Ctrl+Alt+C.</p>
+                <p id="g-hotkey-copilot-hint" class="ui-setting__desc">Copilot key: Windows only. Replaces the PowerToys remap.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="g-hotkey" form="general-form" type="text" class="ui-input ui-mono" data-field="ui.hotkey" spellcheck="false" autocomplete="off" placeholder="Ctrl+Alt+C" aria-describedby="g-hotkey-hint err-ui.hotkey">
+                <button type="button" id="g-hotkey-record" class="ui-btn" aria-pressed="false">Record</button>
+                <button type="button" id="g-hotkey-copilot" class="ui-btn ui-btn--ghost ui-btn--sm" aria-describedby="g-hotkey-copilot-hint">Copilot key</button>
+                <button type="button" id="g-hotkey-reset" class="ui-btn ui-btn--ghost ui-btn--sm">Reset to Ctrl+Alt+C</button>
+                <p class="ui-error" id="err-ui.hotkey" role="alert"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="s-group" aria-labelledby="h-start">
+          <h3 id="h-start" class="s-group-title">Window</h3>
+          <div class="ui-settings">
+            <div class="ui-setting" data-find="autostart startup sign in boot">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-autostart">Start at login</label></div>
+                <p id="autostart-msg" class="ui-setting__desc" role="status" aria-live="polite">ChatForge waits in the tray after you sign in, ready for the shortcut.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="g-autostart" type="checkbox" role="switch" class="ui-switch" aria-describedby="autostart-msg">
+              </div>
+            </div>
+            <div class="ui-setting" data-find="sticky popup pin">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-sticky">Keep the popup open</label></div>
+                <p class="ui-setting__desc" id="g-sticky-hint">It stays until you close it or press the shortcut again. The pin in the popup does the same.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="g-sticky" type="checkbox" role="switch" class="ui-switch" aria-describedby="g-sticky-hint" data-field="ui.sticky">
+              </div>
+            </div>
+            <div class="ui-setting" data-find="notify">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-reply">Show the popup when a reply finishes</label></div>
+                <p class="ui-setting__desc" id="g-reply-hint">For answers that take a while: hide it, and it comes back when the answer is there.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="g-reply" type="checkbox" role="switch" class="ui-switch" aria-describedby="g-reply-hint" data-field="ui.show_on_reply">
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="s-group" aria-labelledby="h-about">
+          <h3 id="h-about" class="s-group-title">About ChatForge</h3>
+          <div class="ui-settings">
+            <div class="ui-setting s-action" data-find="update new version">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><span>Version <span id="about-version" class="ui-num">&hellip;</span></span></div>
+                <p id="about-msg" class="ui-setting__desc" role="status" aria-live="polite">Asks github.com, only when you press the button.</p>
+              </div>
+              <div class="ui-setting__control">
+                <button type="button" id="about-check" class="ui-btn">Check for updates</button>
+                <button type="button" id="about-get" class="ui-btn ui-btn--primary" hidden>Open the download page</button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- Add-ons (chatforge.extensions) put their own settings here; empty without any. -->
+        <div id="ext-cards" class="ext-cards" hidden></div>
+      </section>
+
+      <section id="panel-appearance" class="panel" role="tabpanel" aria-labelledby="tab-appearance" hidden>
+        <header class="s-head">
+          <h2 id="head-appearance" class="s-heading" tabindex="-1">Appearance</h2>
+          <p class="s-lead">One theme for the popup and this window. A change shows at once.</p>
+        </header>
+        <section class="s-group" aria-labelledby="g-theme-label" data-find="theme colour color dark light contrast">
+          <h3 id="g-theme-label" class="s-group-title">Theme</h3>
+          <div id="g-theme-grid" class="theme-grid" role="radiogroup" aria-labelledby="g-theme-label"></div>
+          <select id="g-theme" class="ui-select" data-ui-theme-picker aria-label="Theme" hidden></select>
+        </section>
+      </section>
+
+      <section id="panel-chat" class="panel" role="tabpanel" aria-labelledby="tab-chat" hidden>
+        <header class="s-head">
+          <h2 id="head-chat" class="s-heading" tabindex="-1">Chat</h2>
+          <p class="s-lead">How the assistant answers, and what it keeps.</p>
+        </header>
+        <section class="s-group" aria-labelledby="h-chat">
+          <h3 id="h-chat" class="s-group-title">How it answers</h3>
+          <div class="ui-settings">
+            <div class="ui-setting s-stack" data-find="system prompt tone">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-personality">Personality</label></div>
+                <p id="g-personality-hint" class="ui-setting__desc">Who the assistant is and how it sounds. Leave it empty for the default.</p>
+              </div>
+              <div class="ui-setting__control">
+                <textarea id="g-personality" form="general-form" class="ui-textarea" rows="3" maxlength="20000" data-field="chat.system_prompt" spellcheck="true"
+                  placeholder="Default: You are ChatForge, a concise desktop assistant. Answer briefly, and work things out step by step when a question needs it."
+                  aria-describedby="g-personality-hint err-chat.system_prompt"></textarea>
+                <p class="ui-error" id="err-chat.system_prompt" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting s-stack" data-find="custom instructions about me">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-instructions">Instructions</label></div>
+                <p id="g-instructions-hint" class="ui-setting__desc">Facts about you, preferences and rules. Sent with every message.</p>
+              </div>
+              <div class="ui-setting__control">
+                <textarea id="g-instructions" form="general-form" class="ui-textarea" rows="5" maxlength="20000" data-field="chat.instructions" spellcheck="true"
+                  placeholder="For example:&#10;- I'm a teacher; I use Windows and Excel.&#10;- Use metric units and 24-hour times.&#10;- Keep answers short; use bullet lists for steps.&#10;- When you are not sure, say so instead of guessing."
+                  aria-describedby="g-instructions-hint err-chat.instructions"></textarea>
+                <p class="ui-error" id="err-chat.instructions" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting" data-find="thinking">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-reasoning">Show reasoning</label></div>
+                <p class="ui-setting__desc" id="g-reasoning-hint">What a model works out before it answers, when it shares that.</p>
+              </div>
+              <div class="ui-setting__control">
+                <select id="g-reasoning" class="ui-select" data-field="chat.show_reasoning" aria-describedby="g-reasoning-hint err-chat.show_reasoning">
+                  <option value="collapsed">Folded, open it when you want</option>
+                  <option value="hidden">Hidden</option>
+                </select>
+                <p class="ui-error" id="err-chat.show_reasoning" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting" data-find="limit length">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-mpc">Longest message you can type</label></div>
+                <p id="g-mpc-hint" class="ui-setting__desc">In characters, from 200 to 4000000. Attached files have their own limit.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="g-mpc" form="general-form" type="number" class="ui-input narrow ui-num" min="200" max="4000000" step="100" data-field="chat.max_prompt_chars" inputmode="numeric" aria-describedby="g-mpc-hint err-chat.max_prompt_chars">
+                <p class="ui-error" id="err-chat.max_prompt_chars" role="alert"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="s-group" aria-labelledby="h-chats">
+          <h3 id="h-chats" class="s-group-title">Past chats</h3>
+          <div class="ui-settings">
+            <div class="ui-setting" data-find="history">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-history">Keep past chats</label></div>
+                <p class="ui-setting__desc" id="g-history-hint">A chat you clear, or leave for another one, goes to Past chats. They are kept on this PC only: the newest 500, up to 500 MB. If you turn this off, new chats are not kept; the ones already there stay until you delete them.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="g-history" type="checkbox" role="switch" class="ui-switch" aria-describedby="g-history-hint" data-field="chat.keep_history">
+              </div>
+            </div>
+            <div class="ui-setting s-action" data-find="history clear remove">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><span>Delete all past chats</span></div>
+                <p id="chats-count" class="ui-setting__desc" role="status"></p>
+              </div>
+              <div class="ui-setting__control">
+                <button type="button" id="chats-delete" class="ui-btn ui-btn--danger quiet" aria-label="Delete all past chats" disabled>Delete all&hellip;</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section id="panel-actions" class="panel" role="tabpanel" aria-labelledby="tab-actions" hidden>
+        <header class="s-head">
+          <h2 id="head-actions" class="s-heading" tabindex="-1">Quick actions</h2>
+          <p class="s-lead">One-tap prompts for a new chat and the bolt button beside the message box.</p>
+        </header>
+        <section class="s-group quick-actions" aria-label="Quick actions" aria-describedby="qa-hint" data-find="quick actions prompts proof improve summarize translate">
+          <p id="qa-hint" class="s-note">Shown in this order. Open one to change its name or instructions. Keep instructions short for a small model on this PC.</p>
+          <ol id="qa-list" class="qa-list ui-settings" aria-label="Quick actions"></ol>
+          <p class="ui-error" id="err-chat.quick_actions" role="alert"></p>
+          <div class="ui-row">
+            <button type="button" id="qa-add" class="ui-btn">Add action</button>
+            <button type="button" id="qa-restore" class="ui-btn ui-btn--ghost">Restore defaults</button>
+          </div>
+        </section>
+      </section>
+
+      <section id="panel-tools" class="panel" role="tabpanel" aria-labelledby="tab-tools" hidden>
+        <header class="s-head">
+          <h2 id="head-tools" class="s-heading" tabindex="-1">Tools</h2>
+          <p class="s-lead">What the assistant may use, and what leaves this PC when it does. A small model on this PC is only offered the tools marked Local.</p>
+        </header>
+        <section class="s-group" aria-labelledby="h-tools">
+          <h3 id="h-tools" class="s-group-title">Uses the internet</h3>
+          <ul class="ui-settings tool-list" aria-labelledby="h-tools">
+            <li class="ui-setting tool">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="tool-web_search">Web search</label><span class="ui-badge" data-local-tool>Local</span></div>
+                <p class="ui-setting__desc" id="tool-web_search-hint">Your search words go to DuckDuckGo (through the ddgs library).</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="tool-web_search" type="checkbox" role="switch" class="ui-switch" value="web_search" data-tool aria-describedby="tool-web_search-hint">
+              </div>
+            </li>
+            <li class="ui-setting tool">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="tool-news_search">News search</label></div>
+                <p class="ui-setting__desc" id="tool-news_search-hint">Your search words go to DuckDuckGo News (through the ddgs library).</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="tool-news_search" type="checkbox" role="switch" class="ui-switch" value="news_search" data-tool aria-describedby="tool-news_search-hint">
+              </div>
+            </li>
+            <li class="ui-setting tool">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="tool-fetch_url">Fetch a web page</label><span class="ui-badge" data-local-tool>Local</span></div>
+                <p class="ui-setting__desc" id="tool-fetch_url-hint">The page at the web address the assistant asks for is downloaded to this PC.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="tool-fetch_url" type="checkbox" role="switch" class="ui-switch" value="fetch_url" data-tool aria-describedby="tool-fetch_url-hint">
+              </div>
+            </li>
+            <li class="ui-setting tool">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="tool-weather">Weather</label><span class="ui-badge" data-local-tool>Local</span></div>
+                <p class="ui-setting__desc" id="tool-weather-hint">Your location goes to Open-Meteo.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="tool-weather" type="checkbox" role="switch" class="ui-switch" value="weather" data-tool aria-describedby="tool-weather-hint">
+              </div>
+            </li>
+            <li class="ui-setting tool">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="tool-wikipedia">Wikipedia</label></div>
+                <p class="ui-setting__desc" id="tool-wikipedia-hint">The search term goes to Wikipedia.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="tool-wikipedia" type="checkbox" role="switch" class="ui-switch" value="wikipedia" data-tool aria-describedby="tool-wikipedia-hint">
+              </div>
+            </li>
+            <li class="ui-setting tool">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="tool-exchange_rate">Exchange rates</label></div>
+                <p class="ui-setting__desc" id="tool-exchange_rate-hint">Nothing personal: only the currency codes are looked up (frankfurter.dev).</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="tool-exchange_rate" type="checkbox" role="switch" class="ui-switch" value="exchange_rate" data-tool aria-describedby="tool-exchange_rate-hint">
+              </div>
+            </li>
+          </ul>
+        </section>
+        <section class="s-group" aria-labelledby="h-tools-pc">
+          <h3 id="h-tools-pc" class="s-group-title">Stays on this PC</h3>
+          <ul class="ui-settings tool-list" aria-labelledby="h-tools-pc">
+            <li class="ui-setting tool">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="tool-current_datetime">Current date and time</label><span class="ui-badge" data-local-tool>Local</span></div>
+                <p class="ui-setting__desc" id="tool-current_datetime-hint">Nothing leaves this PC.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="tool-current_datetime" type="checkbox" role="switch" class="ui-switch" value="current_datetime" data-tool aria-describedby="tool-current_datetime-hint">
+              </div>
+            </li>
+            <li class="ui-setting tool">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="tool-calculator">Calculator</label><span class="ui-badge" data-local-tool>Local</span></div>
+                <p class="ui-setting__desc" id="tool-calculator-hint">Nothing leaves this PC.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="tool-calculator" type="checkbox" role="switch" class="ui-switch" value="calculator" data-tool aria-describedby="tool-calculator-hint">
+              </div>
+            </li>
+            <li class="ui-setting tool">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="tool-create_document">Create documents</label></div>
+                <p class="ui-setting__desc" id="tool-create_document-hint">Writes a file in Documents\ChatForge on this PC. The files stay there after you clear the chat.</p>
+                <button type="button" id="docs-open" class="ui-btn ui-btn--sm tool-act">Open documents folder</button>
+              </div>
+              <div class="ui-setting__control">
+                <input id="tool-create_document" type="checkbox" role="switch" class="ui-switch" value="create_document" data-tool aria-describedby="tool-create_document-hint">
+              </div>
+            </li>
+          </ul>
+        </section>
+        <p class="ui-error" id="err-tools.enabled" role="alert"></p>
+        <section class="s-group" aria-labelledby="h-places">
+          <h3 id="h-places" class="s-group-title">Weather and places</h3>
+          <div class="ui-settings">
+            <div class="ui-setting" data-find="home city">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-location">Your location</label></div>
+                <p id="g-location-hint" class="ui-setting__desc">For weather and "near me" questions. Leave it empty and the assistant asks.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="g-location" form="general-form" type="text" class="ui-input" maxlength="100" data-field="tools.location" placeholder="e.g. Lisbon, Portugal" autocomplete="off" aria-describedby="g-location-hint err-tools.location">
+                <p class="ui-error" id="err-tools.location" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting" data-find="celsius fahrenheit">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-units">Units</label></div>
+                <p class="ui-setting__desc" id="g-units-hint">For temperatures, wind and rain.</p>
+              </div>
+              <div class="ui-setting__control">
+                <select id="g-units" class="ui-select" data-field="tools.units" aria-describedby="g-units-hint err-tools.units">
+                  <option value="metric">Metric (°C, km/h, mm)</option>
+                  <option value="imperial">Imperial (°F, mph, inches)</option>
+                </select>
+                <p class="ui-error" id="err-tools.units" role="alert"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section id="panel-models" class="panel" role="tabpanel" aria-labelledby="tab-models" hidden>
+        <header class="s-head">
+          <h2 id="head-models" class="s-heading" tabindex="-1">Models</h2>
+          <p class="s-lead">The AI that runs on this PC. Your messages to it stay here.</p>
+        </header>
         <!-- First run: shown while the runtime or every model is missing. -->
         <section id="firstrun" class="ui-card firstrun" aria-labelledby="h-firstrun" hidden>
           <div class="ui-card__header">
-            <h2 id="h-firstrun" class="ui-card__title">Set up the local model</h2>
+            <h3 id="h-firstrun" class="ui-card__title">Set up the local model</h3>
             <p id="fr-progress" class="ui-text-tertiary ui-small card-note ui-num"></p>
           </div>
           <p class="ui-text-secondary ui-small">Three steps, once. Afterwards the assistant runs on this PC, with no account.</p>
@@ -49,7 +417,7 @@
               <div class="step-body">
                 <strong class="step-title">Install the runtime</strong>
                 <p id="fr-text-1" class="ui-text-secondary ui-small"></p>
-                <div class="ui-row"><button type="button" id="fr-install" class="ui-btn ui-btn--sm ui-btn--primary">Install the runtime</button></div>
+                <div class="ui-row"><button type="button" id="fr-install" class="ui-btn ui-btn--primary">Install the runtime</button></div>
               </div>
             </li>
             <li id="fr-step-2" class="step" data-state="todo">
@@ -57,7 +425,7 @@
               <div class="step-body">
                 <strong class="step-title">Download the recommended model</strong>
                 <p id="fr-text-2" class="ui-text-secondary ui-small"></p>
-                <div class="ui-row"><button type="button" id="fr-download" class="ui-btn ui-btn--sm ui-btn--primary">Download recommended model</button></div>
+                <div class="ui-row"><button type="button" id="fr-download" class="ui-btn ui-btn--primary">Download recommended model</button></div>
               </div>
             </li>
             <li id="fr-step-3" class="step" data-state="todo">
@@ -65,34 +433,113 @@
               <div class="step-body">
                 <strong class="step-title">Load it</strong>
                 <p id="fr-text-3" class="ui-text-secondary ui-small"></p>
-                <div class="ui-row"><button type="button" id="fr-load" class="ui-btn ui-btn--sm" disabled>Load the model</button></div>
+                <div class="ui-row"><button type="button" id="fr-load" class="ui-btn" disabled>Load the model</button></div>
               </div>
             </li>
           </ol>
           <p id="fr-msg" class="ui-small" role="status" aria-live="polite"></p>
         </section>
 
-        <section class="ui-card" aria-labelledby="h-installed">
-          <div class="ui-card__header">
-            <h2 id="h-installed" class="ui-card__title">Installed models</h2>
-            <p id="active-note" class="ui-text-tertiary ui-small card-note"></p>
+        <section class="s-group" aria-labelledby="h-installed" data-find="installed models disk usage delete clear compile cache">
+          <div class="s-group-head">
+            <h3 id="h-installed" class="s-group-title">Installed models</h3>
+            <p id="active-note" class="s-note"></p>
           </div>
-          <ul id="model-list" class="model-list" aria-label="Installed models"></ul>
-          <p id="model-empty" class="empty ui-text-secondary" hidden>No models installed yet. Search below and download one.</p>
-
+          <ul id="model-list" class="model-list ui-settings" aria-label="Installed models"></ul>
+          <div id="model-empty" class="ui-empty" hidden>
+            <p class="ui-empty__title">No models yet</p>
+            <p class="ui-empty__desc">Search under Find a model, below, and download one. It then runs on this PC.</p>
+          </div>
           <div id="disk" class="disk" aria-labelledby="h-disk">
-            <h3 id="h-disk" class="h3">Disk usage</h3>
+            <h4 id="h-disk" class="sr-only">Disk usage</h4>
             <div id="disk-bar" class="disk-bar" role="img" aria-label="Disk usage"></div>
             <ul id="disk-legend" class="legend"></ul>
           </div>
         </section>
 
-        <section class="ui-card" aria-labelledby="h-runtime">
-          <h2 id="h-runtime" class="ui-card__title">Local runtime (OpenVINO Model Server)</h2>
-          <dl class="kv" id="runtime-kv">
-            <div><dt>OVMS</dt><dd id="rt-ovms">Checking&hellip;</dd></div>
-            <div><dt>Visual C++ runtime</dt><dd id="rt-vc">Checking&hellip;</dd></div>
-          </dl>
+        <!-- Only on the page while there is a download to show. -->
+        <section id="downloads" class="s-group" aria-labelledby="h-downloads" data-find="downloads" hidden>
+          <div class="s-group-head">
+            <h3 id="h-downloads" class="s-group-title">Downloads</h3>
+            <button type="button" id="dl-clear" class="ui-btn ui-btn--sm ui-btn--ghost" hidden>Clear finished</button>
+          </div>
+          <ul id="download-list" class="dl-list ui-settings" aria-label="Downloads"></ul>
+        </section>
+
+        <section class="s-group" aria-labelledby="h-fallback">
+          <h3 id="h-fallback" class="s-group-title">When the local model fails</h3>
+          <div class="ui-settings">
+            <div class="ui-setting" data-find="fallback backup">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-fallback">Answer with</label></div>
+                <p id="g-fallback-hint" class="ui-setting__desc">If the model cannot load, crashes or takes too long, your message is sent to this provider instead, so it leaves this PC.</p>
+              </div>
+              <div class="ui-setting__control">
+                <select id="g-fallback" class="ui-select" data-field="chat.fallback_provider" aria-describedby="g-fallback-hint g-fallback-warn err-chat.fallback_provider"></select>
+                <p id="g-fallback-warn" class="ui-help warn-text" role="status" hidden></p>
+                <p class="ui-error" id="err-chat.fallback_provider" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting" id="g-fallback-model-row">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-fallback-model">Model</label></div>
+                <p class="ui-setting__desc" id="g-fallback-model-hint">Leave it empty for the provider's default.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="g-fallback-model" form="general-form" type="text" class="ui-input ui-mono" data-field="chat.fallback_model" spellcheck="false" autocomplete="off" placeholder="The provider's default" list="g-fallback-models" aria-describedby="g-fallback-model-hint err-chat.fallback_model">
+                <datalist id="g-fallback-models"></datalist>
+                <p class="ui-error" id="err-chat.fallback_model" role="alert"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="s-group">
+          <details id="local-advanced" class="ui-details s-advanced">
+            <summary>Advanced <span class="s-sum">Device, memory, prompt window</span></summary>
+            <div class="ui-setting" data-find="npu gpu cpu">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="local-device">Device</label></div>
+                <p class="ui-setting__desc" id="local-device-hint">The NPU uses the least power. The model is prepared again the next time it loads.</p>
+              </div>
+              <div class="ui-setting__control">
+                <select id="local-device" class="ui-select" data-field="local.device" aria-describedby="local-device-hint err-local.device">
+                  <option value="NPU">NPU</option>
+                  <option value="GPU">GPU</option>
+                  <option value="CPU">CPU</option>
+                </select>
+                <p class="ui-error" id="err-local.device" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting" data-find="memory ram">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-idle">Unload when idle</label></div>
+                <p id="g-idle-hint" class="ui-setting__desc">Minutes without a message before the model leaves the memory. 0 = never unload.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="g-idle" form="general-form" type="number" class="ui-input narrow ui-num" min="0" max="1440" step="1" data-field="local.idle_unload_minutes" inputmode="numeric" aria-describedby="g-idle-hint err-local.idle_unload_minutes">
+                <p class="ui-error" id="err-local.idle_unload_minutes" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting" data-find="context tokens">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="local-mpl">NPU prompt window</label></div>
+                <p class="ui-setting__desc" id="local-mpl-hint">Tokens, from 1024 to 8192. A larger window remembers more of the chat, uses more memory and takes longer to prepare.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="local-mpl" form="general-form" type="number" class="ui-input narrow ui-num" min="1024" max="8192" step="256" data-field="local.max_prompt_len" inputmode="numeric" aria-describedby="local-mpl-hint err-local.max_prompt_len">
+                <p class="ui-error" id="err-local.max_prompt_len" role="alert"></p>
+              </div>
+            </div>
+          </details>
+          <details id="runtime" class="ui-details s-advanced" data-find="runtime openvino ovms model server visual c++ install check">
+            <summary>Local runtime <span id="rt-sum" class="s-sum">Checking&hellip;</span></summary>
+            <div class="rt-body">
+              <p class="s-note">OpenVINO Model Server (OVMS) is the program that runs the models on this PC.</p>
+              <dl class="kv" id="runtime-kv">
+                <div><dt>OVMS</dt><dd id="rt-ovms">Checking&hellip;</dd></div>
+                <div><dt>Visual C++ runtime</dt><dd id="rt-vc">Checking&hellip;</dd></div>
+              </dl>
           <p id="rt-vc-help" class="ui-callout ui-callout--danger callout-row" hidden>
             The Visual C++ runtime is missing. Download it from Microsoft, run the file, then press Check again.
             <button type="button" id="rt-vc-get" class="ui-btn ui-btn--sm ui-btn--primary">Download from Microsoft</button>
@@ -100,378 +547,219 @@
             <code class="cmd" id="rt-vc-cmd">winget install --id Microsoft.VCRedist.2015+.x64 -e</code>
             <button type="button" id="rt-vc-copy" class="ui-btn ui-btn--sm">Copy command</button>
           </p>
-          <div class="ui-row">
-            <button type="button" id="rt-install" class="ui-btn ui-btn--sm ui-btn--primary">Install OVMS</button>
-            <button type="button" id="rt-recheck" class="ui-btn ui-btn--sm">Check again</button>
-          </div>
-          <p id="rt-msg" class="ui-text-secondary ui-small" role="status" aria-live="polite"></p>
-          <div id="rt-progress" class="ui-stack progress-wrap" hidden>
-            <progress id="rt-bar" class="ui-progress" max="100" value="0" aria-label="OVMS download"></progress>
-            <p id="rt-progress-text" class="ui-text-secondary ui-small ui-num" role="status" aria-live="polite"></p>
-          </div>
-        </section>
-
-        <section class="ui-card" aria-labelledby="h-downloads">
-          <div class="ui-card__header">
-            <h2 id="h-downloads" class="ui-card__title">Downloads</h2>
-            <button type="button" id="dl-clear" class="ui-btn ui-btn--sm ui-btn--ghost card-note" hidden>Clear finished</button>
-          </div>
-          <ul id="download-list" class="dl-list" aria-label="Downloads"></ul>
-          <p id="download-empty" class="empty ui-text-secondary">No downloads in progress.</p>
-        </section>
-
-        <section class="ui-card" aria-labelledby="h-search">
-          <h2 id="h-search" class="ui-card__title">Find models</h2>
-          <form id="search-form" class="search-form" role="search" autocomplete="off">
-            <div class="ui-field grow">
-              <label class="ui-label" for="search-q">Search Hugging Face</label>
-              <input id="search-q" type="search" class="ui-input" placeholder="qwen, llama, phi &hellip;" spellcheck="false">
-            </div>
-            <div class="ui-field">
-              <label class="ui-check" for="search-author"><input id="search-author" type="checkbox" class="ui-checkbox" checked> <span>Only <b id="author-name">OpenVINO</b></span></label>
-            </div>
-            <button type="submit" class="ui-btn ui-btn--sm ui-btn--primary">Search</button>
-          </form>
-          <p id="search-status" class="ui-text-secondary ui-small" role="status" aria-live="polite"></p>
-          <ul id="search-results" class="result-list" aria-label="Search results"></ul>
-        </section>
-      </section>
-
-      <!-- ============================= Providers ============================ -->
-      <section id="panel-providers" class="ui-stack panel" role="tabpanel" aria-labelledby="tab-providers" tabindex="0" hidden>
-        <section class="ui-card" aria-labelledby="h-local">
-          <div class="ui-card__header">
-            <h2 id="h-local" class="ui-card__title">Local</h2>
-            <span class="ui-badge">Built in</span>
-          </div>
-          <div class="grid2">
-            <div class="ui-field">
-              <label class="ui-label" for="local-device">Device</label>
-              <select id="local-device" class="ui-select" data-field="local.device">
-                <option value="NPU">NPU</option>
-                <option value="GPU">GPU</option>
-                <option value="CPU">CPU</option>
-              </select>
-              <p class="ui-error" id="err-local.device" role="alert"></p>
-            </div>
-            <p class="ui-text-secondary ui-small pad-top">The NPU is the most power-efficient choice. Changing the device recompiles the model on its next load.</p>
-          </div>
-          <details class="ui-details">
-            <summary>Advanced</summary>
-            <div class="ui-details__body ui-field">
-              <label class="ui-label" for="local-mpl">NPU prompt window (tokens)</label>
-              <input id="local-mpl" type="number" class="ui-input narrow ui-num" min="1024" max="8192" step="256" data-field="local.max_prompt_len" inputmode="numeric" aria-describedby="local-mpl-hint err-local.max_prompt_len">
-              <p class="ui-help" id="local-mpl-hint">From 1024 to 8192. Reload required: the model recompiles when this changes. Larger windows use more memory and take longer to compile.</p>
-              <p class="ui-error" id="err-local.max_prompt_len" role="alert"></p>
+              <div class="ui-row">
+                <button type="button" id="rt-install" class="ui-btn ui-btn--primary">Install OVMS</button>
+                <button type="button" id="rt-recheck" class="ui-btn">Check again</button>
+              </div>
+              <p id="rt-msg" class="ui-text-secondary ui-small" role="status" aria-live="polite"></p>
+              <div id="rt-progress" class="ui-stack progress-wrap" hidden>
+                <progress id="rt-bar" class="ui-progress" max="100" value="0" aria-label="OVMS download"></progress>
+                <p id="rt-progress-text" class="ui-text-secondary ui-small ui-num" role="status" aria-live="polite"></p>
+              </div>
             </div>
           </details>
-          <p id="local-restart" class="ui-callout ui-callout--warning" role="status" hidden>Reload required: the local model reloads with the new settings the next time it is used.</p>
-          <div class="ui-row">
-            <button type="button" id="local-save" class="ui-btn ui-btn--sm ui-btn--primary">Save</button>
-            <span id="local-msg" class="ui-text-secondary ui-small" role="status" aria-live="polite"></span>
-          </div>
-          <p class="ui-help">Idle unload time is under General.</p>
+          <p id="local-restart" class="ui-callout ui-callout--warning" role="status" hidden>The local model loads again with the new settings the next time it is used.</p>
+        </div>
+
+        <section class="s-group" aria-labelledby="h-search" data-find="find search download hugging face models">
+          <h3 id="h-search" class="s-group-title">Find a model</h3>
+          <form id="search-form" class="search-form" role="search" autocomplete="off">
+            <div class="ui-search grow">
+              <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#search"/></svg>
+              <input id="search-q" type="search" class="ui-input" placeholder="Search Hugging Face" aria-label="Search Hugging Face" spellcheck="false">
+              <button class="ui-search__clear" type="button" aria-label="Clear the search"></button>
+            </div>
+            <button type="submit" class="ui-btn">Search</button>
+            <label class="ui-check" for="search-author"><input id="search-author" type="checkbox" class="ui-checkbox" checked> <span>Only from <b id="author-name">OpenVINO</b>, made for this runtime</span></label>
+          </form>
+          <p id="search-status" class="s-note" role="status" aria-live="polite"></p>
+          <ul id="search-results" class="result-list ui-settings" aria-label="Search results"></ul>
         </section>
+      </section>
 
-        <section class="ui-card" aria-labelledby="h-refresh">
-          <h2 id="h-refresh" class="ui-card__title">Model lists</h2>
-          <p class="ui-text-secondary ui-small">Providers add new models over time. Refreshing reads each provider's current list with its saved key; providers without a key are skipped.</p>
-          <div class="ui-row">
-            <button type="button" id="refresh-all" class="ui-btn ui-btn--sm">Refresh all models</button>
-            <label class="ui-check" for="auto-refresh"><input id="auto-refresh" type="checkbox" role="switch" class="ui-switch"> <span>Refresh automatically once a day</span><span class="ui-switch-state" aria-hidden="true"></span></label>
-          </div>
-          <p id="refresh-msg" class="ui-small" role="status" aria-live="polite"></p>
-        </section>
-
-        <section class="ui-stack cloud" aria-labelledby="h-cloud">
-          <h2 id="h-cloud" class="s-section">Cloud providers</h2>
-          <div id="provider-cards" class="ui-stack cards"></div>
-
-          <section class="ui-card" aria-labelledby="h-add">
-            <h3 id="h-add" class="ui-card__title">Add a custom provider</h3>
-            <p class="ui-text-secondary ui-small">Any OpenAI-compatible endpoint. You add its key in the next step; it is stored in Windows Credential Manager.</p>
+      <section id="panel-providers" class="panel" role="tabpanel" aria-labelledby="tab-providers" hidden>
+        <header class="s-head">
+          <h2 id="head-providers" class="s-heading" tabindex="-1">Providers</h2>
+          <p class="s-lead">Online AI services, or a server of your own. Messages to them leave this PC.</p>
+        </header>
+        <section class="s-group" aria-labelledby="h-cloud">
+          <h3 id="h-cloud" class="s-group-title">Services</h3>
+          <div id="provider-cards" class="svc-list"></div>
+          <details id="add-provider" class="ui-details s-advanced" data-find="add custom provider openai compatible base url address">
+            <summary id="h-add">Add a provider <span class="s-sum">Any OpenAI-compatible service</span></summary>
             <form id="add-form" class="add-form" autocomplete="off" novalidate>
-              <div class="grid2">
-                <div class="ui-field">
-                  <label class="ui-label" for="add-id">Provider id</label>
-                  <input id="add-id" class="ui-input" type="text" spellcheck="false" autocapitalize="none" placeholder="my-provider" aria-describedby="add-id-hint err-add-id">
-                  <p id="add-id-hint" class="ui-help">Lowercase letters, digits and dashes (2 to 32 characters).</p>
-                  <p class="ui-error" id="err-add-id" role="alert"></p>
-                </div>
-                <div class="ui-field">
-                  <label class="ui-label" for="add-name">Display name</label>
-                  <input id="add-name" class="ui-input" type="text" placeholder="My provider">
-                  <p class="ui-error" id="err-add-name" role="alert"></p>
-                </div>
-                <div class="ui-field">
-                  <label class="ui-label" for="add-url">Base URL</label>
-                  <input id="add-url" class="ui-input" type="url" spellcheck="false" placeholder="https://api.example.com/v1">
-                  <p class="ui-error" id="err-add-url" role="alert"></p>
-                </div>
+            <div class="ui-setting">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="add-name">Name</label></div>
+                <p id="add-name-hint" class="ui-setting__desc">What the model menu calls it.</p>
               </div>
-              <div class="ui-field">
-                <label class="ui-label" for="add-models">Models (comma separated; you can also fetch them with Save &amp; test after adding)</label>
-                <input id="add-models" class="ui-input ui-mono" type="text" spellcheck="false" placeholder="model-a, model-b">
+              <div class="ui-setting__control">
+                <input id="add-name" class="ui-input" type="text" placeholder="My provider" aria-describedby="add-name-hint err-add-name">
+                <p class="ui-error" id="err-add-name" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="add-url">Address</label></div>
+                <p id="add-url-hint" class="ui-setting__desc">The base URL its documentation gives. Most end in /v1.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="add-url" class="ui-input ui-mono" type="url" spellcheck="false" placeholder="https://api.example.com/v1" aria-describedby="add-url-hint err-add-url">
+                <p class="ui-error" id="err-add-url" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="add-id">Short id</label></div>
+                <p id="add-id-hint" class="ui-setting__desc">Used in the settings file: 2 to 32 lowercase letters, digits and dashes.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="add-id" class="ui-input ui-mono" type="text" spellcheck="false" autocapitalize="none" placeholder="my-provider" aria-describedby="add-id-hint err-add-id">
+                <p class="ui-error" id="err-add-id" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="add-models">Models (optional)</label></div>
+                <p id="add-models-hint" class="ui-setting__desc">Names with commas between them. Save &amp; test can also fetch them once the provider is added.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="add-models" class="ui-input ui-mono" type="text" spellcheck="false" placeholder="model-a, model-b" aria-describedby="add-models-hint err-add-models">
                 <p class="ui-error" id="err-add-models" role="alert"></p>
               </div>
-              <div class="ui-row">
-                <button type="submit" class="ui-btn ui-btn--sm ui-btn--primary">Add provider</button>
-                <span id="add-msg" class="ui-text-secondary ui-small" role="status" aria-live="polite"></span>
+            </div>
+              <div class="ui-row add-foot">
+                <button type="submit" class="ui-btn ui-btn--primary">Add provider</button>
+                <span class="s-note">Its API key comes next.</span>
               </div>
             </form>
-          </section>
+          </details>
+          <p id="add-msg" class="ui-text-secondary ui-small" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="s-group" aria-labelledby="h-refresh">
+          <h3 id="h-refresh" class="s-group-title">Model lists</h3>
+          <div class="ui-settings">
+            <div class="ui-setting" data-find="update automatic daily">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="auto-refresh">Refresh once a day</label></div>
+                <p class="ui-setting__desc" id="auto-refresh-hint">Reads each provider's current list of models with its saved key.</p>
+              </div>
+              <div class="ui-setting__control">
+                <input id="auto-refresh" type="checkbox" role="switch" class="ui-switch" aria-describedby="auto-refresh-hint">
+              </div>
+            </div>
+            <div class="ui-setting s-action">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><span>Refresh now</span></div>
+                <p id="refresh-msg" class="ui-setting__desc" role="status" aria-live="polite">Providers without a key are skipped.</p>
+              </div>
+              <div class="ui-setting__control">
+                <button type="button" id="refresh-all" class="ui-btn">Refresh all models</button>
+              </div>
+            </div>
+          </div>
         </section>
       </section>
 
-      <!-- ============================== General ============================= -->
-      <!-- ================================ Keys ============================== -->
-      <section id="panel-keys" class="ui-stack panel" role="tabpanel" aria-labelledby="tab-keys" tabindex="0" hidden>
-        <section class="ui-card" aria-labelledby="h-keys">
-          <h2 id="h-keys" class="ui-card__title">API keys</h2>
-          <p class="ui-text-secondary">An API key is like a password that lets ChatForge use your account with an online AI service. The local AI needs none.</p>
-          <p id="keys-where" class="ui-help"></p>
-          <div class="ui-row">
-            <button type="button" id="keys-store" class="ui-btn ui-btn--sm">Open Credential Manager</button>
+      <section id="panel-keys" class="panel" role="tabpanel" aria-labelledby="tab-keys" hidden>
+        <header class="s-head">
+          <h2 id="head-keys" class="s-heading" tabindex="-1">Keys</h2>
+          <p class="s-lead">An API key is like a password that lets ChatForge use your account with an online AI service. The local AI needs none.</p>
+        </header>
+        <section class="s-group" aria-labelledby="h-keys">
+          <h3 id="h-keys" class="s-group-title">Services</h3>
+          <ul id="key-list" class="ui-settings key-list" aria-label="API keys"></ul>
+        </section>
+        <section class="s-group" aria-labelledby="h-keystore">
+          <h3 id="h-keystore" class="s-group-title">Where keys are kept</h3>
+          <div class="ui-settings">
+            <div class="ui-setting s-action" data-find="windows credential manager security">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><span>Key store</span></div>
+                <p id="keys-where" class="ui-setting__desc"></p>
+              </div>
+              <div class="ui-setting__control">
+                <button type="button" id="keys-store" class="ui-btn">Open Credential Manager</button>
+              </div>
+            </div>
           </div>
         </section>
-        <ul id="key-list" class="ui-stack key-list" aria-label="API keys"></ul>
       </section>
 
-      <section id="panel-general" class="ui-stack panel" role="tabpanel" aria-labelledby="tab-general" tabindex="0" hidden>
-        <form id="general-form" class="ui-stack general" autocomplete="off" novalidate>
-
-          <section class="ui-card" aria-labelledby="h-window">
-            <h2 id="h-window" class="ui-card__title">Window and shortcut</h2>
-            <div class="ui-field">
-              <label class="ui-label" for="g-hotkey">Global hotkey</label>
-              <div class="ui-row hotkey-row">
-                <input id="g-hotkey" type="text" class="ui-input ui-mono" data-field="ui.hotkey" spellcheck="false" autocomplete="off" placeholder="Ctrl+Alt+C" aria-describedby="g-hotkey-hint err-ui.hotkey">
-                <button type="button" id="g-hotkey-record" class="ui-btn ui-btn--sm" aria-pressed="false">Record</button>
-                <button type="button" id="g-hotkey-reset" class="ui-btn ui-btn--sm ui-btn--ghost">Reset to Ctrl+Alt+C</button>
-                <button type="button" id="g-hotkey-copilot" class="ui-btn ui-btn--sm ui-btn--ghost" aria-describedby="g-hotkey-copilot-hint">Copilot key</button>
-              </div>
-              <p id="g-hotkey-hint" class="ui-help">Press Record and then the keys you want, or type a combination such as Ctrl+Alt+C. It is registered when you save.</p>
-              <p id="g-hotkey-copilot-hint" class="ui-help">Copilot key: Windows only. Replaces the PowerToys remap.</p>
-              <p class="ui-error" id="err-ui.hotkey" role="alert"></p>
-            </div>
-
-            <div class="ui-field">
-              <span class="ui-label" id="g-theme-label">Theme</span>
-              <div id="g-theme-grid" class="theme-grid" role="radiogroup" aria-labelledby="g-theme-label"></div>
-              <select id="g-theme" class="ui-select" data-ui-theme-picker aria-label="Theme" hidden></select>
-              <p class="ui-help">Applies to both windows immediately.</p>
-            </div>
-
-            <div class="switches">
-              <label class="ui-check" for="g-autostart"><input id="g-autostart" type="checkbox" role="switch" class="ui-switch"> <span>Start at login</span><span class="ui-switch-state" aria-hidden="true"></span></label>
-              <p id="autostart-msg" class="ui-help" role="status" aria-live="polite"></p>
-              <label class="ui-check" for="g-sticky"><input id="g-sticky" type="checkbox" role="switch" class="ui-switch" data-field="ui.sticky"> <span>Sticky popup: stays open until you close it or press the hotkey again</span><span class="ui-switch-state" aria-hidden="true"></span></label>
-              <label class="ui-check" for="g-reply"><input id="g-reply" type="checkbox" role="switch" class="ui-switch" data-field="ui.show_on_reply"> <span>Show the popup when a reply finishes</span><span class="ui-switch-state" aria-hidden="true"></span></label>
-            </div>
-          </section>
-
-          <section class="ui-card" aria-labelledby="h-chat">
-            <h2 id="h-chat" class="ui-card__title">Chat</h2>
-            <div class="grid2">
-              <div class="ui-field">
-                <label class="ui-label" for="g-mpc">Longest message you can type (characters)</label>
-                <input id="g-mpc" type="number" class="ui-input narrow ui-num" min="200" max="4000000" step="100" data-field="chat.max_prompt_chars" inputmode="numeric" aria-describedby="g-mpc-hint err-chat.max_prompt_chars">
-                <p id="g-mpc-hint" class="ui-help">Attached files have their own limit. 200 to 4000000 characters (MiniMax accepts about 1M tokens).</p>
-                <p class="ui-error" id="err-chat.max_prompt_chars" role="alert"></p>
-              </div>
-              <div class="ui-field">
-                <label class="ui-label" for="g-idle">Unload the local model after idle (minutes)</label>
-                <input id="g-idle" type="number" class="ui-input narrow ui-num" min="0" max="1440" step="1" data-field="local.idle_unload_minutes" inputmode="numeric" aria-describedby="g-idle-hint err-local.idle_unload_minutes">
-                <p id="g-idle-hint" class="ui-help">0 = never unload.</p>
-                <p class="ui-error" id="err-local.idle_unload_minutes" role="alert"></p>
-              </div>
-              <div class="ui-field">
-                <label class="ui-label" for="g-reasoning">Show reasoning</label>
-                <select id="g-reasoning" class="ui-select" data-field="chat.show_reasoning">
-                  <option value="collapsed">Collapsed (expand on demand)</option>
-                  <option value="hidden">Hidden</option>
-                </select>
-                <p class="ui-error" id="err-chat.show_reasoning" role="alert"></p>
-              </div>
-            </div>
-            <div class="ui-field">
-              <label class="ui-label" for="g-personality">Personality (system prompt)</label>
-              <textarea id="g-personality" class="ui-textarea" rows="3" maxlength="20000" data-field="chat.system_prompt" spellcheck="true"
-                placeholder="Default: You are ChatForge, a concise desktop assistant. Answer briefly, and work things out step by step when a question needs it."
-                aria-describedby="g-personality-hint err-chat.system_prompt"></textarea>
-              <p id="g-personality-hint" class="ui-help">Who the assistant is and how it sounds, e.g. "You are a friendly, witty assistant who explains things with everyday examples." Leave empty for the default.</p>
-              <p class="ui-error" id="err-chat.system_prompt" role="alert"></p>
-            </div>
-            <div class="ui-field">
-              <label class="ui-label" for="g-instructions">Instructions</label>
-              <textarea id="g-instructions" class="ui-textarea" rows="5" maxlength="20000" data-field="chat.instructions" spellcheck="true"
-                placeholder="What should ChatForge know about you, and how should it respond? For example:&#10;- I'm a teacher in Denver; I use Windows and Excel.&#10;- Use metric units and 24-hour times.&#10;- Keep answers short; use bullet lists for steps.&#10;- When you are not sure, say so instead of guessing."
-                aria-describedby="g-instructions-hint err-chat.instructions"></textarea>
-              <p id="g-instructions-hint" class="ui-help">Standing directions sent with every message: facts about you, preferences, rules. Like "custom instructions" in other assistants.</p>
-              <p class="ui-error" id="err-chat.instructions" role="alert"></p>
-            </div>
-          </section>
-
-          <section class="ui-card" aria-labelledby="h-chats">
-            <h2 id="h-chats" class="ui-card__title">Past chats</h2>
-            <div class="switches">
-              <label class="ui-check" for="g-history"><input id="g-history" type="checkbox" role="switch" class="ui-switch" data-field="chat.keep_history" aria-describedby="g-history-hint"> <span>Keep past chats</span><span class="ui-switch-state" aria-hidden="true"></span></label>
-              <p id="g-history-hint" class="ui-help">A chat you clear, or leave for another one, goes to Past chats in the chat window. They are kept on this PC only: the newest 500, up to 500 MB, and the oldest go first. If you turn this off, new chats are not kept; the ones already there stay until you delete them.</p>
-            </div>
-            <div class="ui-row">
-              <button type="button" id="chats-delete" class="ui-btn ui-btn--sm ui-btn--danger" disabled>Delete all past chats</button>
-              <span id="chats-count" class="ui-text-secondary ui-small" role="status"></span>
-            </div>
-          </section>
-
-          <section class="ui-card quick-actions" aria-labelledby="h-qa" aria-describedby="qa-hint">
-            <h2 id="h-qa" class="ui-card__title">Quick actions</h2>
-            <p id="qa-hint" class="ui-help">One-tap prompts shown in a new chat and under the bolt button next to the message box, in this order. Pick one, paste your text, press Enter. The instructions go to the model with your text; keep them short and explicit for the small local model.</p>
-            <ol id="qa-list" class="qa-list" aria-label="Quick actions"></ol>
-            <div class="ui-row">
-              <button type="button" id="qa-add" class="ui-btn ui-btn--sm">Add action</button>
-              <button type="button" id="qa-restore" class="ui-btn ui-btn--sm">Restore defaults</button>
-            </div>
-            <p class="ui-error" id="err-chat.quick_actions" role="alert"></p>
-          </section>
-
-          <section class="ui-card" aria-labelledby="h-tools">
-            <h2 id="h-tools" class="ui-card__title">Tools the assistant may use</h2>
-            <p class="ui-help">Each line says what leaves this PC when the tool runs. <span class="ui-badge">Local</span> marks the five tools the small local model is offered; cloud and StudioForge models get every tool that is on.</p>
-            <ul class="tool-list">
-              <li class="tool">
-                <label class="ui-check" for="tool-web_search"><input id="tool-web_search" type="checkbox" class="ui-checkbox" value="web_search" data-tool> <span>Web search</span></label><span class="ui-badge" data-local-tool>Local</span>
-                <p class="ui-help">Your search words go to DuckDuckGo (through the ddgs library).</p>
-              </li>
-              <li class="tool">
-                <label class="ui-check" for="tool-news_search"><input id="tool-news_search" type="checkbox" class="ui-checkbox" value="news_search" data-tool> <span>News search</span></label>
-                <p class="ui-help">Your search words go to DuckDuckGo News (through the ddgs library).</p>
-              </li>
-              <li class="tool">
-                <label class="ui-check" for="tool-fetch_url"><input id="tool-fetch_url" type="checkbox" class="ui-checkbox" value="fetch_url" data-tool> <span>Fetch a web page</span></label><span class="ui-badge" data-local-tool>Local</span>
-                <p class="ui-help">The content of the web address the assistant asks for is downloaded to this PC.</p>
-              </li>
-              <li class="tool">
-                <label class="ui-check" for="tool-weather"><input id="tool-weather" type="checkbox" class="ui-checkbox" value="weather" data-tool> <span>Weather</span></label><span class="ui-badge" data-local-tool>Local</span>
-                <p class="ui-help">Your location goes to Open-Meteo.</p>
-              </li>
-              <li class="tool">
-                <label class="ui-check" for="tool-wikipedia"><input id="tool-wikipedia" type="checkbox" class="ui-checkbox" value="wikipedia" data-tool> <span>Wikipedia</span></label>
-                <p class="ui-help">The search term goes to Wikipedia.</p>
-              </li>
-              <li class="tool">
-                <label class="ui-check" for="tool-exchange_rate"><input id="tool-exchange_rate" type="checkbox" class="ui-checkbox" value="exchange_rate" data-tool> <span>Exchange rates</span></label>
-                <p class="ui-help">Nothing personal: only the currency codes are looked up (frankfurter.dev).</p>
-              </li>
-              <li class="tool">
-                <label class="ui-check" for="tool-current_datetime"><input id="tool-current_datetime" type="checkbox" class="ui-checkbox" value="current_datetime" data-tool> <span>Current date and time</span></label><span class="ui-badge" data-local-tool>Local</span>
-                <p class="ui-help">Nothing leaves this PC.</p>
-              </li>
-              <li class="tool">
-                <label class="ui-check" for="tool-calculator"><input id="tool-calculator" type="checkbox" class="ui-checkbox" value="calculator" data-tool> <span>Calculator</span></label><span class="ui-badge" data-local-tool>Local</span>
-                <p class="ui-help">Nothing leaves this PC.</p>
-              </li>
-              <li class="tool">
-                <label class="ui-check" for="tool-create_document"><input id="tool-create_document" type="checkbox" class="ui-checkbox" value="create_document" data-tool> <span>Create documents</span></label>
-                <button type="button" id="docs-open" class="ui-btn ui-btn--sm tool-act">Open documents folder</button>
-                <p class="ui-help">Writes a file in Documents\ChatForge on this PC. Every document it made is in that folder, also after you clear the chat.</p>
-              </li>
-            </ul>
-            <p class="ui-error" id="err-tools.enabled" role="alert"></p>
-            <div class="grid2">
-              <div class="ui-field">
-                <label class="ui-label" for="g-location">Your location</label>
-                <input id="g-location" type="text" class="ui-input" maxlength="100" data-field="tools.location" placeholder="e.g. Lisbon, Portugal" autocomplete="off" aria-describedby="g-location-hint err-tools.location">
-                <p id="g-location-hint" class="ui-help">For weather and "near me" questions. Leave it empty and the assistant asks.</p>
-                <p class="ui-error" id="err-tools.location" role="alert"></p>
-              </div>
-              <div class="ui-field">
-                <label class="ui-label" for="g-units">Units</label>
-                <select id="g-units" class="ui-select" data-field="tools.units">
-                  <option value="metric">Metric (°C, km/h, mm)</option>
-                  <option value="imperial">Imperial (°F, mph, inches)</option>
-                </select>
-                <p class="ui-error" id="err-tools.units" role="alert"></p>
-              </div>
-            </div>
-          </section>
-
-          <section class="ui-card" aria-labelledby="h-fallback">
-            <h2 id="h-fallback" class="ui-card__title">When the local model fails</h2>
-            <p id="g-fallback-hint" class="ui-help">If the NPU model cannot load, crashes or times out, the message is sent again to the provider you pick, for example StudioForge.</p>
-            <p class="ui-text-secondary ui-small">When this happens your message is sent to that provider, so it leaves this PC.</p>
-            <div class="grid2 fallback-grid">
-              <div class="ui-field">
-                <label class="ui-label" for="g-fallback">Answer with</label>
-                <select id="g-fallback" class="ui-select" data-field="chat.fallback_provider" aria-describedby="g-fallback-hint g-fallback-warn"></select>
-                <p class="ui-error" id="err-chat.fallback_provider" role="alert"></p>
-              </div>
-              <div class="ui-field">
-                <label class="ui-label" for="g-fallback-model">Model</label>
-                <input id="g-fallback-model" type="text" class="ui-input ui-mono" data-field="chat.fallback_model" spellcheck="false" autocomplete="off" placeholder="The provider's default" list="g-fallback-models">
-                <datalist id="g-fallback-models"></datalist>
-                <p class="ui-error" id="err-chat.fallback_model" role="alert"></p>
-              </div>
-            </div>
-            <p id="g-fallback-warn" class="ui-help warn-text" role="status" hidden></p>
-          </section>
-
-          <p id="g-restart" class="ui-callout ui-callout--warning" role="status" hidden></p>
-
-          <div class="savebar" id="g-savebar">
-            <span id="g-dirty" class="dirty ui-small" hidden><span class="ui-dot ui-dot--warning" aria-hidden="true"></span> Unsaved changes</span>
-            <span id="g-msg" class="ui-text-secondary ui-small" role="status" aria-live="polite"></span>
-            <span class="ui-spacer"></span>
-            <button type="button" id="g-revert" class="ui-btn ui-btn--sm" disabled>Revert</button>
-            <button type="submit" id="g-save" class="ui-btn ui-btn--sm ui-btn--primary">Save</button>
-          </div>
-        </form>
-
-        <section class="ui-card" aria-labelledby="h-about">
-          <h2 id="h-about" class="ui-card__title">About ChatForge</h2>
-          <p class="ui-text-secondary">Version <span id="about-version" class="ui-num">&hellip;</span></p>
-          <div class="ui-row">
-            <button type="button" id="about-check" class="ui-btn ui-btn--sm">Check for updates</button>
-            <button type="button" id="about-get" class="ui-btn ui-btn--sm ui-btn--primary" hidden>Open the download page</button>
-          </div>
-          <p id="about-msg" class="ui-text-secondary ui-small" role="status" aria-live="polite">Asks github.com, only when you press the button.</p>
-        </section>
-
-        <!-- Add-ons (chatforge.extensions) put their own settings here; empty without any. -->
-        <div id="ext-cards" class="ui-stack" hidden></div>
-      </section>
-
-      <!-- ================================ Logs ============================== -->
-      <section id="panel-logs" class="ui-stack panel panel-logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="0" hidden>
-        <div class="ui-card logs-card">
+      <section id="panel-logs" class="panel" role="tabpanel" aria-labelledby="tab-logs" hidden>
+        <header class="s-head">
+          <h2 id="head-logs" class="s-heading" tabindex="-1">Logs</h2>
+          <p class="s-lead">What ChatForge has been doing, for when something goes wrong.</p>
+        </header>
+        <section class="s-group logs" aria-label="Log" data-find="log lines diagnostics level error debug config folder">
           <div class="logs-bar">
-            <div class="ui-row">
-              <label class="ui-label" for="log-level">Level</label>
-              <select id="log-level" class="ui-select">
-                <option value="DEBUG">Debug</option>
-                <option value="INFO" selected>Info</option>
-                <option value="WARNING">Warning</option>
-                <option value="ERROR">Error</option>
-              </select>
+            <div class="ui-search log-search">
+              <svg class="ui-icon" aria-hidden="true"><use href="/static/ui-theme/icons.svg#search"/></svg>
+              <input id="log-filter" type="search" class="ui-input" placeholder="Filter lines" aria-label="Filter the log" spellcheck="false" autocomplete="off">
+              <button class="ui-search__clear" type="button" aria-label="Clear the filter"></button>
             </div>
-            <div class="ui-row">
-              <label class="ui-label sr-only" for="log-filter">Filter the log</label>
-              <input id="log-filter" type="search" class="ui-input log-filter" placeholder="Filter lines" spellcheck="false" autocomplete="off">
-            </div>
-            <label class="ui-check" for="log-auto"><input id="log-auto" type="checkbox" role="switch" class="ui-switch" checked> <span>Auto-refresh (2 s)</span><span class="ui-switch-state" aria-hidden="true"></span></label>
-          </div>
-          <div class="logs-bar">
-            <button type="button" id="log-refresh" class="ui-btn ui-btn--sm">Refresh</button>
-            <button type="button" id="log-copy" class="ui-btn ui-btn--sm">Copy</button>
-            <button type="button" id="log-diagnostics" class="ui-btn ui-btn--sm">Copy diagnostics</button>
-            <span class="ui-spacer"></span>
-            <button type="button" id="log-open" class="ui-btn ui-btn--sm">Open folder</button>
-            <button type="button" id="log-open-config" class="ui-btn ui-btn--sm">Open config folder</button>
+            <select id="log-level" class="ui-select" aria-label="Level: this and anything more serious">
+              <option value="DEBUG">Debug</option>
+              <option value="INFO" selected>Info</option>
+              <option value="WARNING">Warning</option>
+              <option value="ERROR">Error</option>
+            </select>
+            <label class="ui-check" for="log-auto"><input id="log-auto" type="checkbox" role="switch" class="ui-switch" checked> <span>Live</span></label>
+            <button type="button" id="log-refresh" class="ui-btn ui-btn--ghost">Refresh</button>
           </div>
           <pre id="log-view" class="log-view" tabindex="0" aria-label="Log output (last 500 lines)"></pre>
-          <p id="log-count" class="ui-help ui-num" role="status"></p>
-        </div>
+          <p id="log-count" class="s-note ui-num" role="status"></p>
+        </section>
+        <section class="s-group" aria-labelledby="h-help">
+          <h3 id="h-help" class="s-group-title">Get help</h3>
+          <div class="ui-settings">
+            <div class="ui-setting s-action" data-find="report bug">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><span>Diagnostics</span></div>
+                <p class="ui-setting__desc" id="log-diag-hint">What a problem report needs: versions, settings and recent errors. Keys are left out.</p>
+              </div>
+              <div class="ui-setting__control">
+                <button type="button" id="log-diagnostics" class="ui-btn">Copy diagnostics</button>
+              </div>
+            </div>
+            <div class="ui-setting s-action">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><span>Log</span></div>
+                <p class="ui-setting__desc" id="log-files-hint">The lines shown above, or the files themselves.</p>
+              </div>
+              <div class="ui-setting__control">
+                <button type="button" id="log-copy" class="ui-btn">Copy log</button>
+                <button type="button" id="log-open" class="ui-btn">Open folder</button>
+              </div>
+            </div>
+            <div class="ui-setting s-action">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><span>Settings file</span></div>
+                <p class="ui-setting__desc" id="log-config-hint">config.toml holds everything on these pages except the keys.</p>
+              </div>
+              <div class="ui-setting__control">
+                <button type="button" id="log-open-config" class="ui-btn">Open config folder</button>
+              </div>
+            </div>
+          </div>
+        </section>
       </section>
+
+      <p id="g-restart" class="ui-callout ui-callout--warning" role="status" hidden></p>
+
+      <!-- Text fields on any page above save together from here (their form="general-form");
+           switches and menus save as soon as they change. -->
+      <form id="general-form" autocomplete="off" novalidate>
+        <div class="savebar" id="g-savebar" role="region" aria-label="Unsaved changes" hidden>
+          <div class="savebar-text">
+            <span id="g-dirty" class="dirty" role="status" hidden></span>
+            <span id="g-msg" class="ui-text-secondary ui-small" role="status" aria-live="polite"></span>
+          </div>
+          <button type="button" id="g-revert" class="ui-btn ui-btn--ghost" disabled>Discard changes</button>
+          <button type="submit" id="g-save" class="ui-btn ui-btn--primary">Save changes</button>
+        </div>
+      </form>
     </main>
   </div>
 

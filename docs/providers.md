@@ -11,18 +11,18 @@
 | **DeepSeek** | `api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
 | **Custom** | any OpenAI-compatible endpoint you add in Settings | a saved key | the models you list, or fetch with **Test** |
 
-Each provider card in **Settings > Providers** has the base URL (MiniMax: the region), a model
-picker with a custom-name field, the context window and the longest reply in tokens, the key,
-**Test** (which connects, reports the latency and offers the server's model list) and **Refresh
-models**. The OpenAI and DeepSeek cards link to where you get a key.
+Each provider in **Settings > Providers** opens to its model, its key, **Save & test** (which
+connects, reports the latency and offers the server's model list) and **Refresh models**. Its
+address (MiniMax: the region) is there too, or under *Advanced* with a custom model name, the
+context window and the longest reply in tokens. The OpenAI and DeepSeek cards link to where you get a key.
 
 ### Model lists
 
-Providers add models over time. **Refresh models** on a card, or **Refresh all model lists** at
-the top of the Providers tab, reads each provider's own `GET /models` with its saved key
+Providers add models over time. **Refresh models** on a provider, or **Refresh all models**
+under *Model lists* on the same page, reads each provider's own `GET /models` with its saved key
 (providers that need a key and have none are skipped). Models still offered keep your order, new
 ones are added, ones that are gone are dropped (a default that went becomes the first model), and
-non-chat models (embeddings, speech, images) are left out. *Refresh automatically once a day* is
+non-chat models (embeddings, speech, images) are left out. *Refresh once a day* is
 on by default (`chat.auto_refresh_models`): a minute after ChatForge starts, then every 24 hours.
 
 ### Context windows
@@ -63,7 +63,7 @@ match.
 
 ### Fallback for the local model
 
-Settings > General > *When the local model fails* > **Answer with**: if the NPU model cannot
+Settings > Models > *When the local model fails* > **Answer with**: if the NPU model cannot
 load, crashes or times out, the same message is sent to the provider you pick (StudioForge, say),
 with its default model or the one you name. The popup says "Local model failed. Asking
 StudioForge…", and the reply's footer ends "via StudioForge". The default is *Nothing (show the

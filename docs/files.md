@@ -62,7 +62,7 @@ only its name and a small thumbnail) while the chat on screen needs it, and in `
 
 ### Documents the model saves
 
-With **Create documents** on (Settings > General), a StudioForge or cloud model can save a file
+With **Create documents** on (Settings > Tools), a StudioForge or cloud model can save a file
 for you: ask for "a one-page Word report", "this table as an Excel sheet", "five slides on the
 plan" or "that script as a file". The small local model is not offered this tool. Office files
 are built by ChatForge itself (no Office needed to make them).

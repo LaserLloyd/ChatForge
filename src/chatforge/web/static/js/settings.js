@@ -1,4 +1,9 @@
-// Settings window (PLAN 2 WS8b). Five tabs: Models, Providers, Keys, General, Logs.
+// Settings window (PLAN 2 WS8b): a list of sections beside the open one. On a narrow window the
+// list is a page of its own and a section has a Back button.
+//
+// Saving: a switch or a menu saves as soon as it changes and says "Saved" beside itself
+// (saveLive). The text fields (TEXT_FIELDS and the quick actions) save together from the bar
+// that appears with the first change (#general-form), whichever section they are in.
 //
 // Consumes bridge.js (api.call / on / ready), util.js (el) and the ui-theme runtime.
 // No innerHTML anywhere: all text goes through el() / textContent. API keys are read from
@@ -38,9 +43,12 @@ const S = {
   rtInfo: null,              // runtime_status()
   models: [],
   installedIds: new Set(),
-  tab: 'models',
+  tab: 'general',
   openTab: null,             // the tab to open on, named by whoever opened Settings
-  generalDirty: false,
+  generalDirty: false,       // text fields that differ from what is saved
+  touched: false,            // the user picked a section or searched
+  query: '',                 // the settings search
+  saving: 0,                 // saveLive calls on their way
   searchToken: 0,
   drawerToken: 0,
   confirmDelete: null,
@@ -97,14 +105,6 @@ function shortName(id) { return String(id).split('/').pop(); }
 function fmtDur(s) {
   s = Math.max(0, Math.round(Number(s) || 0));
   return s < 90 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
-}
-
-/** Unsaved edits on the General tab: the marker beside Save, Revert, the leave warning. */
-function setDirty(flag) {
-  S.generalDirty = !!flag;
-  $('g-dirty').hidden = !flag;
-  $('g-revert').disabled = !flag;
-  $('tab-general').dataset.dirty = flag ? 'true' : 'false';
 }
 
 const TOAST_KINDS = { ok: 'success', success: 'success', warn: 'warning', bad: 'danger', danger: 'danger', info: 'info' };
@@ -177,6 +177,17 @@ function btn(text, opts = {}) {
   if (onclick) b.addEventListener('click', onclick);
   return b;
 }
+const SVG = 'http://www.w3.org/2000/svg';
+/** An icon from the bundle's sprite (its `name`). */
+function iconSvg(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'ui-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG, 'use');
+  use.setAttribute('href', `/static/ui-theme/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
 function progressBar(label) {
   // A native <progress>: it has the progressbar role and exposes value/max itself.
   const bar = el('progress', { class: 'ui-progress', max: '100', value: '0', 'aria-label': label });
@@ -210,6 +221,17 @@ function localProviderId() {
 
 // ------------------------------------------------------------------- errors ----
 
+/** Go to the control: open its section, and any fold it is in. A search that hides it ends. */
+function reveal(node) {
+  const panel = node.closest('.panel');
+  if (node.closest('.s-miss')) clearSearch();
+  const onList = isNarrow() && !S.query && document.body.dataset.view !== 'section';
+  if (panel && (panel.hidden || onList)) selectTab(panel.id.slice('panel-'.length));
+  for (let d = node.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+  node.focus();
+  if (!S.query) S.tabScroll[S.tab] = window.scrollY || 0;   // the section settles here, not where it was left
+}
+
 function clearErrors(scope = document) {
   for (const p of scope.querySelectorAll('.ui-error')) p.textContent = '';
   for (const i of scope.querySelectorAll('[aria-invalid]')) i.removeAttribute('aria-invalid');
@@ -229,9 +251,79 @@ function showFieldErrors(errors) {
   return leftover;
 }
 
-// --------------------------------------------------------------------- tabs ----
+// -------------------------------------------------------------- saving at once ----
 
-const TAB_IDS = ['models', 'providers', 'keys', 'general', 'logs'];
+const SAVED_MS = 2000;
+/** "Saved" beside the control, for two seconds. */
+function showSaved(control, text = 'Saved') {
+  const row = control.closest('.ui-setting');
+  if (!row) return;
+  let note = row.querySelector('.saved-note');
+  if (!note) {
+    note = el('span', { class: 'saved-note', role: 'status' });
+    (row.querySelector('.ui-setting__label') || row).append(note);
+  }
+  note.textContent = text;
+  clearTimeout(note.timer);
+  note.timer = setTimeout(() => { note.textContent = ''; }, SAVED_MS);
+}
+/** A save that did not work: say so in the row ('' clears it). */
+function rowError(control, text) {
+  const row = control.closest('.ui-setting');
+  if (!row) return;
+  let line = row.querySelector('.live-error');
+  if (!line) {
+    if (!text) return;
+    line = el('p', { class: 'ui-error live-error', role: 'alert' });
+    row.querySelector('.ui-setting__text').append(line);
+  }
+  line.textContent = text;
+}
+
+let liveQueue = Promise.resolve();
+/** Save a switch or a menu as soon as it changes. One save at a time, in order; when one
+ *  fails, the control goes back to what is saved and its row says why. */
+function saveLive(control, patch) {
+  S.saving += 1;
+  rowError(control, '');
+  const job = liveQueue.then(async () => {
+    const res = await api.call('update_settings', patch);
+    S.saving -= 1;
+    const saved = isOk(res);
+    if (saved) {
+      const merged = { ...S.cfg };
+      for (const [group, values] of Object.entries(patch)) merged[group] = { ...(merged[group] || {}), ...values };
+      S.cfg = { ...merged, ...(res.config || {}) };
+      noteKeyRemoved(res);
+      showSaved(control);
+      noteRestart(res.restart_required);
+    } else {
+      const why = Object.values((res && res.errors) || {});
+      rowError(control, `Not saved. ${why.length ? why.join(' ') : errText(res)}`);
+    }
+    if (!S.saving) { fillLive(); syncDirty(); }
+    return saved;
+  });
+  liveQueue = job.catch(() => {});
+  return job;
+}
+
+/** What a save says needs a restart: the local model by itself, or the whole app. */
+function noteRestart(keys) {
+  const list = keys || [];
+  if (list.some((k) => k.startsWith('local.'))) $('local-restart').hidden = false;
+  const rest = list.filter((k) => !k.startsWith('local.'));
+  if (!rest.length) return;
+  $('g-restart').hidden = false;
+  $('g-restart').textContent = `Restart ChatForge to use the new ${rest.join(', ')}.`;
+}
+
+// ----------------------------------------------------------------- sections ----
+
+// bridge.SETTINGS_TABS names the same ones, so the popup can open Settings on any of them.
+const TAB_IDS = ['general', 'appearance', 'chat', 'actions', 'tools', 'models', 'providers', 'keys', 'logs'];
+/** Narrow window: the list and the section are two pages (settings.css has the same width). */
+const isNarrow = () => !!(window.matchMedia && window.matchMedia('(max-width: 639px)').matches);
 
 /** Show/Hide toggle state of a key field's button (text, label and pressed state). */
 function setEye(eye, show) {
@@ -258,14 +350,26 @@ function restoreScroll(name) {
   try { window.scrollTo(0, y); } catch { /* no layout */ }
 }
 
+/** Read what a section shows from the app. */
+function loadSection(name) {
+  if (name === 'logs') { refreshLogs(); syncLogTimer(); }
+  if (name === 'models') { loadModels().then(() => settleScroll(name)); loadDisk(); refreshRuntime(); refreshFallbackWarning(); }
+  if (name === 'keys') keysPanel.refresh().then(() => { settleScroll(name); searchAgain(); });
+  if (name === 'providers') loadProviders().then(() => { settleScroll(name); searchAgain(); });
+  if (name === 'general') refreshAutostart();
+}
+function settleScroll(name) { if (S.tab === name && !S.query) restoreScroll(name); }
+
 function selectTab(name, focus = false) {
   if (!TAB_IDS.includes(name)) return;
   maskKeyInputs();
+  if (S.query) clearSearch();
   if (name !== S.tab) {
     S.tabScroll[S.tab] = window.scrollY || 0;
     stopHotkeyRecording();
   }
   S.tab = name;
+  document.body.dataset.view = 'section';
   for (const t of TAB_IDS) {
     const tab = $(`tab-${t}`);
     const on_ = t === name;
@@ -275,27 +379,178 @@ function selectTab(name, focus = false) {
     if (on_ && focus) tab.focus({ preventScroll: true });
   }
   restoreScroll(name);
-  if (name === 'logs') { refreshLogs(); syncLogTimer(); } else { syncLogTimer(); }
-  if (name === 'models') { loadModels().then(() => restoreScroll(name)); loadDisk(); refreshRuntime(); }
-  if (name === 'keys') keysPanel.refresh().then(() => restoreScroll(name));
-  if (name === 'providers') loadProviders().then(() => restoreScroll(name));
-  if (name === 'general') { refreshAutostart(); refreshFallbackWarning(); }
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (S.tab === name) restoreScroll(name); });
+  syncLogTimer();
+  loadSection(name);
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => settleScroll(name));
+}
+
+/** Narrow window: from a section back to the list, with the focus on the row it came from. */
+function backToList() {
+  S.tabScroll[S.tab] = window.scrollY || 0;
+  maskKeyInputs();
+  stopHotkeyRecording();
+  document.body.dataset.view = 'list';
+  try { window.scrollTo(0, 0); } catch { /* no layout */ }
+  $(`tab-${S.tab}`).focus({ preventScroll: true });
 }
 
 function initTabs() {
   const list = document.querySelector('[role="tablist"]');
-  for (const t of TAB_IDS) $(`tab-${t}`).addEventListener('click', () => selectTab(t));
+  for (const t of TAB_IDS) {
+    $(`tab-${t}`).addEventListener('click', () => {
+      S.touched = true;
+      selectTab(t);
+      if (isNarrow()) $(`head-${t}`).focus({ preventScroll: true });   // the list is gone from the screen
+    });
+  }
   list.addEventListener('keydown', (e) => {
+    if (isNarrow()) {   // there an arrow moves along the list; Enter opens
+      const at = TAB_IDS.findIndex((t) => document.activeElement === $(`tab-${t}`));
+      const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : -1;
+      if (at >= 0 && TAB_IDS[to]) { e.preventDefault(); $(`tab-${TAB_IDS[to]}`).focus(); }
+      return;
+    }
     const i = TAB_IDS.indexOf(S.tab);
     let n = null;
-    if (e.key === 'ArrowRight') n = (i + 1) % TAB_IDS.length;
-    else if (e.key === 'ArrowLeft') n = (i - 1 + TAB_IDS.length) % TAB_IDS.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') n = (i + 1) % TAB_IDS.length;
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') n = (i - 1 + TAB_IDS.length) % TAB_IDS.length;
     else if (e.key === 'Home') n = 0;
     else if (e.key === 'End') n = TAB_IDS.length - 1;
     if (n == null) return;
     e.preventDefault();
+    S.touched = true;
     selectTab(TAB_IDS[n], true);
+  });
+  $('s-back').addEventListener('click', backToList);
+}
+
+// ------------------------------------------------------------------- search ----
+// Typing in "Search settings" shows every matching row, under its section's heading. A row is
+// a .ui-setting, or anything with data-find (extra words to find it by). A row also matches on
+// its group's and its section's name, so "past chats" shows that whole group.
+
+const FIND = '.ui-setting, [data-find]';
+let foldsBefore = null;    // Map of <details> -> open, as they were before the search
+const foldsFound = new Set();   // the ones this search opened
+
+const words = (text) => String(text || '').toLowerCase().replace(/\s+/g, ' ');
+
+function findUnits(panel) {
+  // The outermost ones only: a group with data-find stands for all that is in it.
+  return [...panel.querySelectorAll(FIND)].filter((n) => !n.parentElement.closest('[data-find]'));
+}
+/** The words a row is found by; `skip` leaves out the rows inside that part of it. */
+function unitText(unit, panel, skip = null) {
+  const group = unit.closest('.s-group');
+  const title = group && group.querySelector('.s-group-title');
+  const parts = unit.matches('.provider-card') ? '.ui-card__title, .ui-setting__label, .ui-setting[data-find]'
+    : unit.matches('.quick-actions') ? '.qa-name'
+      : unit.matches('.ui-setting') ? '.ui-setting__label, .ui-setting__desc, option' : null;
+  const text = parts ? [...unit.querySelectorAll(parts)].filter((n) => !n.closest('.ui-setting[hidden]') && !(skip && n.closest(skip))).map((n) => n.dataset.find || n.textContent).join(' ') : '';
+  return words([unit.dataset.find, text, title && title.textContent, panel.querySelector('.s-heading').textContent].join(' '));
+}
+function openFound(fold) {
+  if (!fold || fold.open) return;
+  fold.open = true;
+  foldsFound.add(fold);
+}
+function closeFound() {
+  for (const d of foldsFound) d.open = false;
+  foldsFound.clear();
+}
+
+function runSearch() {
+  const q = words($('s-search').value).trim();
+  if (!q) { clearSearch(); return; }
+  const first = !S.query;
+  S.query = q;
+  S.touched = true;
+  if (first) {
+    S.tabScroll[S.tab] = document.body.dataset.view === 'section' ? window.scrollY || 0 : 0;
+    foldsBefore = new Map([...document.querySelectorAll('.panel details')].map((d) => [d, d.open]));
+    document.body.dataset.searching = 'true';
+    try { window.scrollTo(0, 0); } catch { /* no layout */ }
+    loadSection('keys');
+    loadSection('providers');
+  }
+  const parts = q.split(' ');
+  const logsShown = !first && !$('panel-logs').hidden;
+  closeFound();
+  let hits = 0;
+  for (const t of TAB_IDS) {
+    const panel = $(`panel-${t}`);
+    let inPanel = 0;
+    const units = findUnits(panel);
+    for (const unit of units) {
+      const found = (skip) => { const hay = unitText(unit, panel, skip); return parts.every((p) => hay.includes(p)); };
+      const hit = found();
+      unit.classList.toggle('s-miss', !hit);
+      if (!hit) continue;
+      inPanel += 1;
+      if (!unit.matches('details')) openFound(unit.parentElement.closest('details'));
+      // A service opens for a word that only its rows have, and its Advanced for one only that has.
+      if (unit.matches('.provider-card') && !found('.ui-setting')) {
+        openFound(unit);
+        if (!found('.svc-adv')) openFound(unit.querySelector('.svc-adv'));
+      }
+    }
+    // A group, or a fold, with nothing left in it goes too.
+    for (const box of panel.querySelectorAll('.s-group, .s-advanced:not([data-find])')) {
+      const own = units.filter((n) => box.contains(n));
+      if (box.matches('[data-find]') || !own.length) continue;
+      box.classList.toggle('s-miss', own.every((n) => n.classList.contains('s-miss')));
+    }
+    panel.hidden = !inPanel;
+    const tab = $(`tab-${t}`);
+    tab.classList.toggle('s-dim', !inPanel);
+    tab.setAttribute('aria-selected', 'false');
+    hits += inPanel;
+  }
+  $('s-none').hidden = hits > 0;
+  $('s-none-text').textContent = `No setting matches “${$('s-search').value.trim()}”. Try another word, for example “theme” or “key”.`;
+  $('s-found').textContent = hits ? `${hits} setting${hits === 1 ? '' : 's'} found` : 'Nothing found';
+  if (!logsShown && !$('panel-logs').hidden) loadSection('logs');
+  syncLogTimer();
+}
+/** Cards that were built while a search is on screen take part in it. */
+function searchAgain() { if (S.query) runSearch(); }
+
+function clearSearch() {
+  $('s-search').value = '';
+  if (!S.query) return;
+  S.query = '';
+  delete document.body.dataset.searching;
+  for (const n of document.querySelectorAll('.s-miss')) n.classList.remove('s-miss');
+  closeFound();
+  for (const [d, open] of foldsBefore || []) d.open = open;
+  foldsBefore = null;
+  $('s-none').hidden = true;
+  $('s-found').textContent = '';
+  for (const t of TAB_IDS) {
+    $(`tab-${t}`).classList.remove('s-dim');
+    $(`tab-${t}`).setAttribute('aria-selected', String(t === S.tab));
+    $(`panel-${t}`).hidden = t !== S.tab;
+  }
+  syncLogTimer();
+  if (document.body.dataset.view === 'section') restoreScroll(S.tab);
+}
+
+function initSearch() {
+  const box = $('s-search');
+  box.addEventListener('input', runSearch);
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && box.value) { e.preventDefault(); clearSearch(); }
+  });
+  // The bundle's script empties the field for its clear button; without it this does.
+  $('s-search-clear').addEventListener('click', () => { clearSearch(); box.focus(); });
+  $('s-none-clear').addEventListener('click', () => { clearSearch(); box.focus(); });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === 'f') {
+      e.preventDefault();
+      if (isNarrow() && document.body.dataset.view === 'section') backToList();
+      box.focus();
+      box.select();
+    }
   });
 }
 
@@ -326,7 +581,10 @@ function renderModels() {
   $('model-empty').hidden = S.models.length > 0;
   const device = (S.cfg && S.cfg.local && S.cfg.local.device) || 'NPU';
   const active = S.selected.model;
-  $('active-note').textContent = active ? `Active model: ${shortName(active)}` : 'No active model';
+  $('active-note').textContent = !S.models.length ? '' : active ? `In use: ${shortName(active)}` : 'None in use';
+  $('model-list').hidden = !S.models.length;
+  // One strong button in the list: on the model in use, else on the recommended one.
+  const lead = S.models.find((m) => m.id === active) || S.models.find((m) => m.catalog && m.catalog.npu === 'recommended') || S.models[0];
   const installed = !S.rtInfo || S.rtInfo.installed !== false;
 
   for (const m of S.models) {
@@ -348,13 +606,13 @@ function renderModels() {
       !m.complete ? chip('Incomplete', 'bad') : null,
     ]);
     const sub = el('div', { class: 'm-sub ui-text-secondary' }, [
-      el('span', { class: 'ui-mono ui-small', text: m.id }),
       el('span', { class: 'ui-num', text: fmtBytes(m.size_bytes) }),
-      el('span', { class: compiled ? 'compiled-yes' : 'ui-text-tertiary', text: compiled ? `Compiled for ${device} ✓` : `Not compiled for ${device} yet` }),
-      el('span', { class: 'ui-text-tertiary', text: fmtAgo(m.last_used_at) }),
+      el('span', { class: compiled ? 'compiled-yes' : '', text: compiled ? `Compiled for ${device} ✓` : `Not compiled for ${device} yet` }),
+      el('span', { text: fmtAgo(m.last_used_at) }),
+      el('span', { class: 'm-id ui-mono', text: m.id }),
     ]);
     const notes = [];
-    if (cat && cat.note) notes.push(el('div', { class: 'm-note ui-text-tertiary', text: cat.note }));
+    if (cat && cat.note) notes.push(el('div', { class: 'm-note ui-text-secondary', text: cat.note }));
     if (!m.complete) {
       notes.push(el('div', { class: 'm-note danger-text', text: `Missing files: ${(m.missing || []).join(', ') || 'unknown'}. Delete it and download again.` }));
     }
@@ -384,7 +642,7 @@ function renderModels() {
         rt === 'loaded'
           ? btn('Unload', { 'data-fk': key('unload'), 'aria-label': `Unload ${name}`, onclick: () => doUnload() })
           : btn(rt === 'loading' ? 'Loading…' : 'Use this model', {
-            cls: 'ui-btn--primary',
+            cls: m === lead ? 'ui-btn--primary' : '',
             'data-fk': key('load'),
             'aria-label': rt === 'loading' ? `Loading ${name}` : `Use ${name}: make it the active model and load it`,
             disabled: blocked ? '' : null,
@@ -392,11 +650,11 @@ function renderModels() {
             onclick: () => doLoad(m.id),
           }),
         btn('Clear cache', { cls: 'ui-btn--ghost', 'data-fk': key('cache'), 'aria-label': `Clear compile cache for ${name}`, disabled: rt === 'loaded' ? '' : null, onclick: () => doClearCache(m.id) }),
-        btn('Delete model', { cls: 'ui-btn--danger', 'data-fk': key('delete'), 'aria-label': `Delete ${name}`, onclick: () => { S.confirmDelete = m.id; renderModels(); focusFk(key('confirm')); } }),
+        btn('Delete model', { cls: 'ui-btn--danger quiet', 'data-fk': key('delete'), 'aria-label': `Delete ${name}`, onclick: () => { S.confirmDelete = m.id; renderModels(); focusFk(key('confirm')); } }),
       ]);
     }
     const side = el('div', { class: 'm-side' }, [actions, why ? el('p', { class: 'm-why ui-small ui-text-secondary', id: whyId, text: why }) : null]);
-    list.append(el('li', { class: 'model-row ui-well', 'data-id': m.id }, [el('div', { class: 'm-main' }, [title, sub, ...notes]), side]));
+    list.append(el('li', { class: 'model-row', 'data-id': m.id }, [el('div', { class: 'm-main' }, [title, sub, ...notes]), side]));
   }
   if (focusKey) focusFk(focusKey);
   paintLoad();
@@ -512,6 +770,10 @@ async function refreshRuntime() {
   $('rt-vc').textContent = vc ? 'Installed' : 'Missing';
   $('rt-vc').className = vc ? 'ok-text' : 'danger-text';
   $('rt-vc-help').hidden = vc;
+  // The fold says how it is, and opens by itself while something is missing.
+  $('rt-sum').textContent = !vc ? 'Visual C++ runtime missing' : installed ? `Installed${res.version ? `, version ${res.version}` : ''}` : 'Not installed';
+  $('rt-sum').classList.toggle('danger-text', !vc);
+  if (!vc || !installed) $('runtime').open = true;
   const b = $('rt-install');
   b.hidden = installed;
   b.disabled = S.installing || !vc;
@@ -690,6 +952,7 @@ function renderFirstRun() {
   $('fr-progress').textContent = `${doneCount} of 3 done`;
   // The first step that is not done is the current one.
   const first = [installed, done.length > 0, ready].findIndex((v) => !v);
+  ['fr-install', 'fr-download', 'fr-load'].forEach((id, i) => $(id).classList.toggle('ui-btn--primary', i === first));   // one strong button
   for (let n = 1; n <= 3; n++) {
     const li = $(`fr-step-${n}`);
     if (li.dataset.state !== 'done' && li.dataset.state !== 'error') {
@@ -772,14 +1035,14 @@ function upsertDownload(d) {
   row.last = d;
   if (row.status !== status) { row.status = status; rebuildDlActions(row, id, d); }
   updateDlRow(row, d);
-  $('download-empty').hidden = dlRows.size > 0;
+  $('downloads').hidden = !dlRows.size;
   syncClearButton();
   renderFirstRun();
 }
 function removeDlRow(id) {
   const row = dlRows.get(id);
   if (row) { row.li.remove(); dlRows.delete(id); }
-  $('download-empty').hidden = dlRows.size > 0;
+  $('downloads').hidden = !dlRows.size;
   syncClearButton();
 }
 function clearFinishedDownloads() {
@@ -794,8 +1057,8 @@ function buildDlRow(id, d) {
     bar,
     actions: el('div', { class: 'dl-actions' }),
   };
-  const li = el('li', { class: 'dl-row ui-well', 'data-id': id }, [
-    el('div', { class: 'dl-top' }, [el('strong', { class: 'ui-mono ui-small', text: d.repo_id }), refs.status]),
+  const li = el('li', { class: 'dl-row', 'data-id': id }, [
+    el('div', { class: 'dl-top' }, [el('strong', { class: 'm-name', text: d.repo_id }), refs.status]),
     bar,
     el('div', { class: 'dl-bottom' }, [refs.text, refs.actions]),
   ]);
@@ -872,6 +1135,7 @@ async function doSearch() {
   if (token !== S.searchToken) return;
   const list = $('search-results');
   clear(list);
+  list.hidden = true;
   if (!isOk(res)) { $('search-status').textContent = errText(res); return; }
   const items = pick(res, 'results');
   const rec = items.find((r) => r.badge === 'recommended');
@@ -880,19 +1144,20 @@ async function doSearch() {
     ? `${items.length} result${items.length === 1 ? '' : 's'}${author ? ` from ${author}` : ''}`
     : 'No matching models. Try another search, or turn off the author filter.';
   for (const r of items) list.append(resultRow(r));
+  list.hidden = !items.length;
 }
 
 function resultRow(r) {
   const installed = S.installedIds.has(r.id);
   const badge = badgeChip(r.badge || 'untested');
-  const meta = [`${fmtNum(r.downloads)} downloads`, `${fmtNum(r.likes)} likes`];
+  const meta = [String(r.id).split('/')[0], `${fmtNum(r.downloads)} downloads`, `${fmtNum(r.likes)} likes`];
   const d = fmtDate(r.last_modified); if (d) meta.push(`updated ${d}`);
   const detailsBtn = btn('Details', { 'data-repo': r.id, 'aria-label': `Details for ${r.id}`, onclick: (e) => openDrawer(r, e.currentTarget) });
-  return el('li', { class: 'result-row ui-well', 'data-id': r.id }, [
+  return el('li', { class: 'result-row', 'data-id': r.id }, [
     el('div', { class: 'm-main' }, [
-      el('div', { class: 'm-title' }, [el('strong', { class: 'ui-mono ui-small', text: r.id }), badge, installed ? installedChip() : null]),
+      el('div', { class: 'm-title' }, [el('strong', { class: 'm-name', text: shortName(r.id) }), badge, installed ? installedChip() : null]),
       el('div', { class: 'm-sub ui-text-secondary', text: meta.join(' · ') }),
-      r.note ? el('div', { class: 'm-note ui-text-tertiary', text: r.note }) : null,
+      r.note ? el('div', { class: 'm-note ui-text-secondary', text: r.note }) : null,
     ]),
     el('div', { class: 'm-actions' }, [detailsBtn]),
   ]);
@@ -1044,9 +1309,7 @@ async function loadProviders(force = false) {
     return;
   }
   await loadSettings();
-  fillLocalCard();
   renderProviderCards();
-  $('auto-refresh').checked = !(S.cfg && S.cfg.chat && S.cfg.chat.auto_refresh_models === false);
 }
 
 /** Pull the saved model lists into the cards that are already on screen. */
@@ -1072,49 +1335,16 @@ function refreshSummary(r) {
 
 async function refreshAllModels() {
   const b = $('refresh-all'); const msg = $('refresh-msg');
-  b.disabled = true; msg.className = 'ui-small ui-text-secondary'; msg.textContent = 'Reading the model lists…';
+  b.disabled = true; msg.className = 'ui-setting__desc'; msg.textContent = 'Reading the model lists…';
   const res = await api.call('refresh_models', null);
   b.disabled = false;
-  if (!isOk(res)) { msg.className = 'ui-small danger-text'; msg.textContent = errText(res); return; }
+  if (!isOk(res)) { msg.className = 'ui-setting__desc danger-text'; msg.textContent = errText(res); return; }
   const results = res.results || {};
   const names = Object.fromEntries((S.views || []).map((v) => [v.id, v.display_name || v.id]));
   const lines = Object.entries(results).map(([id, r]) => `${names[id] || id}: ${refreshSummary(r)}`);
-  msg.className = 'ui-small';
+  msg.className = 'ui-setting__desc';
   msg.textContent = lines.length ? lines.join(' ') : 'No provider has a key yet, so there was nothing to refresh.';
   await syncCards();
-}
-
-function fillLocalCard() {
-  const local = S.views.find((v) => v.kind === 'ovms');
-  if (local && local.display_name) $('h-local').textContent = local.display_name;
-  const l = (S.cfg && S.cfg.local) || {};
-  $('local-device').value = l.device || 'NPU';
-  $('local-mpl').value = l.max_prompt_len != null ? l.max_prompt_len : '';
-}
-
-async function saveLocal() {
-  clearErrors($('panel-providers'));
-  const mpl = Number($('local-mpl').value);
-  if (!Number.isInteger(mpl) || mpl < MPL_MIN || mpl > MPL_MAX) {
-    setError('local.max_prompt_len', `Enter a whole number from ${MPL_MIN} to ${MPL_MAX}.`);
-    $('local-mpl').closest('details').open = true;
-    $('local-mpl').focus();
-    return;
-  }
-  const res = await api.call('update_settings', { local: { device: $('local-device').value, max_prompt_len: mpl } });
-  if (res && res.config) S.cfg = res.config;
-  noteKeyRemoved(res);
-  if (!isOk(res)) {
-    const left = showFieldErrors(res.errors);
-    $('local-msg').textContent = left.length ? left.join('; ') : errText(res);
-    $('local-mpl').closest('details').open = true;
-    return;
-  }
-  const restart = (res.restart_required || []).some((k) => k.startsWith('local.'));
-  $('local-restart').hidden = !restart;
-  $('local-msg').textContent = 'Saved.';
-  fillLocalCard();
-  loadModels();
 }
 
 function keyStatusText(key, envFallback) {
@@ -1130,17 +1360,27 @@ function renderProviderCards() {
   const host = $('provider-cards');
   // Keys typed into a card that is about to be rebuilt are carried over.
   const typed = new Map([...host.querySelectorAll('.provider-card')].map((c) => [c.dataset.id, c.querySelector('input[data-key-input]').value]));
+  const open = new Set([...host.querySelectorAll('.provider-card')].filter((c) => c.open).map((c) => c.dataset.id));
   clear(host); cards.clear();
   for (const v of S.views) {
     if (v.kind === 'ovms') continue;
     const spec = (S.cfg && S.cfg.providers && S.cfg.providers[v.id]) || {};
-    host.append(providerCard(v, spec));
+    const card = providerCard(v, spec);
+    card.open = open.has(v.id);
+    host.append(card);
     const keep = typed.get(v.id);
     if (keep) host.querySelector(`.provider-card[data-id="${cssEsc(v.id)}"] input[data-key-input]`).value = keep;
   }
 }
 
 const clockNow = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** A row of a provider card: name and help on the left, the control (and its error) right. */
+function settingRow(label, help, control, { stack = false, find = null } = {}) {
+  return el('div', { class: `ui-setting${stack ? ' s-stack' : ''}`, 'data-find': find }, [
+    el('div', { class: 'ui-setting__text' }, [el('div', { class: 'ui-setting__label' }, [label]), ...help]),
+    el('div', { class: 'ui-setting__control' }, control),
+  ]);
+}
 /** Per-field error: the message in its own ui-error line, aria-invalid on the input. */
 function fieldFail(input, errEl, message) {
   input.setAttribute('aria-invalid', 'true');
@@ -1168,7 +1408,7 @@ function providerCard(v, spec) {
   const testLine = el('p', { class: 'test-line ui-small', id: `${uid}-test`, role: 'status', 'aria-live': 'polite' });
   const fetched = el('div', { class: 'ui-row', hidden: '' });
 
-  async function saveSpec(patch, okMsg = 'Saved.') {
+  async function saveSpec(patch, okMsg = 'Saved.', control = null) {
     const next = { ...spec, ...patch, id, kind: spec.kind || 'openai' };
     delete next.builtin;
     if (!next.display_name) next.display_name = v.display_name || id;
@@ -1178,6 +1418,8 @@ function providerCard(v, spec) {
     Object.assign(spec, patch);
     if (S.cfg && S.cfg.providers) S.cfg.providers[id] = { ...(S.cfg.providers[id] || {}), ...patch };
     msg.textContent = okMsg; msg.className = 'ui-text-secondary ui-small';
+    if (control) showSaved(control);
+    paintSummary();
     return true;
   }
 
@@ -1186,13 +1428,12 @@ function providerCard(v, spec) {
   const urlInput = el('input', { id: `${uid}-url`, class: 'ui-input ui-mono', type: 'url', spellcheck: 'false', value: spec.base_url || v.base_url || '', 'aria-describedby': `${uid}-url-hint ${uid}-url-warn ${uid}-url-err` });
   const urlErr = el('p', { class: 'ui-error', id: `${uid}-url-err`, role: 'alert' });
   const urlWarn = el('p', { class: 'ui-help warn-text', id: `${uid}-url-warn`, hidden: '' });
-  const urlField = el('div', { class: 'ui-field' }, [
-    el('label', { class: 'ui-label', for: `${uid}-url`, text: 'Base URL' }),
-    urlInput,
-    el('p', { class: 'ui-help', id: `${uid}-url-hint`, text: 'An OpenAI-compatible endpoint, for example https://host/v1' }),
-    urlWarn,
-    urlErr,
-  ]);
+  const urlField = settingRow(
+    el('label', { for: `${uid}-url`, text: 'Address' }),
+    [el('p', { class: 'ui-setting__desc', id: `${uid}-url-hint`, text: 'The base URL of the service. Most end in /v1.' })],
+    [urlInput, urlWarn, urlErr],
+    { find: 'base url' },
+  );
   /** Plain http to a host that is not this computer: the key and messages are not encrypted. */
   const paintUrlWarn = () => {
     let plain = false;
@@ -1207,7 +1448,7 @@ function providerCard(v, spec) {
     try { const u = new URL(val); ok_ = u.protocol === 'https:' || u.protocol === 'http:'; } catch { ok_ = false; }
     if (!ok_) { fieldFail(urlInput, urlErr, 'Enter a full http(s) URL, for example https://host/v1.'); return; }
     fieldOk(urlInput, urlErr);
-    if (val !== (spec.base_url || '')) await saveSpec({ base_url: val });
+    if (val !== (spec.base_url || '')) await saveSpec({ base_url: val }, 'Address saved.', urlInput);
   };
   urlInput.addEventListener('input', () => { fieldOk(urlInput, urlErr); paintUrlWarn(); });
   urlInput.addEventListener('change', applyUrl);
@@ -1223,51 +1464,60 @@ function providerCard(v, spec) {
         if (val !== 'custom') {
           const url = REGION_URLS[val];
           urlInput.value = url;
-          await saveSpec({ region: val, base_url: url }, `Region set to ${label}.`);
+          await saveSpec({ region: val, base_url: url }, `Region set to ${label}.`, input);
         } else {
-          await saveSpec({ region: 'custom' }, 'Enter the custom base URL below.');
+          await saveSpec({ region: 'custom' }, 'Enter the address below.');
           urlInput.focus();
         }
       });
       group.append(el('label', { class: 'seg-opt', for: input.id }, [input, el('span', { text: label })]));
     }
-    regionBlock = el('div', { class: 'ui-field' }, [el('span', { class: 'ui-label', id: `${uid}-region-label`, text: 'Region' }), group]);
+    regionBlock = settingRow(
+      el('span', { id: `${uid}-region-label`, text: 'Region' }),
+      [el('p', { class: 'ui-setting__desc', text: 'Where your account is. A key works in one region only.' })], [group],
+    );
     urlField.hidden = region !== 'custom';
   }
 
   // Model --------------------------------------------------------------------
-  const select = el('select', { id: `${uid}-model`, class: 'ui-select' });
+  const select = el('select', { id: `${uid}-model`, class: 'ui-select', 'aria-describedby': `${uid}-model-hint` });
+  const modelHint = el('p', { class: 'ui-setting__desc', id: `${uid}-model-hint` });
   const CUSTOM = '__custom__';
   const custom = el('input', { id: `${uid}-model-custom`, class: 'ui-input ui-mono', type: 'text', spellcheck: 'false', autocomplete: 'off', placeholder: 'e.g. my-model-name', list: `${uid}-model-list` });
   const dlist = el('datalist', { id: `${uid}-model-list` });
   function fillModels() {
     clear(select); clear(dlist);
     for (const m of models) { select.append(el('option', { value: m, text: m })); dlist.append(el('option', { value: m })); }
-    select.append(el('option', { value: CUSTOM, text: 'Custom (use the field below)' }));
+    select.append(el('option', { value: CUSTOM, text: 'Another model…' }));
     if (models.includes(currentModel)) { select.value = currentModel; custom.value = ''; }
     else if (currentModel) { select.value = CUSTOM; custom.value = currentModel; }
     else select.value = models[0] || CUSTOM;
+    modelHint.textContent = models.length || currentModel
+      ? 'Used when you pick this service. Refresh models reads the current list.'
+      : 'No models yet. Press Refresh models, or type a name under Advanced.';
   }
   fillModels();
   select.addEventListener('change', async () => {
-    if (select.value === CUSTOM) { custom.focus(); return; }
+    if (select.value === CUSTOM) { advanced.open = true; custom.focus(); return; }
     currentModel = select.value; custom.value = '';
-    await saveSpec({ default_model: currentModel }, 'Model saved.');
+    await saveSpec({ default_model: currentModel }, 'Model saved.', select);
   });
+  const customErr = el('p', { class: 'ui-error', id: `${uid}-model-custom-err`, role: 'alert' });
+  custom.addEventListener('input', () => fieldOk(custom, customErr));
   const applyCustom = async () => {
     const val = custom.value.trim();
     if (!val) return;
-    if (val.length > 200 || /\s/.test(val)) { msg.textContent = 'Model names cannot contain spaces.'; msg.className = 'danger-text ui-small'; return; }
+    if (val.length > 200 || /\s/.test(val)) { fieldFail(custom, customErr, 'Model names cannot contain spaces.'); return; }
     currentModel = val;
     const nextModels = models.includes(val) ? models : [...models, val];
-    if (await saveSpec({ default_model: val, models: nextModels }, 'Model saved.')) { models.splice(0, models.length, ...nextModels); fillModels(); }
+    if (await saveSpec({ default_model: val, models: nextModels }, 'Model saved.', custom)) { models.splice(0, models.length, ...nextModels); fillModels(); }
   };
   custom.addEventListener('change', applyCustom);
   custom.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCustom(); } });
 
   // Context window and reply length --------------------------------------------
   const ctxInput = el('input', { id: `${uid}-ctx`, class: 'ui-input narrow', type: 'number', min: '2048', max: '10000000', step: '1024', inputmode: 'numeric', placeholder: 'Auto', value: spec.context_tokens != null ? String(spec.context_tokens) : '' });
-  const ctxHint = el('p', { class: 'ui-help', id: `${uid}-ctx-hint` });
+  const ctxHint = el('p', { class: 'ui-setting__desc', id: `${uid}-ctx-hint` });
   const outInput = el('input', { id: `${uid}-out`, class: 'ui-input narrow ui-num', type: 'number', min: '256', max: '200000', step: '256', inputmode: 'numeric', value: String(spec.max_output_tokens || 2048), 'aria-describedby': `${uid}-out-err` });
   const ctxErr = el('p', { class: 'ui-error', id: `${uid}-ctx-err`, role: 'alert' });
   const outErr = el('p', { class: 'ui-error', id: `${uid}-out-err`, role: 'alert' });
@@ -1291,13 +1541,13 @@ function providerCard(v, spec) {
     const n = raw === '' ? null : Number(raw);
     if (n !== null && (!Number.isInteger(n) || n < 2048 || n > 10000000)) { fieldFail(ctxInput, ctxErr, 'Enter a whole number of tokens from 2048 to 10000000, or leave it empty for Auto.'); return; }
     fieldOk(ctxInput, ctxErr);
-    if (await saveSpec({ context_tokens: n }, n ? `Context window set to ${fmtTokens(n)} tokens.` : 'Context window set to Auto.')) paintCtxHint();
+    if (await saveSpec({ context_tokens: n }, n ? `Context window set to ${fmtTokens(n)} tokens.` : 'Context window set to Auto.', ctxInput)) paintCtxHint();
   });
   outInput.addEventListener('change', async () => {
     const n = Number(outInput.value);
     if (!Number.isInteger(n) || n < 256 || n > 200000) { fieldFail(outInput, outErr, 'Enter a whole number of tokens from 256 to 200000.'); return; }
     fieldOk(outInput, outErr);
-    await saveSpec({ max_output_tokens: n }, `Replies can use up to ${fmtTokens(n)} tokens.`);
+    await saveSpec({ max_output_tokens: n }, `Replies can use up to ${fmtTokens(n)} tokens.`, outInput);
   });
   select.addEventListener('change', paintCtxHint);
 
@@ -1313,12 +1563,27 @@ function providerCard(v, spec) {
     keyInput.type = show ? 'text' : 'password';
     setEye(eye, show);
   });
-  const removeBtn = btn('Remove key', { cls: 'ui-btn--danger', 'aria-label': `Remove key for ${v.display_name || id}` });
+  const removeBtn = btn('Remove key', { cls: 'ui-btn--danger quiet', 'aria-label': `Remove key for ${v.display_name || id}` });
   const setKey = (key) => {
     keyLine.textContent = keyStatusText(key, envName);
     keyLine.dataset.source = (key && key.source) || 'none';
     removeBtn.disabled = !(key && (key.source === 'keyring' || key.env_overrides_saved));
+    removeBtn.hidden = removeBtn.disabled;
+    keyNow = key;
+    paintSummary();
   };
+  // The closed card says what matters: the model it would answer with, and the key.
+  const sumLine = el('span', { class: 'svc-sum' });
+  const sumBadge = el('span', { class: 'ui-badge' });
+  let keyNow = v.key;
+  function paintSummary() {
+    const has = !!keyNow && !!keyNow.source && keyNow.source !== 'none';
+    const optional = !!keyNow && keyNow.required === false;
+    const model = spec.default_model || currentModel;   // the saved one: currentModel may be ahead of it
+    sumLine.textContent = model ? shortName(model) : 'No model chosen';
+    sumBadge.textContent = has ? 'Key saved' : optional ? 'No key needed' : 'No key';
+    sumBadge.className = badgeClass(has ? 'ok' : 'neutral');
+  }
   setKey(v.key);
   cards.set(id, {
     setKey,
@@ -1415,6 +1680,7 @@ function providerCard(v, spec) {
     if (S.cfg && S.cfg.providers) S.cfg.providers[id] = { ...(S.cfg.providers[id] || {}), ...refreshed };
     fillModels();
     paintCtxHint();
+    paintSummary();
     fetched.hidden = true; clear(fetched);
   });
   removeBtn.addEventListener('click', async () => {
@@ -1435,7 +1701,7 @@ function providerCard(v, spec) {
   let removeProvider = null;
   if (!builtin) {
     const holder = el('div', { class: 'ui-row remove-provider' });
-    const askBtn = btn('Remove provider', { cls: 'ui-btn--danger' });
+    const askBtn = btn('Remove provider', { cls: 'ui-btn--danger quiet' });
     const render = (confirm) => {
       clear(holder);
       if (!confirm) { holder.append(askBtn); return; }
@@ -1446,7 +1712,7 @@ function providerCard(v, spec) {
           if (!isOk(res)) { msg.textContent = errText(res); msg.className = 'danger-text ui-small'; render(false); return; }
           toast(`${v.display_name || id} removed.`);
           await loadProviders(true);
-          $('add-id').focus();
+          $('h-add').focus();
         } }),
         btn('Cancel', { onclick: () => { render(false); askBtn.focus(); } }),
       );
@@ -1457,37 +1723,53 @@ function providerCard(v, spec) {
     removeProvider = holder;
   }
 
-  const headTitle = el('h3', { class: 'ui-card__title', id: `${uid}-title`, text: v.display_name || id });
-  return el('section', { class: 'ui-card provider-card', 'data-id': id, 'aria-labelledby': `${uid}-title` }, [
-    el('div', { class: 'ui-card__header' }, [
-      headTitle,
-      el('span', { class: 'ui-badge ui-mono', text: id }),
-      chip(builtin ? 'Built in' : 'Custom', builtin ? 'neutral' : 'accent'),
-    ]),
-    regionBlock,
-    urlField,
-    el('div', { class: 'grid2' }, [
-      el('div', { class: 'ui-field' }, [el('label', { class: 'ui-label', for: `${uid}-model`, text: 'Model' }), select]),
-      el('div', { class: 'ui-field' }, [el('label', { class: 'ui-label', for: `${uid}-model-custom`, text: 'Custom model name' }), custom, dlist]),
-    ]),
-    el('div', { class: 'grid2' }, [
-      el('div', { class: 'ui-field' }, [el('label', { class: 'ui-label', for: `${uid}-ctx`, text: 'Context window (tokens)' }), ctxInput, ctxHint, ctxErr]),
-      el('div', { class: 'ui-field' }, [el('label', { class: 'ui-label', for: `${uid}-out`, text: 'Longest reply (tokens)' }), outInput, outErr]),
-    ]),
-    el('div', { class: 'ui-field' }, [
-      el('label', { class: 'ui-label', for: `${uid}-key`, text: v.key && v.key.required === false ? 'API key (optional)' : 'API key' }),
-      el('div', { class: 'ui-input-group' }, [keyInput, eye]),
+  // Up front: the model and the key. The rest is for the few who need it.
+  const own = !builtin || !v.docs_url || (v.key && v.key.required === false);   // the user's own server: its address matters
+  const advanced = el('details', { class: 's-advanced svc-adv' }, [
+    el('summary', {}, ['Advanced ', el('span', { class: 's-sum', text: own ? 'Limits, model name' : 'Address, limits, model name' })]),
+    hasRegion || own ? null : urlField,
+    settingRow(el('label', { for: `${uid}-model-custom`, text: 'Custom model name' }),
+      [el('p', { class: 'ui-setting__desc', text: 'For a model that is not in the list.' })], [custom, dlist, customErr]),
+    settingRow(el('label', { for: `${uid}-ctx`, text: 'Context window (tokens)' }), [ctxHint], [ctxInput, ctxErr]),
+    settingRow(el('label', { for: `${uid}-out`, text: 'Longest reply (tokens)' }),
+      [el('p', { class: 'ui-setting__desc', text: 'A reply stops here.' })], [outInput, outErr]),
+    settingRow(el('span', { text: 'Name in the settings file' }), [], [el('code', { class: 'ui-mono ui-small', text: id })]),
+  ]);
+  advanced.open = !models.length && !currentModel;   // the only place to type one
+  const keyRow = settingRow(
+    el('label', { for: `${uid}-key`, text: v.key && v.key.required === false ? 'API key (optional)' : 'API key' }),
+    [
       keyLine,
-      v.key_help ? el('p', { class: 'ui-help', text: v.key_help }) : null,
-      v.docs_url ? el('p', { class: 'ui-small' }, [el('a', {
+      v.key_help ? el('p', { class: 'ui-setting__desc', text: v.key_help }) : null,
+      v.docs_url ? el('p', { class: 'ui-setting__desc' }, [el('a', {
         href: v.docs_url, rel: 'noopener noreferrer', text: 'Where do I get a key?',
         onclick: (e) => { e.preventDefault(); api.call('open_external', v.docs_url); },
       })]) : null,
+    ],
+    [
+      el('div', { class: 'ui-input-group' }, [keyInput, eye]),
+      el('div', { class: 'ui-row svc-buttons' }, [saveBtn, testBtn, refreshBtn, removeBtn]),
+      testLine,
+      fetched,
+    ],
+    { stack: true },
+  );
+  return el('details', { class: 'ui-details provider-card', 'data-id': id, 'data-find': 'api key save model' }, [
+    el('summary', {}, [
+      el('span', { class: 'svc-name' }, [
+        el('h4', { class: 'ui-card__title', id: `${uid}-title`, text: v.display_name || id }),
+        sumLine,
+      ]),
+      builtin ? null : chip('Custom', 'accent'),
+      sumBadge,
     ]),
-    el('div', { class: 'ui-row' }, [saveBtn, testBtn, refreshBtn, removeBtn]),
-    testLine,
-    fetched,
+    regionBlock,
+    hasRegion || own ? urlField : null,
+    settingRow(el('label', { for: `${uid}-model`, text: 'Model' }),
+      [modelHint], [select]),
+    keyRow,
     msg,
+    advanced,
     removeProvider,
   ]);
 }
@@ -1501,18 +1783,17 @@ async function refreshKeyStatuses() {
 }
 
 function initProviders() {
-  $('local-save').addEventListener('click', saveLocal);
   $('refresh-all').addEventListener('click', refreshAllModels);
   $('auto-refresh').addEventListener('change', async (e) => {
     const want = e.target.checked;
     const res = await api.call('update_settings', { chat: { auto_refresh_models: want } });
-    if (!isOk(res)) { e.target.checked = !want; $('refresh-msg').className = 'ui-small danger-text'; $('refresh-msg').textContent = errText(res); return; }
+    if (!isOk(res)) { e.target.checked = !want; $('refresh-msg').className = 'ui-setting__desc danger-text'; $('refresh-msg').textContent = errText(res); return; }
     if (res.config) S.cfg = { ...S.cfg, ...res.config };
     noteKeyRemoved(res);
-    $('refresh-msg').className = 'ui-small ui-text-secondary';
+    showSaved(e.target);
+    $('refresh-msg').className = 'ui-setting__desc';
     $('refresh-msg').textContent = want ? 'Model lists will refresh once a day.' : 'Automatic refresh is off.';
   });
-  for (const id of ['local-device', 'local-mpl']) $(id).addEventListener('input', () => { $('local-msg').textContent = ''; });
 
   const form = $('add-form');
   form.addEventListener('submit', async (e) => {
@@ -1538,34 +1819,84 @@ function initProviders() {
     if (!isOk(res)) { $('add-msg').textContent = errText(res); $('add-msg').className = 'danger-text ui-small'; return; }
     form.reset();
     $('add-msg').className = 'ui-text-secondary ui-small';
-    $('add-msg').textContent = `Added ${name}. Enter its key in the new card above, then press Save & test to fetch its models.`;
+    $('add-msg').textContent = `Added ${name}. Enter its key above, then press Save & test to fetch its models.`;
     await loadProviders(true);
     const card = document.querySelector(`.provider-card[data-id="${cssEsc(id)}"]`);
-    if (card) { card.scrollIntoView({ block: 'nearest' }); const k = card.querySelector('input[data-key-input]'); if (k) k.focus(); }
+    $('add-provider').open = false;
+    if (card) { card.open = true; if (card.scrollIntoView) card.scrollIntoView({ block: 'nearest' }); const k = card.querySelector('input[data-key-input]'); if (k) k.focus(); }
   });
 }
 
 // ------------------------------------------------------------------ general ----
 
-function fillGeneral() {
+// The text fields of every section: what each one shows for the saved settings. They save
+// together, from the bar. `flat` ones compare without line breaks and double spaces.
+const TEXT_FIELDS = {
+  'g-hotkey': { saved: (c) => (c.ui && c.ui.hotkey) || '' },
+  'g-idle': { saved: (c) => (c.local && c.local.idle_unload_minutes != null ? c.local.idle_unload_minutes : '') },
+  'local-mpl': { saved: (c) => (c.local && c.local.max_prompt_len != null ? c.local.max_prompt_len : '') },
+  'g-mpc': { saved: (c) => (c.chat && c.chat.max_prompt_chars != null ? c.chat.max_prompt_chars : '') },
+  'g-personality': { saved: (c) => (c.chat && c.chat.system_prompt) || '' },
+  'g-instructions': { saved: (c) => (c.chat && c.chat.instructions) || '' },
+  'g-location': { saved: (c) => (c.tools && c.tools.location) || '', flat: true },
+  'g-fallback-model': { saved: (c) => (c.chat && c.chat.fallback_model) || '' },
+};
+const asSaved = (id) => {
+  const text = String(TEXT_FIELDS[id].saved(S.cfg || {})).replace(/\r\n?/g, '\n');   // as a text box has them
+  return TEXT_FIELDS[id].flat ? text.replace(/\s+/g, ' ').trim() : text.trim();
+};
+const asTyped = (id) => {
+  const text = $(id).value;
+  return (TEXT_FIELDS[id].flat ? text.replace(/\s+/g, ' ') : text).trim();
+};
+const editedFields = () => (S.cfg ? Object.keys(TEXT_FIELDS).filter((id) => !$(id).disabled && asTyped(id) !== asSaved(id)) : []);
+
+/** The text fields from the saved settings; `keep` lists the ones being edited. */
+function fillText(keep = []) {
+  if (!S.cfg) return;
+  for (const [id, f] of Object.entries(TEXT_FIELDS)) if (!keep.includes(id)) $(id).value = f.saved(S.cfg);
+  syncHotkeyReset();
+}
+
+/** The switches and menus, which are always what is saved. */
+function fillLive() {
   const c = S.cfg; if (!c) return;
-  $('g-idle').value = c.local ? c.local.idle_unload_minutes : '';
-  $('g-mpc').value = c.chat ? c.chat.max_prompt_chars : '';
-  $('g-hotkey').value = (c.ui && c.ui.hotkey) || '';
   $('g-reasoning').value = (c.chat && c.chat.show_reasoning) || 'collapsed';
   $('g-sticky').checked = !(c.ui && c.ui.sticky === false);   // on unless turned off
   $('g-reply').checked = !(c.ui && c.ui.show_on_reply === false);   // on unless turned off
   $('g-history').checked = !(c.chat && c.chat.keep_history === false);   // on unless turned off
+  $('auto-refresh').checked = !(c.chat && c.chat.auto_refresh_models === false);
   const enabled = new Set((c.tools && c.tools.enabled) || []);
   for (const cb of document.querySelectorAll('[data-tool]')) cb.checked = enabled.has(cb.value);
-  $('g-personality').value = (c.chat && c.chat.system_prompt) || '';
-  $('g-instructions').value = (c.chat && c.chat.instructions) || '';
-  $('g-location').value = (c.tools && c.tools.location) || '';
   $('g-units').value = (c.tools && c.tools.units) || 'metric';
+  $('local-device').value = (c.local && c.local.device) || 'NPU';
   fillFallback();
-  fillQuickActions();
-  syncHotkeyReset();
-  setDirty(false);
+}
+
+function fillGeneral() {
+  if (!S.cfg) return;
+  fillLive();
+  fillText();
+  fillQuickActions(true);
+  syncDirty();
+}
+
+/** Count what is typed but not saved; the bar is there only while there is something. */
+function syncDirty() {
+  const edited = editedFields();
+  const count = edited.length + (quickActionsEdited() ? 1 : 0);
+  const sections = new Set(edited.map((id) => $(id).closest('.panel').id.slice('panel-'.length)));
+  if (quickActionsEdited()) sections.add('actions');
+  S.generalDirty = count > 0;
+  for (const t of TAB_IDS) {
+    if (sections.has(t)) $(`tab-${t}`).dataset.dirty = 'true'; else delete $(`tab-${t}`).dataset.dirty;
+  }
+  const bar = $('g-savebar');
+  if (!count && bar.contains(document.activeElement)) $(`head-${S.tab}`).focus({ preventScroll: true });   // its button is going away
+  bar.hidden = !count;
+  $('g-dirty').hidden = !count;
+  $('g-dirty').textContent = count ? `Unsaved changes: ${count}` : '';
+  $('g-revert').disabled = !count;
 }
 
 /** The ticked tools, plus any enabled tool this page has no box for. A save replaces
@@ -1589,6 +1920,7 @@ function fillFallbackModels() {
   const spec = ((S.cfg && S.cfg.providers) || {})[$('g-fallback').value];
   for (const m of (spec && spec.models) || []) list.append(el('option', { value: m }));
   $('g-fallback-model').disabled = !$('g-fallback').value;
+  $('g-fallback-model-row').hidden = !$('g-fallback').value;
 }
 
 function fillFallback() {
@@ -1599,7 +1931,6 @@ function fillFallback() {
   for (const [id, p] of remoteProviders()) sel.append(el('option', { value: id, text: p.display_name || id }));
   const want = (c.chat && c.chat.fallback_provider) || '';
   sel.value = [...sel.options].some((o) => o.value === want) ? want : '';
-  $('g-fallback-model').value = (c.chat && c.chat.fallback_model) || '';
   fillFallbackModels();
   refreshFallbackWarning();
 }
@@ -1615,7 +1946,6 @@ function refreshFallbackWarning() {
   warn.textContent = missing ? `No key saved for ${view.display_name || id}. It cannot answer until you add one under Providers.` : '';
 }
 
-// Past chats: the switch is part of Save (chat.keep_history), deleting happens at once.
 async function refreshChats() {
   const res = await api.call('list_chats');
   const total = isOk(res) ? res.total + res.unreadable : 0;
@@ -1650,19 +1980,50 @@ async function refreshAutostart() {
 
 function initGeneral() {
   const form = $('general-form');
-  // The theme and "Start at login" apply as soon as they change; they are not part of Save.
-  $('g-autostart').dataset.nodirty = '';
-  const counts = (e) => !(e.target.closest && e.target.closest('[data-nodirty], #g-theme-grid, #g-theme'));
-  form.addEventListener('input', (e) => { if (counts(e)) { setDirty(true); $('g-msg').textContent = ''; } });
-  form.addEventListener('change', (e) => { if (counts(e)) setDirty(true); });
-  $('g-fallback').addEventListener('change', () => { $('g-fallback-model').value = ''; fillFallbackModels(); refreshFallbackWarning(); });
+  // The text fields are spread over the sections (form="general-form"), so listen above them.
+  const typed = (e) => {
+    const t = e.target;
+    if (!t.id || !(t.id in TEXT_FIELDS || (t.closest && t.closest('#qa-list')))) return;
+    $('g-msg').textContent = '';
+    if (t.id in TEXT_FIELDS && t.dataset.field) setError(t.dataset.field, '');
+    syncDirty();
+  };
+  document.addEventListener('input', typed);
+  document.addEventListener('change', typed);
+
+  // Switches and menus save at once.
+  const live = (id, patch) => $(id).addEventListener('change', (e) => saveLive(e.target, patch(e.target)));
+  live('g-sticky', (t) => ({ ui: { sticky: t.checked } }));
+  live('g-reply', (t) => ({ ui: { show_on_reply: t.checked } }));
+  live('g-reasoning', (t) => ({ chat: { show_reasoning: t.value } }));
+  live('g-units', (t) => ({ tools: { units: t.value } }));
+  for (const cb of document.querySelectorAll('[data-tool]')) cb.addEventListener('change', () => saveLive(cb, { tools: { enabled: enabledTools() } }));
+  $('g-history').addEventListener('change', async (e) => {
+    const keep = e.target.checked;
+    const saved = await saveLive(e.target, { chat: { keep_history: keep } });
+    // Past chats were turned off just now: the chats kept so far are the user's to decide on.
+    if (saved && !keep) offerDeletingChats();
+  });
+  let fallbackPick = 0;
+  $('g-fallback').addEventListener('change', async (e) => {
+    const pick_ = ++fallbackPick;
+    $('g-fallback-model').value = '';   // the old model belongs to the old provider
+    fillFallbackModels();
+    refreshFallbackWarning();
+    const saved = await saveLive(e.target, { chat: { fallback_provider: e.target.value, fallback_model: '' } });
+    if (saved || pick_ !== fallbackPick) return;
+    $('g-fallback-model').value = TEXT_FIELDS['g-fallback-model'].saved(S.cfg);   // the old provider is back, so its model is too
+    syncDirty();
+  });
+  $('local-device').addEventListener('change', async (e) => {
+    if (await saveLive(e.target, { local: { device: e.target.value } })) loadModels();
+  });
+
   $('g-revert').addEventListener('click', () => {
     stopHotkeyRecording();
-    clearErrors(form);
+    clearErrors();
+    $('g-msg').textContent = '';
     fillGeneral();
-    $('g-restart').hidden = true;
-    $('g-msg').className = 'ui-text-secondary ui-small';
-    $('g-msg').textContent = 'Changes reverted.';
   });
   initHotkey();
   initQuickActions();
@@ -1682,50 +2043,57 @@ function initGeneral() {
       return;
     }
     e.target.checked = res.enabled != null ? !!res.enabled : want;
+    showSaved(e.target);
     $('autostart-msg').textContent = e.target.checked ? 'ChatForge will start when you sign in.' : 'ChatForge will not start automatically.';
   });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    clearErrors(form);
+    syncDirty();
+    if (!S.generalDirty) return;   // Enter in a field nothing was changed in
+    clearErrors();
     $('g-msg').textContent = ''; $('g-restart').hidden = true;
-    const idle = Number($('g-idle').value);
-    const mpc = Number($('g-mpc').value);
+    // Only what was changed is checked and saved.
+    const edited = new Set(editedFields());
+    const patch = {};
+    const put = (group, key, value) => { patch[group] = { ...(patch[group] || {}), [key]: value }; };
     let bad = null;
     const fail = (k, m, input) => { setError(k, m); if (!bad) bad = input; };
-    if ($('g-idle').value === '' || !Number.isInteger(idle) || idle < 0 || idle > 1440) fail('local.idle_unload_minutes', 'Enter a whole number of minutes from 0 to 1440.', $('g-idle'));
-    if ($('g-mpc').value === '' || !Number.isInteger(mpc) || mpc < 200 || mpc > 4000000) fail('chat.max_prompt_chars', 'Enter a whole number from 200 to 4000000.', $('g-mpc'));
+    const number = (id, group, key, min, max, message) => {
+      if (!edited.has(id)) return;
+      const n = Number($(id).value);
+      if ($(id).value === '' || !Number.isInteger(n) || n < min || n > max) fail(`${group}.${key}`, message, $(id));
+      else put(group, key, n);
+    };
     const hotkey = $('g-hotkey').value.trim();
     if (!hotkey) fail('ui.hotkey', 'Enter a hotkey, for example Ctrl+Alt+C.', $('g-hotkey'));
-    const location = $('g-location').value.replace(/\s+/g, ' ').trim();
-    if (location.length > 100) fail('tools.location', 'Keep the location under 100 characters.', $('g-location'));
-    const fbModel = $('g-fallback-model').value.trim();
-    if (/\s/.test(fbModel)) fail('chat.fallback_model', 'Model names cannot contain spaces.', $('g-fallback-model'));
-    const quick = collectQuickActions(fail);
-    if (bad) { bad.focus(); return; }
+    if (edited.has('g-personality')) put('chat', 'system_prompt', $('g-personality').value.trim());
+    if (edited.has('g-instructions')) put('chat', 'instructions', $('g-instructions').value.trim());
+    number('g-mpc', 'chat', 'max_prompt_chars', 200, 4000000, 'Enter a whole number from 200 to 4000000.');
+    if (quickActionsEdited()) Object.assign(patch.chat ||= {}, collectQuickActions(fail));
+    if (edited.has('g-location')) {
+      const location = $('g-location').value.replace(/\s+/g, ' ').trim();
+      if (location.length > 100) fail('tools.location', 'Keep the location under 100 characters.', $('g-location'));
+      put('tools', 'location', location);
+    }
+    if (edited.has('g-fallback-model')) {
+      const model = $('g-fallback-model').value.trim();
+      if (/\s/.test(model)) fail('chat.fallback_model', 'Model names cannot contain spaces.', $('g-fallback-model'));
+      put('chat', 'fallback_model', model);
+    }
+    number('g-idle', 'local', 'idle_unload_minutes', 0, 1440, 'Enter a whole number of minutes from 0 to 1440.');
+    number('local-mpl', 'local', 'max_prompt_len', MPL_MIN, MPL_MAX, `Enter a whole number from ${MPL_MIN} to ${MPL_MAX}.`);
+    if (bad) {
+      $('g-msg').className = 'danger-text ui-small';
+      $('g-msg').textContent = 'Not saved. See the message beside the field.';
+      reveal(bad);
+      return;
+    }
 
-    const fallback = $('g-fallback').value;
-    const patch = {
-      local: { idle_unload_minutes: idle },
-      chat: {
-        max_prompt_chars: mpc,
-        show_reasoning: $('g-reasoning').value,
-        system_prompt: $('g-personality').value.trim(),
-        instructions: $('g-instructions').value.trim(),
-        fallback_provider: fallback,
-        fallback_model: fallback ? fbModel : '',
-        keep_history: $('g-history').checked,
-        ...quick,
-      },
-      ui: { sticky: $('g-sticky').checked, show_on_reply: $('g-reply').checked },
-      tools: {
-        enabled: enabledTools(),
-        location,
-        units: $('g-units').value,
-      },
-    };
+    // What is being saved: a field typed in while that runs keeps its newer text.
+    const sent = Object.fromEntries(Object.keys(TEXT_FIELDS).map((id) => [id, $(id).value]));
+    const sentActions = quickActionsShown();
     $('g-save').disabled = true;
-    const kept = !(S.cfg && S.cfg.chat && S.cfg.chat.keep_history === false);
     const prevHotkey = (S.cfg && S.cfg.ui && S.cfg.ui.hotkey) || '';
     // The hotkey first: Windows may refuse it, and that must not be reported as if the
     // other settings had failed. The rest is saved either way.
@@ -1735,45 +2103,49 @@ function initGeneral() {
       if (isOk(hk)) {
         const applied = (hk && hk.hotkey) || hotkey;
         S.cfg = { ...S.cfg, ui: { ...((S.cfg && S.cfg.ui) || {}), hotkey: applied } };
-        $('g-hotkey').value = applied;
+        if ($('g-hotkey').value === sent['g-hotkey']) sent['g-hotkey'] = $('g-hotkey').value = applied;
       } else {
         hotkeyError = typeof hk.error === 'string' ? hk.error : errText(hk);
       }
     }
-    const res = await api.call('update_settings', patch);
+    const res = Object.keys(patch).length ? await api.call('update_settings', patch) : { ok: true };
     const saved = isOk(res);
-    if (res && res.config) S.cfg = { ...S.cfg, ...res.config };
+    if (saved) {
+      const merged = { ...S.cfg };
+      for (const [group, values] of Object.entries(patch)) merged[group] = { ...(merged[group] || {}), ...values };
+      S.cfg = { ...merged, ...(res.config || {}) };
+    }
     noteKeyRemoved(res);
     $('g-save').disabled = false;
     const msg = $('g-msg');
     if (!saved) {
       const left = showFieldErrors(res.errors);
       if (hotkeyError) setError('ui.hotkey', hotkeyError);
+      const first = document.querySelector('.panel [data-field][aria-invalid="true"]');
+      if (first) reveal(first);
+      syncDirty();
       msg.className = 'danger-text ui-small';
-      msg.textContent = `Nothing was saved${hotkey !== prevHotkey && !hotkeyError ? ' except the hotkey' : ''}. ${left.length ? left.join('; ') : (res && res.errors && Object.keys(res.errors).length ? 'See the messages above.' : errText(res))}`;
+      msg.textContent = `Nothing was saved${hotkey !== prevHotkey && !hotkeyError ? ' except the hotkey' : ''}. ${left.length ? left.join('; ') : (res && res.errors && Object.keys(res.errors).length ? 'See the message beside the field.' : errText(res))}`;
       return;
     }
-    // Past chats were turned off just now: the chats kept so far are the user's to decide on.
-    if (kept && !patch.chat.keep_history) offerDeletingChats();
     // Saved: the editor shows the list as the app now has it (new custom ids, edited flags).
-    if (res.quick_actions) { QA.data = res.quick_actions; fillQuickActions(); }
-    if ((res.restart_required || []).length) {
-      $('g-restart').hidden = false;
-      $('g-restart').textContent = `Restart or reload required for: ${res.restart_required.join(', ')}.`;
-    }
+    if (res.quick_actions) QA.data = res.quick_actions;
+    if (quickActionsShown() === sentActions) fillQuickActions(true); else QA.filled = sentActions;
+    fillText(Object.keys(TEXT_FIELDS).filter((id) => $(id).value !== sent[id] || (hotkeyError && id === 'g-hotkey')));
+    if ((res.restart_required || []).some((k) => k.startsWith('local.'))) loadModels();
+    noteRestart(res.restart_required);
+    syncDirty();
     if (hotkeyError) {
       // Everything else is saved; only the hotkey field still differs from the app.
       setError('ui.hotkey', hotkeyError);
-      setDirty(true);
       msg.className = 'warn-text ui-small';
       msg.textContent = `Saved, except the hotkey: ${hotkeyError}`;
       toast(msg.textContent, 'warn');
-      $('g-hotkey').focus();
+      reveal($('g-hotkey'));
       return;
     }
-    setDirty(false);
     msg.className = 'ok-text ui-small';
-    msg.textContent = 'Saved.';
+    msg.textContent = S.generalDirty ? 'Saved, except what you typed since.' : 'Saved.';
     toast('Settings saved', 'ok');
   });
 }
@@ -1826,7 +2198,7 @@ function onRecordKey(e) {
   if (!mods.length && e.key === 'Backspace') {
     input.value = '';
     stopHotkeyRecording();
-    setDirty(true); syncHotkeyReset(); setError('ui.hotkey', '');
+    syncHotkeyReset(); syncDirty(); setError('ui.hotkey', '');
     $('g-hotkey-record').focus();
     return;
   }
@@ -1836,7 +2208,7 @@ function onRecordKey(e) {
     input.value = COPILOT_HOTKEY;
     setError('ui.hotkey', '');
     stopHotkeyRecording();
-    setDirty(true); syncHotkeyReset();
+    syncHotkeyReset(); syncDirty();
     $('g-hotkey-record').focus();
     return;
   }
@@ -1845,7 +2217,7 @@ function onRecordKey(e) {
   input.value = [...mods, key].join('+');
   setError('ui.hotkey', '');
   stopHotkeyRecording();
-  setDirty(true); syncHotkeyReset();
+  syncHotkeyReset(); syncDirty();
   $('g-hotkey-record').focus();
 }
 function initHotkey() {
@@ -1863,13 +2235,13 @@ function initHotkey() {
   $('g-hotkey-copilot').addEventListener('click', () => {
     $('g-hotkey').value = COPILOT_HOTKEY;
     setError('ui.hotkey', '');
-    setDirty(true); syncHotkeyReset();
+    syncHotkeyReset(); syncDirty();
     $('g-hotkey').focus();
   });
   $('g-hotkey-reset').addEventListener('click', () => {
     $('g-hotkey').value = DEFAULT_HOTKEY;
     setError('ui.hotkey', '');
-    setDirty(true); syncHotkeyReset();
+    syncHotkeyReset(); syncDirty();
     $('g-hotkey').focus();
   });
 }
@@ -1881,7 +2253,7 @@ function initHotkey() {
 // stored: chat.quick_actions holds edited built-in ones (by id; empty instructions keep
 // the built-in text) and custom ones, chat.hidden_quick_actions the removed built-in ones.
 
-const QA = { data: null };   // get_settings / update_settings quick_actions: {defaults, items}
+const QA = { data: null, from: null, filled: null };   // data: get_settings / update_settings quick_actions ({defaults, items})
 const QA_MAX = 50;           // config.ChatCfg.quick_actions max_length
 const QA_LABEL_MAX = 40;     // config.QuickActionCfg.label
 const QA_INSTRUCTIONS_MAX = 4000;
@@ -1920,33 +2292,37 @@ function quickActionRow(a, { open = false } = {}) {
   tools.checked = !!a.tools;
   const style = el('input', { type: 'checkbox', class: 'ui-checkbox qa-style', id: `qa-style-${n}` });
   style.checked = !!a.match_style;
-  const up = el('button', { type: 'button', class: 'ui-btn ui-btn--sm ui-btn--ghost ui-btn--icon qa-up', text: '↑' });
-  const down = el('button', { type: 'button', class: 'ui-btn ui-btn--sm ui-btn--ghost ui-btn--icon qa-down', text: '↓' });
-  const remove = btn('Remove', { cls: 'ui-btn--ghost qa-remove' });
-  const preview = el('p', { class: 'qa-preview ui-small ui-text-tertiary', text: previewOf(text.value) });
-  const li = el('li', { class: 'qa-row ui-well', dataset: { id: a.id || '', builtin: a.builtin ? '1' : '0', hint: a.hint || '' } }, [
-    el('div', { class: 'qa-head' }, [
-      el('span', { class: 'qa-move', role: 'group', 'aria-label': 'Move' }, [up, down]),
-      label,
-      labelCount,
-      chip(a.builtin ? 'Built in' : 'Custom', a.builtin ? 'neutral' : 'accent'),
-      remove,
-    ]),
-    preview,
+  const icon = (cls, name) => {
+    const b = el('button', { type: 'button', class: `ui-btn ui-btn--sm ui-btn--ghost ui-btn--icon ${cls}` });
+    b.append(iconSvg(name));
+    return b;
+  };
+  const up = icon('qa-up', 'arrow-up');
+  const down = icon('qa-down', 'arrow-down');
+  const remove = btn('Remove', { cls: 'ui-btn--danger quiet qa-remove' });
+  const title = el('span', { class: 'qa-name' });
+  const preview = el('span', { class: 'qa-preview ui-small', text: previewOf(text.value) });
+  for (const field of [label, text, tools, style]) field.setAttribute('form', 'general-form');
+  const li = el('li', { class: 'qa-row', dataset: { id: a.id || '', builtin: a.builtin ? '1' : '0', hint: a.hint || '' } }, [
     el('details', { class: 'qa-more' }, [
-      el('summary', { text: 'Instructions' }),
-      text,
-      textCount,
-      el('div', { class: 'qa-flags' }, [
-        el('label', { class: 'ui-check', for: tools.id }, [tools, el('span', { text: 'Can look things up on the web' })]),
-        el('label', { class: 'ui-check', for: style.id }, [style, el('span', { text: 'Match the formatting of my text' })]),
+      el('summary', {}, [el('span', { class: 'qa-text' }, [title, preview]), a.builtin ? null : chip('Custom', 'accent')]),
+      el('div', { class: 'qa-body' }, [
+        el('div', { class: 'ui-field qa-head' }, [el('label', { class: 'ui-label', for: label.id, text: 'Name' }), label, labelCount]),
+        el('div', { class: 'ui-field' }, [el('label', { class: 'ui-label', for: text.id, text: 'Instructions' }), text, textCount]),
+        el('div', { class: 'qa-flags' }, [
+          el('label', { class: 'ui-check', for: tools.id }, [tools, el('span', { text: 'Can look things up on the web' })]),
+          el('label', { class: 'ui-check', for: style.id }, [style, el('span', { text: 'Match the formatting of my text' })]),
+          remove,
+        ]),
       ]),
     ]),
+    el('span', { class: 'qa-move', role: 'group', 'aria-label': 'Move' }, [up, down]),
   ]);
   if (open) li.querySelector('details').open = true;
   label.setAttribute('aria-label', 'Quick action name');
   const sync = () => {
     const name = label.value.trim() || 'this action';
+    title.textContent = label.value.trim() || 'New action';
     remove.setAttribute('aria-label', `Remove ${name}`);
     up.setAttribute('aria-label', `Move ${name} up`);
     down.setAttribute('aria-label', `Move ${name} down`);
@@ -1959,7 +2335,7 @@ function quickActionRow(a, { open = false } = {}) {
     const other = dir < 0 ? li.previousElementSibling : li.nextElementSibling;
     if (!other) return;
     if (dir < 0) other.before(li); else other.after(li);
-    setDirty(true);
+    syncDirty();
     syncQuickActionButtons();
     const target = dir < 0 ? up : down;
     (target.disabled ? (dir < 0 ? down : up) : target).focus();
@@ -1969,9 +2345,9 @@ function quickActionRow(a, { open = false } = {}) {
   remove.addEventListener('click', () => {
     const next = li.nextElementSibling || li.previousElementSibling;
     li.remove();
-    setDirty(true);
+    syncDirty();
     syncQuickActionButtons();
-    (next ? next.querySelector('.qa-remove') : $('qa-add')).focus();
+    (next ? next.querySelector('summary') : $('qa-add')).focus();
   });
   return li;
 }
@@ -1980,6 +2356,13 @@ function renderQuickActionRows(items) {
   $('qa-list').replaceChildren(...items.map((a) => quickActionRow(a)));
   syncQuickActionButtons();
 }
+
+/** The editor's rows as one string, to tell an edited list from the one that was filled in. */
+function quickActionsShown() {
+  return JSON.stringify([...$('qa-list').children].map((li) => [li.dataset.id, li.querySelector('.qa-label').value,
+    li.querySelector('.qa-instructions').value, li.querySelector('.qa-tools').checked, li.querySelector('.qa-style').checked]));
+}
+const quickActionsEdited = () => QA.filled != null && quickActionsShown() !== QA.filled;
 
 function syncQuickActionButtons() {
   const rows = [...$('qa-list').children];
@@ -1990,9 +2373,14 @@ function syncQuickActionButtons() {
   });
 }
 
-function fillQuickActions() {
+/** Fill the editor. Without `force` an unchanged list is left alone, so its open row stays open. */
+function fillQuickActions(force = false) {
   if (!QA.data) return;
+  const from = JSON.stringify(QA.data);
+  if (from === QA.from && (!force || !quickActionsEdited())) return;
+  QA.from = from;
   renderQuickActionRows(QA.data.items || []);
+  QA.filled = quickActionsShown();
 }
 
 /** The editor as a settings patch ({quick_actions, hidden_quick_actions}), or the first
@@ -2046,21 +2434,22 @@ function initQuickActions() {
     if ($('qa-list').children.length >= QA_MAX) return;
     const li = quickActionRow({ id: '', label: '', instructions: '', tools: false, match_style: true, builtin: false }, { open: true });
     $('qa-list').append(li);
-    setDirty(true);
+    syncDirty();
     syncQuickActionButtons();
     li.querySelector('.qa-label').focus();
   });
   $('qa-restore').addEventListener('click', async () => {
     const yes = await confirmAction({
       title: 'Restore the built-in quick actions?',
-      message: 'This replaces your edits, order and removed actions with the built-in ones, and drops your custom actions. Nothing is kept until you press Save.',
+      message: 'This replaces your edits, order and removed actions with the built-in ones, and drops your custom actions. Nothing is kept until you press Save changes.',
       confirmLabel: 'Restore defaults', cancelLabel: 'Keep my actions', danger: true,
     });
     if (!yes) return;
     renderQuickActionRows(qaDefaults());
-    setDirty(true);
+    syncDirty();
+    if (!S.generalDirty) { toast('These already are the built-in quick actions.'); return; }
     $('g-msg').className = 'ui-text-secondary ui-small';
-    $('g-msg').textContent = 'The built-in quick actions are back. Press Save to keep them.';
+    $('g-msg').textContent = 'The built-in quick actions are back. Press Save changes to keep them.';
   });
   // A name or instructions being fixed clears its error.
   $('qa-list').addEventListener('input', (e) => {
@@ -2162,7 +2551,7 @@ async function refreshLogs() {
   } finally { logBusy = false; }
 }
 function syncLogTimer() {
-  const want = S.tab === 'logs' && !document.hidden && $('log-auto').checked;
+  const want = !$('panel-logs').hidden && !document.hidden && $('log-auto').checked;
   if (want && !logTimer) logTimer = setInterval(refreshLogs, 2000);
   if (!want && logTimer) { clearInterval(logTimer); logTimer = null; }
 }
@@ -2186,7 +2575,9 @@ function initLogs() {
     toast(ok_ ? 'Diagnostics copied. Keys are left out.' : 'Could not copy. Try again from a window that has focus.', ok_ ? 'ok' : 'bad');
   });
   $('log-copy').addEventListener('click', async () => {
-    const ok_ = await copyText(lastLines.join('\n'));
+    const text = lastLines.join('\n');
+    if (!text.trim()) { toast('Nothing was copied: no log lines are shown.', 'warn'); return; }
+    const ok_ = await copyText(text);
     toast(ok_ ? 'Logs copied to the clipboard.' : 'Could not copy. Select the text and press Ctrl+C.', ok_ ? 'ok' : 'bad');
   });
   document.addEventListener('visibilitychange', () => { syncLogTimer(); if (!document.hidden && S.tab === 'logs') refreshLogs(); });
@@ -2200,6 +2591,8 @@ function initEvents() {
   on('bridge.unavailable', () => {
     $('s-sub').textContent = 'Could not connect to ChatForge. Close this window and open Settings again from the tray; if that does not help, restart ChatForge.';
     $('s-sub').className = 's-sub danger-text';
+    $('s-sub').hidden = false;
+    document.body.dataset.view = 'list';   // a narrow window shows the message there
   });
   on('runtime.status', (e) => {
     const changed = e.state !== S.runtime.state || e.model_id !== S.runtime.model_id;
@@ -2210,7 +2603,7 @@ function initEvents() {
   on('download.progress', onDownloadProgress);
   on('key.status', () => { refreshKeyStatuses(); if (S.tab === 'keys') keysPanel.refresh(); });
   on('chats.changed', () => { refreshChats(); });
-  on('settings.tab', (e) => selectTab(e.tab, true));   // open_settings while this window is open
+  on('settings.tab', (e) => { S.touched = true; selectTab(e.tab, !isNarrow()); });   // open_settings while this window is open
   on('settings.changed', async (e) => {
     const c = e.config || {};
     if (c.ui && c.ui.theme) applyTheme(c.ui.theme);
@@ -2218,14 +2611,17 @@ function initEvents() {
       S.selected = { provider: c.chat.provider || S.selected.provider, model: c.chat.model };
       renderModels();
     }
-    if (!S.generalDirty) { await loadSettings(); fillGeneral(); }
-    else if (c.ui && typeof c.ui.sticky === 'boolean' && S.cfg) {
-      // The popup's pin changed it while other General edits wait: follow it, unless this
-      // box was changed here too, so Save does not switch it back.
-      const shown = !(S.cfg.ui && S.cfg.ui.sticky === false);
-      if ($('g-sticky').checked === shown) $('g-sticky').checked = c.ui.sticky;
-      S.cfg.ui = { ...(S.cfg.ui || {}), sticky: c.ui.sticky };
-    }
+    // Follow it, but never under the user's hands: a field that is being edited stays.
+    // While Save changes is running, all of them are: it fills them in itself.
+    const running = $('g-save').disabled;
+    const edited = running ? Object.keys(TEXT_FIELDS) : editedFields();
+    const before = Object.fromEntries(Object.keys(TEXT_FIELDS).map((id) => [id, $(id).value]));
+    const actionsEdited = running || quickActionsEdited();
+    await loadSettings();
+    if (!S.saving) fillLive();
+    fillText(Object.keys(TEXT_FIELDS).filter((id) => edited.includes(id) || $(id).value !== before[id]));
+    if (!actionsEdited && !quickActionsEdited()) fillQuickActions();
+    syncDirty();
   });
 }
 
@@ -2243,14 +2639,15 @@ function initKeys() {
 async function init() {
   initKeys();
   initContextMenu({ api, toast, copyText });
-  initTabs(); initModels(); initProviders(); initGeneral(); initLogs(); initTheme(); initEvents();
+  initTabs(); initSearch(); initModels(); initProviders(); initGeneral(); initLogs(); initTheme(); initEvents();
   await ready();
   if (window.pywebview && window.pywebview.__mock) {
     $('s-sub').textContent = 'Development mock: no Python backend is connected.';
     try { await import('./settings-mock-ext.js'); } catch { /* the extension is optional */ }
   } else {
-    $('s-sub').textContent = 'Changes are saved to config.toml.';
-    $('s-sub').className = 's-sub ui-text-tertiary';
+    $('s-sub').textContent = '';
+    $('s-sub').className = 's-sub';
+    $('s-sub').hidden = true;
   }
 
   const [st] = await Promise.all([api.call('get_state'), loadSettings()]);
@@ -2262,10 +2659,11 @@ async function init() {
   }
   $('author-name').textContent = authorName();
   const wanted = S.openTab || location.hash.slice(1);
-  if (wanted && wanted !== S.tab) selectTab(wanted);
   fillGeneral();
-  fillLocalCard();
+  if (TAB_IDS.includes(wanted)) { S.touched = true; selectTab(wanted); }
   await Promise.all([loadModels(), loadDisk(), refreshRuntime(), refreshAutostart(), refreshChats(), refreshDownloads()]);
+  // Nothing asked for, and no model yet: start where the set-up steps are.
+  if (!S.touched && !$('firstrun').hidden) selectTab('models');
   renderExtensions(api, $('ext-cards')).catch(() => { /* add-ons are optional */ });
   doSearch();
   // Typed keys are wiped when the window goes away (not on a cancelled leave).

@@ -58,7 +58,7 @@ export function createKeysPanel({ list, where, api, confirm, toast }) {
     const id = row.provider_id;
     const uid = `key-${id}`;
     const badge = el('span', { class: 'ui-badge' });
-    const status = el('p', { class: 'ui-text-secondary ui-small', id: `${uid}-status` });
+    const status = el('p', { class: 'ui-setting__desc key-state', id: `${uid}-status` });
     const env = el('p', { class: 'ui-callout ui-callout--info ui-small' });
     const result = el('p', { class: 'ui-small key-result', role: 'status', 'aria-live': 'polite' });
     const say = (text, tone = '') => { result.textContent = text; result.className = `ui-small key-result ${tone}`; };
@@ -67,9 +67,9 @@ export function createKeysPanel({ list, where, api, confirm, toast }) {
       b.addEventListener('click', fn);
       return b;
     };
-    const setBtn = button('Set key', 'ui-btn--primary', () => open(editor.hidden));
-    const testBtn = button('Test', '', test);
-    const removeBtn = button('Remove', 'ui-btn--danger', remove);
+    const setBtn = button('Set key', '', () => open(editor.hidden));
+    const testBtn = button('Test', 'ui-btn--ghost', test);
+    const removeBtn = button('Remove', 'ui-btn--danger quiet', remove);
 
     const input = el('input', {
       id: `${uid}-input`, class: 'ui-input ui-mono', type: 'password', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none',
@@ -86,12 +86,12 @@ export function createKeysPanel({ list, where, api, confirm, toast }) {
     const guide = guideFor(row);
     const site = keySite(row);
     const save = button('Save and test', 'ui-btn--primary', submit);
-    const cancel = button('Cancel', '', () => { open(false); setBtn.focus(); });
+    const cancel = button('Cancel', 'ui-btn--ghost', () => { open(false); setBtn.focus(); });
     const get = site ? button(`Open ${siteName(site)}`, '', async () => {
       const res = await api.call('open_external', site);
       if (res && res.ok === false) say(failed(res), 'danger-text');
     }) : null;
-    const editor = el('div', { class: 'ui-well key-editor' }, [
+    const editor = el('div', { class: 'key-editor' }, [
       stepsList(guide, 'key-steps ui-small'),
       guide.note ? el('p', { class: 'ui-help', text: guide.note }) : null,
       el('label', { class: 'ui-label', for: `${uid}-input`, text: `API key for ${row.name}` }),
@@ -104,14 +104,14 @@ export function createKeysPanel({ list, where, api, confirm, toast }) {
       if (e.key === 'Escape') { e.preventDefault(); open(false); setBtn.focus(); }
     });
 
-    const node = el('li', { class: 'ui-card key-row', dataset: { provider: id }, 'aria-labelledby': `${uid}-name` }, [
-      el('div', { class: 'ui-card__header' }, [
-        el('div', {}, [el('h3', { class: 'ui-card__title', id: `${uid}-name`, text: row.name }), el('p', { class: 'ui-text-secondary ui-small', text: row.purpose })]),
-        badge,
+    const node = el('li', { class: 'ui-setting key-row s-action', dataset: { provider: id, find: `api key ${row.name}` }, 'aria-labelledby': `${uid}-name` }, [
+      el('div', { class: 'ui-setting__text' }, [
+        el('div', { class: 'ui-setting__label' }, [el('h4', { class: 'key-name', id: `${uid}-name`, text: row.name }), badge]),
+        el('p', { class: 'ui-setting__desc', text: row.purpose }),
+        status,
       ]),
-      status, env, editor,
-      el('div', { class: 'ui-row' }, [setBtn, testBtn, removeBtn]),
-      result,
+      el('div', { class: 'ui-setting__control' }, [setBtn, testBtn, removeBtn]),
+      env, editor, result,
     ]);
 
     function open(show) {
@@ -165,12 +165,13 @@ export function createKeysPanel({ list, where, api, confirm, toast }) {
       badge.textContent = text;
       badge.className = `ui-badge${variant ? ` ui-badge--${variant}` : ''}`;
       status.textContent = `${statusText(row)}${row.in_use ? ' Your chat uses this service now.' : ''}`;
+      status.classList.toggle('sr-only', !has && key.required !== false && !row.in_use);   // the badge says it
       env.hidden = key.source !== 'env';
       env.textContent = key.source === 'env' ? `This key comes from the environment variable ${key.env_name}, which goes before a key saved here. Change or remove it in Windows' environment variables, then restart ChatForge.` : '';
       setBtn.textContent = has ? 'Replace key' : 'Set key';
       setBtn.setAttribute('aria-label', `${setBtn.textContent}: ${row.name}`);
-      setBtn.className = `ui-btn ui-btn--sm ${has || key.required === false ? '' : 'ui-btn--primary'}`;
       testBtn.disabled = !has && key.required !== false;
+      testBtn.hidden = testBtn.disabled;
       removeBtn.hidden = !(key.source === 'keyring' || key.env_overrides_saved);
     }
     open(false);

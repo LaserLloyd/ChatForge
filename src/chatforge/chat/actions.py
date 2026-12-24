@@ -16,7 +16,7 @@ the model to mirror the original's form and style. Because a small model often i
 (:func:`match_style`): emojis, quotes, dashes, ellipses, bullet glyphs, trailing whitespace,
 a single line's final period, and for "Proof this" Markdown the original did not have.
 
-Users customise the list in Settings → General (config ``chat.quick_actions`` and
+Users customise the list in Settings → Quick actions (config ``chat.quick_actions`` and
 ``chat.hidden_quick_actions``, see :func:`effective`).
 """
 
@@ -330,7 +330,7 @@ def views(cfg: Any) -> list[dict[str, Any]]:
 
 
 def editor_view(cfg: Any) -> dict[str, Any]:
-    """For Settings → General: ``{defaults: [...], items: [...]}``, each entry ``{id, label,
+    """For Settings → Quick actions: ``{defaults: [...], items: [...]}``, each entry ``{id, label,
     hint, instructions, tools, match_style, builtin}``."""
     return {
         "defaults": [a.full() for a in DEFAULT_ACTIONS],

@@ -28,7 +28,7 @@ Chat settings, saved keys and models automatically.
 | Intel NPU driver | Windows Update or <https://www.intel.com/content/www/us/en/download/794734/>; Device Manager shows "Intel(R) AI Boost" under Neural processors | the doctor |
 
 Without an NPU the app still works: it notices, runs the model on the CPU (slower) and says so; you can also set the
-device yourself in Settings > Providers > Local (`local.device`), or use StudioForge or a cloud provider only.
+device yourself in Settings > Models > Advanced (`local.device`), or use StudioForge or a cloud provider only.
 
 ## 2. Get the code and the Python environment
 

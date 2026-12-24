@@ -10,7 +10,7 @@ A review of installing, the first run and everyday use; the findings are in
 
 ### Added
 - **Past chats**, beside Clear chat (`Ctrl+H`): search, open and continue, rename, save as a file, delete. Kept on this PC
-  only, the newest 500 (up to 500 MB). Turn it off or delete them all in Settings > General.
+  only, the newest 500 (up to 500 MB). Turn it off or delete them all in Settings > Chat.
 - **Settings > Keys**: every API key in one place, with what it is for, whether it works, its last four characters, last
   tested and last used; Set, Replace, Test, Remove. **Use an API key** on the first-run card explains what a key is and
   how to get one.
@@ -18,7 +18,8 @@ A review of installing, the first run and everyday use; the findings are in
 - The empty chat offers examples that suit the model in use, and says which hotkey opens ChatForge and where it waits.
 - `Install ChatForge.bat --autostart`.
 - Settings > General > **About ChatForge**: the version and **Check for updates** (asks github.com only when pressed).
-- **Open documents folder** in Settings > General.
+- **Open documents folder** in Settings > Tools.
+- **Search settings** (`Ctrl+F` in the Settings window): finds a setting by name or by what it does, in every section.
 - `chatforge keys list|set|test|remove`: the API keys from a terminal, never shown and never taken from the command line.
 - **Set up local AI**, **Change key** and **Clear chat, keep my message** on the error row, when they are the way out.
 - `Install ChatForge.bat --help`; a mistyped option stops instead of being ignored.
@@ -40,11 +41,25 @@ A review of installing, the first run and everyday use; the findings are in
 - Downloads, providers and tools work where antivirus programs or work networks inspect HTTPS.
 - **Edit** after a failed message deleted the previous question and answer; **Clear chat** then **Undo** lost a partial reply.
 - Web search words, keys the app had not loaded itself and the Windows user name were written to the log.
+- When a reply finished, its last line could end up just below the edge; the view now stays at the end if it was there.
+- The Copy and Wrap words over a code block were too faint in the Purple theme.
 - Error messages for the set-up, downloads and providers are plain sentences with a next step.
 - Installing from a git worktree copied its `.git` file, which names the developer's repository folder, into the
   installed app. Neither a `.git` folder nor file is copied now, and running the installer again removes one left behind.
 
 ### Changed
+- **Settings** is a list of sections with one open at a time: General, Appearance, Chat, Quick actions, Tools, Models,
+  Providers, Keys, Logs. The old General tab is split over the first five; the local model's device, idle unload, prompt
+  window and fallback are in Models. The window opens on General, or on Models while there is no local model yet. In a
+  narrow window the list is a page of its own.
+- Switches and menus in Settings save as soon as they change and say so. Text you type is saved with **Save changes**,
+  from a bar that appears with the first change and counts them. A provider opens from one line that shows its model and
+  whether it has a key. No setting was renamed in `config.toml` or removed.
+- The popup is quieter. The message, its files, the picked quick action and Send share one box; a longer message gets the
+  box's whole width. The pin is a filled icon while on. The empty chat says who answers in plain words, and only one thing
+  there asks for attention at a time. A tool chip says **Web search**, not `web_search` (its own name is in the tooltip).
+  Copy and Regenerate show under the latest reply, and under older ones when you point at them or Tab to them.
+- On a touch screen the popup's buttons are 44 px and its fields use 16 px text.
 - **Clear chat** keeps the chat in Past chats; if it cannot be saved, it stays open.
 - The local provider is called Local (NPU), Local (CPU) or Local, by what the PC runs it on. Saved settings are unchanged.
 - When the local AI set-up finishes, the card says so and suggests something to try. The empty chat shows the first quick

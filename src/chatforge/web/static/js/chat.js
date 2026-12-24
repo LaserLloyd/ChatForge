@@ -483,13 +483,19 @@ function addDocCard(turn, doc) {
   turn.docs.append(docCard(doc));
 }
 
+// What a tool does, in words; an add-on's tool shows its own name.
+const TOOL_LABELS = {
+  web_search: 'Web search', news_search: 'News search', fetch_url: 'Read a web page', weather: 'Weather', wikipedia: 'Wikipedia',
+  exchange_rate: 'Exchange rate', calculator: 'Calculator', current_datetime: 'Date and time', create_document: 'Document',
+};
+
 function toolChip(call) {
   const arg = shortArg(call.arguments);
   // ok is null in a snapshot for a call that has no result yet; only false means failed.
   const state = call.ok == null ? 'running' : (call.ok ? 'ok' : 'fail');
   const chip = el('span', { class: 'tool-chip', dataset: { state, callId: call.call_id || '' } }, [
     railIcon(ICON.wrench),
-    el('span', { class: 'tool-name', text: call.name }),
+    el('span', { class: 'tool-name', text: TOOL_LABELS[call.name] || call.name, dataset: { tool: call.name } }),
     arg ? el('span', { class: 'tool-arg', text: `“${arg}”` }) : null,
     el('span', { class: 'tool-state' }),
     el('span', { class: 'tool-sum' }),
@@ -507,7 +513,9 @@ function setChipState(chip, state, summary) {
   mark.setAttribute('role', 'img');
   mark.setAttribute('aria-label', label);
   sum.textContent = summary || '';
-  chip.title = summary ? `${chip.querySelector('.tool-name').textContent}: ${summary}` : chip.querySelector('.tool-name').textContent;
+  // The tool's own name stays in the title, for whoever writes add-ons or reads the log.
+  const tool = chip.querySelector('.tool-name').dataset.tool;
+  chip.title = summary ? `${tool}: ${summary}` : tool;
 }
 
 /** The assistant turn: think block, tool chips, bubble (+ typing placeholder while waiting),
@@ -773,6 +781,7 @@ function turnIsEmpty(turn) {
 }
 
 function finalizeTurn(turn, meta) {
+  const follow = isNearBottom(220);   // as while it streamed: the last paint adds height below
   clearTimeout(turn.timer);
   turn.queued = false;
   if (turn.typing) { turn.typing.remove(); turn.typing = null; }
@@ -785,6 +794,7 @@ function finalizeTurn(turn, meta) {
   turn.node.classList.remove('streaming');
   paintThinkLabel(turn, false);
   finishMeta(turn, meta);   // also under an empty reply: Regenerate is most useful there
+  if (follow) scrollToBottom(true);
 }
 
 // ===================================================================== errors ====
@@ -1228,7 +1238,13 @@ function reflectComposer() {
 
 function autosize() {
   const ta = $('input');
+  const box = ta.closest('.composer-box');
+  // One line sits between the buttons; from the second line on the text has the box's whole
+  // width and the buttons go under it. Measured beside the buttons each time, so that it
+  // cannot flip back and forth.
+  box.removeAttribute('data-tall');
   ta.style.height = 'auto';
+  if (ta.scrollHeight - ta.clientHeight > 8) box.dataset.tall = 'true';   // more than its one row holds
   ta.style.height = `${Math.min(ta.scrollHeight, 150)}px`;
   const n = ta.value.length;
   const limit = maxChars();
@@ -1424,7 +1440,7 @@ async function newChat() {
   return r || {};
 }
 
-/** Open Settings, on `tab` ('models', 'providers', 'general', 'logs') when one is named. */
+/** Open Settings, on `tab` (a section of settings.js TAB_IDS: 'models', 'keys', …) when one is named. */
 async function openSettings(tab = null) {
   S.settingsOpeningUntil = Date.now() + 1500;   // do not hide-on-blur while settings opens
   const r = await (typeof tab === 'string' ? api.call('open_settings', tab) : api.call('open_settings'));
@@ -2088,6 +2104,16 @@ function useExample(example) {
   else announce('Example in the message box. Press Enter to send it.');
 }
 
+/** Who answers, in plain words: "Qwen2.5-1.5B, running on this PC". The full model id is in the
+ *  model chip's title and in the menu. */
+function whoAnswers(p) {
+  if (!p) return 'Loading…';
+  if (!isConfigured(p)) return `${p.display_name} needs an API key before it can answer.`;
+  const model = S.selected.model ? chipModelName(S.selected.model) : '';
+  if (isLocalProvider(p)) return model ? `${model}, running on this PC` : 'An AI model running on this PC';
+  return model ? `${model} from ${p.display_name}` : p.display_name;
+}
+
 /** The empty chat (start, and after Clear chat): who answers, examples, the quick actions. */
 function renderEmpty() {
   const box = messagesBox();
@@ -2100,7 +2126,7 @@ function renderEmpty() {
   const kids = [
     railIcon(['M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z']),
     el('h2', { class: 'empty-title', text: 'Ask anything' }),
-    el('p', { class: 'empty-sub', text: p ? `Chatting with ${p.display_name}${S.selected.model ? ` · ${shortModel(S.selected.model)}` : ''}.` : 'Loading…' }),
+    el('p', { class: 'empty-sub', text: whoAnswers(p) }),
   ];
   const setupNode = setupVisible() ? setupCardNode() : null;
   const examples = canAnswer() ? examplesFor({ provider: p, model: S.selected.model, tools: (S.config.tools || {}).enabled }) : [];
@@ -2110,7 +2136,8 @@ function renderEmpty() {
     // Set up a moment ago: only that, and something to try. The rest can wait.
     kids.splice(0, kids.length, readyCard(examples.slice(0, 2), useExample));
   } else if (setupNode) {
-    kids.push(setupNode);
+    // Nothing answers yet, so nothing is named: the card says what to do.
+    kids.splice(0, kids.length, kids[0], kids[1], setupNode);
   } else if (needsKey) {
     const b = el('button', { class: 'ui-btn ui-btn--primary', type: 'button', text: `Add your ${p.display_name} key` });
     b.addEventListener('click', () => showKeyCard(p.id, ''));
@@ -2127,7 +2154,7 @@ function renderEmpty() {
       onAnswered: (flag) => { S.setup = { ...S.setup, autostart_asked: true, autostart_enabled: !!flag }; toast(flag ? 'ChatForge will start when you sign in.' : 'ChatForge will not start by itself.'); renderEmpty(); },
     }).node);
   }
-  if (p && !setupNode) kids.push(hintLine(hotkey));
+  if (p && !setupNode && !askAutostart) kids.push(hintLine(hotkey));   // the card names the hotkey itself
   const node = el('div', { class: 'empty-state' }, kids);
   if (existing) existing.replaceWith(node); else box.prepend(node);
   if (S.setup) renderStatus();   // it speaks for the setup card while that is not on screen
@@ -2247,7 +2274,7 @@ function buildQuickMenu() {
     return b;
   });
   const edit = el('button', { class: 'qm-item qm-edit', type: 'button', role: 'menuitem', tabindex: '-1', text: 'Edit quick actions…' });
-  edit.addEventListener('click', () => { closeQuickMenu({ focusButton: false }); openSettings('general'); });
+  edit.addEventListener('click', () => { closeQuickMenu({ focusButton: false }); openSettings('actions'); });
   // The list scrolls under a fade; "Edit quick actions…" stays pinned below it.
   const scroll = el('div', { class: 'qm-scroll' }, [
     el('div', { class: 'qm-head', 'aria-hidden': 'true', text: 'Quick actions' }),

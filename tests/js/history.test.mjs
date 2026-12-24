@@ -344,7 +344,7 @@ test('empty, off, unreadable and failing lists each say what is going on', async
   assert.match($('history-note').textContent, /turned off: a chat you clear is not kept\. The ones below stay until you delete them/);
   $('history-note').querySelector('button').click();
   await settle();
-  assert.deepEqual(named('open_settings'), [['open_settings', 'general']]);
+  assert.deepEqual(named('open_settings'), [['open_settings', 'chat']]);
   assert.match($('history-foot').textContent, /newest 500 chats.*2 chats could not be read; their files were left alone/);
   listing = { enabled: false, off_reason: 'not_saved' };
   emit({ type: 'chats.changed' });
@@ -466,4 +466,30 @@ test('a long list of quick actions is cut short; the last chip opens the whole m
   chips[5].click();
   assert.equal($('quick-menu').hidden, false);
   assert.equal($('quick-menu').querySelectorAll('[data-action]').length, 9);
+});
+
+test('the empty chat names who answers in plain words', async () => {
+  await fresh();
+  const line = () => $('messages').querySelector('.empty-sub')?.textContent;
+  assert.match(line(), /, running on this PC$/);
+  assert.doesNotMatch(line(), /NPU|int4/, 'the build and the device belong in the chip and the menu');
+  await fresh({ provider: 'cloud', model: 'big-1' });
+  assert.match(line(), /^big-1 from /);
+  await fresh({ provider: 'nokey', model: 'big-2' });
+  assert.match(line(), /needs an API key before it can answer/);
+});
+
+test('one thing is asked at a time: the start-at-sign-in card comes without the hint, the set-up card without a model', async () => {
+  await fresh();
+  const find = (sel) => $('messages').querySelector(sel);
+  win.__chat.S.setup = { phase: 'idle', needed: false, autostart_asked: false };
+  win.__chat.renderConversation([]);
+  assert.match(find('.setup-card').textContent, /Start ChatForge when you sign in\?/);
+  assert.equal(find('.empty-hint'), null, 'the card names the hotkey already');
+  assert.equal(find('.qa-grid'), null);
+  assert.equal(find('.ui-btn--primary'), null, 'Send is the strong button here');
+  emit({ type: 'setup.progress', phase: 'idle', needed: true, runtime_installed: false, autostart_asked: true });
+  assert.match(find('.setup-card').textContent, /Set up local AI/);
+  assert.equal(find('.empty-sub'), null, 'no model is named before there is one');
+  assert.equal($('messages').querySelectorAll('.ui-btn--primary').length, 1);
 });

@@ -10,7 +10,7 @@
 **No NPU?** The same model runs on the CPU of any 64-bit PC, slower (about 45 tokens per second on a recent desktop
 CPU, in testing) and with no first-time compile. ChatForge detects a missing NPU by itself, says so on the first-run card
 and in the status line ("Runs on CPU instead of NPU"), and leaves `local.device` at `NPU` so an NPU you add later
-is used. To force a device, set `local.device` to `CPU` or `GPU` in Settings > Providers > Local.
+is used. To force a device, set `local.device` to `CPU` or `GPU` in Settings > Models > Advanced.
 
 Why the small one: the plan started with Qwen3-4B, but the NPU gate in
 [`docs/RUNTIME-NOTES.md`](RUNTIME-NOTES.md) showed its output is corrupt on this NPU, none

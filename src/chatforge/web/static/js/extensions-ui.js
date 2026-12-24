@@ -1,4 +1,4 @@
-// Settings > General: one card per settings section that an installed add-on registered
+// Settings > General: one group per settings section that an installed add-on registered
 // (chatforge.extensions, ExtensionAPI.register_settings_section). Generic: the add-on sends
 // a declarative field list (bool, int, float, text, choice); this renders it, validates
 // nothing itself (Python does) and saves through set_extension_settings.
@@ -10,7 +10,7 @@ function fieldControl(ext, f, value, uid) {
   const id = `${uid}-${f.key}`;
   let input;
   if (f.type === 'bool') {
-    input = el('input', { type: 'checkbox', id, class: 'ui-switch' });
+    input = el('input', { type: 'checkbox', id, class: 'ui-switch', role: 'switch' });
     input.checked = !!value;
   } else if (f.type === 'choice') {
     input = el('select', { id, class: 'ui-select' }, (f.choices || []).map((c) => el('option', { value: c, text: c })));
@@ -41,14 +41,17 @@ function readValue(input) {
 function sectionCard(api, ext, section, onSaved) {
   const uid = `ext-${ext.name}-${section.id}`;
   const msg = el('span', { class: 'ui-text-secondary ui-small', role: 'status', 'aria-live': 'polite' });
-  const save = el('button', { type: 'button', class: 'ui-btn ui-btn--sm ui-btn--primary', text: 'Save' });
+  const save = el('button', { type: 'button', class: 'ui-btn', text: 'Save' });
   const inputs = [];
   const rows = section.fields.map((f) => {
     const input = fieldControl(ext, f, ext.values[f.key] ?? f.default, uid);
     inputs.push(input);
-    const label = el('label', { class: 'ui-label', for: input.id, text: f.label });
-    const help = f.help ? el('p', { class: 'ui-help', text: f.help }) : null;
-    return el('div', { class: f.type === 'bool' ? 'ui-field ui-field--inline' : 'ui-field' }, [label, input, help]);
+    const help = f.help ? el('p', { class: 'ui-setting__desc', id: `${input.id}-hint`, text: f.help }) : null;
+    if (help) input.setAttribute('aria-describedby', help.id);
+    return el('div', { class: 'ui-setting' }, [
+      el('div', { class: 'ui-setting__text' }, [el('div', { class: 'ui-setting__label' }, [el('label', { for: input.id, text: f.label })]), help]),
+      el('div', { class: 'ui-setting__control' }, [input]),
+    ]);
   });
   save.addEventListener('click', async () => {
     const values = {};
@@ -60,11 +63,11 @@ function sectionCard(api, ext, section, onSaved) {
     if (res && res.ok) { msg.textContent = 'Saved.'; if (onSaved) onSaved(ext.name, res.values); }
     else msg.textContent = (res && res.error && res.error.message) || 'Could not save.';
   });
-  return el('section', { class: 'ui-card ext-card', 'aria-labelledby': `${uid}-h`, 'data-extension': ext.name }, [
-    el('h2', { id: `${uid}-h`, class: 'ui-card__title', text: section.title }),
-    section.description ? el('p', { class: 'ui-help', text: section.description }) : null,
-    ...rows,
-    el('div', { class: 'savebar' }, [msg, el('span', { class: 'ui-spacer' }), save]),
+  return el('section', { class: 's-group ext-card', 'aria-labelledby': `${uid}-h`, 'data-extension': ext.name }, [
+    el('h3', { id: `${uid}-h`, class: 'ui-card__title s-group-title', text: section.title }),
+    section.description ? el('p', { class: 's-note', text: section.description }) : null,
+    el('div', { class: 'ui-settings' }, rows),
+    el('div', { class: 'ui-row ext-foot' }, [save, msg]),
   ]);
 }
 

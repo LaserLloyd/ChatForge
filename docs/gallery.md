@@ -41,7 +41,8 @@ model menu:
 The model menu lists only the providers that are set up, with the models you used last on top
 once there are some.
 
-Settings has four tabs: **Models**, **Providers**, **General** and **Logs**.
+Settings lists its sections on the left: General, Appearance, Chat, Quick actions, Tools, Models, Providers, Keys and
+Logs.
 
 ![Settings, Models tab: the installed Qwen2.5 1.5B Instruct INT4 model with Recommended, Active and Loaded badges, 930 MB, "Compiled for NPU", its catalog note and Unload, Clear cache and Delete model buttons; a second model, Qwen3-4B-int4-ov, marked Untested with a "Use this model" button; a disk-usage bar for models, compile cache, runtime and logs; and the Local runtime card showing OpenVINO Model Server 2026.4.0 and the Visual C++ runtime installed, with a Check again button](images/settings-models.png)
 

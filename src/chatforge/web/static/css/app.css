@@ -38,8 +38,7 @@ button:disabled { cursor: not-allowed; }
 /* ----------------------------------------------------------------- header ---- */
 .hdr {
   display: flex; align-items: center; gap: var(--space-2); flex: none;
-  padding: 8px 8px 8px 10px; min-height: 48px;
-  background: var(--surface-1); border-bottom: 1px solid var(--border-subtle);
+  padding: 8px; min-height: 48px; border-bottom: 1px solid var(--border-subtle);
 }
 .hdr-drag { flex: 1 1 auto; align-self: stretch; min-width: 8px; }
 .hdr-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
@@ -47,18 +46,20 @@ button:disabled { cursor: not-allowed; }
 /* Header buttons are ThemeForge ghost icon buttons at a comfortable 32px hit target. */
 .hdr-btn.ui-btn--icon { width: 32px; height: 32px; }
 .hdr-btn .icon { width: 18px; height: 18px; }
-/* The pin stays a quiet accent tint while on (the bundle's solid pressed fill is too loud for a
- * control that is on by default). */
-.hdr-btn[aria-pressed="true"] { background: var(--accent-subtle); color: var(--text-link); border-color: var(--accent-muted); }
+/* The pin is on by default, so on is a filled pin and nothing more: no tinted box beside the
+ * bundle's quiet icons, and the fill, not only the colour, tells on from off. */
+.hdr-btn[aria-pressed="true"], .hdr-btn[aria-pressed="true"]:hover:not(:disabled) { background: transparent; border-color: transparent; color: var(--text-link); }
+.hdr-btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--surface-3); }
+.hdr-btn[aria-pressed="true"] .pin-shape { fill: currentColor; }
 
 .model-wrap { position: relative; min-width: 0; flex: 0 1 auto; max-width: calc(100% - 150px); }
 .model-chip {
   display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 32px;
-  padding: 0 8px 0 10px; background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: var(--radius-pill); font-size: var(--fs-sm);
+  padding: 0 8px 0 10px; background: transparent; border: 1px solid transparent;
+  border-radius: var(--radius-control); font-size: var(--fs-sm); font-weight: var(--fw-medium);
   transition: background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
 }
-.model-chip:hover, .model-chip[aria-expanded="true"] { background: var(--surface-3); border-color: var(--border-strong); }
+.model-chip:hover, .model-chip[aria-expanded="true"] { background: var(--surface-3); }
 .chip-label { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .chip-model { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; }
 .icon-caret { width: 12px; height: 12px; color: var(--text-secondary); }
@@ -78,12 +79,11 @@ button:disabled { cursor: not-allowed; }
   animation: ui-menu-in var(--dur-fast) var(--ease-out);
 }
 .mm-head {
-  padding: 8px 10px 4px; font-size: var(--fs-micro); font-weight: var(--fw-medium);
-  text-transform: uppercase; letter-spacing: var(--ls-label); color: var(--text-tertiary);
+  padding: 8px 10px 4px; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-tertiary);
 }
 .mm-empty { padding: 4px 10px 8px; font-size: var(--fs-xs); color: var(--text-tertiary); }
 .mm-item {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; text-align: left;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 6px 10px; text-align: left;
   background: transparent; border: 0; border-radius: var(--radius-sm);
   color: var(--text-secondary); font-size: var(--fs-sm);
 }
@@ -133,7 +133,7 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 /* ------------------------------------------------------------- status line ---- */
 .status-line {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; flex: none;
-  padding: 6px 12px; background: var(--surface-1); border-bottom: 1px solid var(--border-subtle);
+  padding: 6px 16px; background: var(--surface-1); border-bottom: 1px solid var(--border-subtle);
   font-size: var(--fs-xs); color: var(--text-secondary);
 }
 .status-line[data-tone="bad"] { color: var(--danger-text); }
@@ -149,28 +149,28 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 /* ---------------------------------------------------------------- messages ---- */
 /* The wrapper holds the scroll badge, so the badge rides on top of the composer at any height. */
 .messages-wrap { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.messages { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 12px 8px; outline: none; }
+.messages { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 16px 12px; outline: none; }
 
-.empty-state {
-  display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 40px 8px 0; text-align: center;
-}
-.empty-state > .rail-icon { width: 40px; height: 40px; color: var(--accent); }
-.empty-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-primary); }
-.empty-sub { margin: 0; font-size: var(--fs-sm); color: var(--text-secondary); }
-/* Example prompts (welcome.js): a click fills the message box. Tinted, so they read as the
- * first thing to try and the quick actions below as the second. */
-.examples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; margin-top: 6px; }
+.empty-state { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 32px 0 0; }
+.empty-state > .rail-icon { width: 28px; height: 28px; align-self: center; color: var(--accent); }
+.empty-title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: var(--lh-tight); color: var(--text-primary); text-align: center; }
+.empty-sub { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--text-secondary); text-align: center; overflow-wrap: anywhere; }
+.empty-state > .ui-btn { align-self: center; }
+.empty-title + .setup-card { margin-top: 12px; }
+/* Example prompts (welcome.js): a click fills the message box. Plain rows with a line between
+ * them, one to a line, so the first thing to try reads like a sentence and not like a form. */
+.examples { display: flex; flex-direction: column; width: 100%; }
 .example {
-  display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 36px; padding: 6px 10px; text-align: left; line-height: 1.3;
-  background: var(--accent-subtle); border: 1px solid var(--accent-muted); border-radius: var(--radius-md);
-  color: var(--text-primary); font-size: var(--fs-sm);
-  transition: border-color var(--dur-fast) var(--ease-standard);
+  position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 40px; padding: 8px 10px; text-align: left; line-height: 1.3;
+  background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-primary); font-size: var(--fs-sm);
+  transition: background var(--dur-fast) var(--ease-standard);
 }
-.example:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.example:hover { border-color: var(--accent); }
-.example > .rail-icon { width: 15px; height: 15px; color: var(--text-link); }
+.example + .example::before { content: ""; position: absolute; inset: 0 10px auto; border-top: 1px solid var(--border-subtle); }
+.example:hover { background: var(--surface-2); }
+.example:focus-visible { outline-offset: -2px; }
+.example > .rail-icon { width: 16px; height: 16px; color: var(--text-link); }
 .example-label { min-width: 0; overflow-wrap: anywhere; }
-.empty-hint { margin: 8px 0 4px; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-tertiary); }
+.empty-hint { margin: 12px 0 4px; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-tertiary); text-align: center; text-wrap: balance; }
 .empty-hint kbd { font-family: inherit; font-weight: var(--fw-medium); color: var(--text-secondary); }
 
 .msg { display: flex; margin: 6px 0; max-width: 100%; animation: ui-message-in var(--dur-base) var(--ease-out); }
@@ -183,7 +183,7 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 .msg.user .bubble {
   padding: 8px 12px; white-space: pre-wrap; color: var(--bubble-user-text);
   background: var(--bubble-user-bg); border: 1px solid var(--bubble-user-border);
-  border-radius: var(--radius-md); border-end-end-radius: 4px;
+  border-radius: var(--radius-lg); border-end-end-radius: 4px;
 }
 .msg.assistant .bubble { padding: 2px 0 0; color: var(--text-primary); background: transparent; border: 0; }
 .msg-time { margin-top: 4px; padding: 0 2px; font-size: var(--fs-micro); color: var(--text-tertiary); }
@@ -197,6 +197,13 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 .msg.assistant:focus-visible { outline-offset: 4px; border-radius: var(--radius-sm); }
 .muted { color: var(--text-secondary); font-style: italic; }
 
+/* Copy and Regenerate stay under the latest reply; under older ones they come with the pointer
+ * or the keyboard, so a long chat is mostly text. */
+@media (hover: hover) {
+  .msg.assistant:not(:last-child) .msg-actions { opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
+  .msg.assistant:hover .msg-actions, .msg.assistant:focus-within .msg-actions { opacity: 1; }
+}
+
 /* Where the model's view of a long conversation starts (chat.context): a thin rule with a
    short label. The "(Too long for context)" note on a cut message is plain .msg-time text. */
 .ctx-divider {
@@ -206,10 +213,10 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 .ctx-divider::before, .ctx-divider::after { content: ""; flex: 1 1 0; min-width: 16px; border-top: 1px solid var(--border-subtle); }
 .ctx-divider-text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 
-.msg-actions { display: flex; gap: 2px; margin-top: 2px; }
+.msg-actions { display: flex; flex-wrap: wrap; gap: 2px; margin: 2px 0 0 -7px; }
 .msg-act-btn[hidden], .msg[hidden] { display: none; }
 .msg-act-btn {
-  display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; background: transparent;
+  display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 3px 7px; background: transparent;
   border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-tertiary); font-size: var(--fs-micro);
   transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
@@ -224,8 +231,7 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } }
 .typing-bubble {
   display: inline-flex !important; align-items: center; gap: 10px; align-self: flex-start;
-  padding: 8px 12px !important; background: var(--surface-2) !important; border: 1px solid var(--border) !important;
-  border-radius: var(--radius-md) !important;
+  padding: 6px 0 !important;
 }
 .dots { display: inline-flex; gap: 4px; }
 .dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-tertiary); animation: ui-typing 1.2s var(--ease-standard) infinite; }
@@ -234,7 +240,7 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 .typing-hint { font-size: var(--fs-xs); color: var(--text-secondary); }
 
 /* Reasoning: a collapsed <details>; the text inside is escaped, never markdown. */
-details.think { margin: 0 0 6px; background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+details.think { margin: 0 0 6px; background: var(--surface-1); border: 1px solid transparent; border-radius: var(--radius-md); }
 details.think > summary {
   display: flex; align-items: center; gap: 6px; padding: 5px 10px; cursor: pointer; list-style: none;
   font-size: var(--fs-xs); color: var(--text-secondary); user-select: none; border-radius: var(--radius-md);
@@ -257,10 +263,10 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 .tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
 .tool-chip {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 10px;
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--surface-2); border: 1px solid transparent; border-radius: var(--radius-pill);
   font-size: var(--fs-xs); color: var(--text-secondary);
 }
-.tool-name { font-family: var(--font-mono); color: var(--text-primary); flex: none; }
+.tool-name { font-weight: var(--fw-medium); color: var(--text-primary); flex: none; }
 .tool-arg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-state { flex: none; font-weight: var(--fw-semibold); }
 .tool-chip[data-state="ok"] .tool-state { color: var(--success-text); }
@@ -272,8 +278,7 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 /* Errors. */
 .msg.error .bubble { color: var(--danger-text); }
 .error-bubble {
-  padding: 8px 12px !important; background: var(--danger-subtle) !important;
-  border: 1px solid var(--danger-border) !important; border-radius: var(--radius-md) !important;
+  padding: 10px 12px !important; background: var(--danger-subtle) !important; border-radius: var(--radius-md) !important;
 }
 .err-line { display: flex; align-items: flex-start; gap: 8px; }
 .err-line .rail-icon { margin-top: 3px; }
@@ -299,18 +304,30 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 }
 
 /* ---------------------------------------------------------------- composer ---- */
-.composer { flex: none; padding: 10px 12px 6px; background: var(--surface-1); border-top: 1px solid var(--border-subtle); }
-.composer-row { display: flex; gap: 8px; align-items: flex-end; }
-#input {
-  flex: 1 1 auto; min-width: 0; min-height: 38px; max-height: 150px; padding: 8px 12px; resize: none;
-  background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-md);
-  color: var(--text-primary); font-size: 14px; line-height: 1.4;
+/* One box holds the whole message: its files, the picked quick action, the text and Send. The
+ * box, not the text area in it, shows the focus. */
+.composer { flex: none; padding: 4px 12px 6px; }
+.composer-box {
+  padding: 4px; background: var(--surface-input); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  transition: border-color var(--dur-fast) var(--ease-standard);
 }
+.composer-box:hover { border-color: var(--border-strong); }
+.composer-box:has(#input:focus-visible) { border-color: var(--focus-ring); box-shadow: 0 0 0 1px var(--focus-ring); }
+.composer-row { display: flex; gap: 2px; align-items: flex-end; }
+#input {
+  flex: 1 1 auto; min-width: 0; min-height: 36px; max-height: 150px; padding: 8px 6px; resize: none;
+  background: transparent; border: 0; border-radius: var(--radius-sm);
+  color: var(--text-primary); font-size: 14px; line-height: 20px;
+}
+#input:focus-visible { outline: none; box-shadow: none; }
+/* Several lines (chat.js autosize): the text over the whole width, the buttons under it. */
+.composer-box[data-tall] .composer-row { flex-wrap: wrap; }
+.composer-box[data-tall] #input { order: -1; flex-basis: 100%; }
+.composer-box[data-tall] :is(.send-btn, .stop-btn) { margin-inline-start: auto; }
 #input::placeholder { color: var(--text-tertiary); opacity: 1; }
-#input:hover { border-color: var(--border-strong); }
 .send-btn, .stop-btn {
-  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 38px; height: 38px; padding: 0;
-  border: 1px solid transparent; border-radius: var(--radius-md);
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; padding: 0;
+  border: 1px solid transparent; border-radius: var(--radius-control);
   transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .send-btn { background: var(--cta); color: var(--on-cta); }
@@ -328,14 +345,14 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 .btn-clear:hover:not(:disabled), .btn-clear:focus-visible:not(:disabled) { color: var(--warning-text); }
 .btn-clear:hover:not(:disabled) { background: var(--warning-subtle); }
 .btn-history { color: var(--text-secondary); }
-.char-wrap { display: flex; flex-direction: column; align-items: flex-end; margin-inline-start: auto; padding-inline-end: 4px; }
+.char-wrap { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; margin-inline-start: auto; padding-inline-end: 4px; text-align: end; }
 .char-count, .char-over { font-size: var(--fs-micro); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .char-count[data-over="true"], .char-over { color: var(--danger-text); }
 
-/* The paperclip: as tall as the text box, quieter than Send. */
+/* The paperclip and the bolt: as tall as Send, and quieter. */
 .attach-btn {
-  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 38px; margin-inline-end: -2px; padding: 0;
-  background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--text-secondary);
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 36px; padding: 0;
+  background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); color: var(--text-secondary);
   transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .attach-btn:hover:not(:disabled) { background: var(--surface-3); color: var(--text-primary); }
@@ -346,10 +363,10 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 /* A chip: file icon, name, size · characters, a "partial" badge when the text was cut and,
  * in the composer, a remove button. Three rows (3 x 28px + 2 gaps) fit above the composer, then it
  * scrolls; chat.js scrolls a newly added chip into view. */
-.attach-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 96px; overflow-y: auto; margin: 0 0 8px; }
+.attach-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 96px; overflow-y: auto; margin: 2px 2px 6px; }
 .att-chip {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px;
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
   font-size: var(--fs-xs); color: var(--text-secondary);
 }
 .att-chip:has(.att-remove) { padding-inline-end: 2px; }
@@ -369,7 +386,7 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 /* Files that could not be attached, above the chips until the next attach or send. */
 .attach-errors {
   display: flex; align-items: flex-start; gap: 6px; max-height: 84px; overflow-y: auto; margin: 0 0 8px; padding: 5px 3px 5px 10px;
-  background: var(--danger-subtle); border: 1px solid var(--danger-border); border-radius: var(--radius-sm);
+  background: var(--danger-subtle); border-radius: var(--radius-md);
   font-size: var(--fs-xs); line-height: 1.45; color: var(--danger-text);
 }
 .att-err-list { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; padding-top: 1px; }
@@ -401,7 +418,7 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 .msg-files .att-image .att-name { flex: 1 1 auto; max-width: none; }
 
 /* The chosen model cannot see the attached pictures. */
-.attach-note { margin: -2px 0 8px; font-size: var(--fs-xs); line-height: 1.4; color: var(--warning-text); }
+.attach-note { margin: 0 4px 6px; font-size: var(--fs-xs); line-height: 1.4; color: var(--warning-text); }
 
 /* Documents the model saved (create_document), under the reply that made them. */
 .docs { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 2px; }
@@ -454,11 +471,10 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 /* ---------------------------------------------------------------- key card ---- */
 .msg.card { display: block; }
 .key-card {
-  display: flex; flex-direction: column; gap: 8px; padding: 14px;
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md);
-  box-shadow: var(--shadow-1);
+  display: flex; flex-direction: column; gap: 10px; padding: 16px;
+  background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-container);
 }
-.kc-title { font-size: 15px; font-weight: var(--fw-semibold); color: var(--text-primary); }
+.kc-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-primary); }
 .kc-body { margin: 0; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-secondary); }
 .kc-label { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-secondary); }
 .kc-region { display: inline-flex; align-self: flex-start; padding: 2px; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-pill); }
@@ -541,6 +557,8 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
 
 /* Code blocks: header (language + wrap + copy) over a dark slab. The wrapper owns the frame. */
 .code-block-wrapper {
+  /* Toned up from the comment colour, which is too faint on the header's tint in Purple. */
+  --code-chrome: color-mix(in srgb, var(--syn-fg) 25%, var(--syn-comment));
   margin: 0 0 .8em; overflow: hidden; background: var(--syn-bg);
   border: 1px solid var(--glass-stroke); border-radius: var(--radius-md);
 }
@@ -553,12 +571,12 @@ details.think.is-live .rail-icon { animation: ui-pulse 1.2s var(--ease-standard)
   border-bottom: 1px solid color-mix(in srgb, var(--syn-fg) 12%, transparent);
 }
 .code-block-header:not(:has(.code-block-lang)) { justify-content: flex-end; }
-.code-block-lang { font-family: var(--font-mono); font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--syn-comment); }
+.code-block-lang { font-family: var(--font-mono); font-size: var(--fs-micro); letter-spacing: .04em; color: var(--code-chrome); }
 .code-block-lang--detected { font-style: italic; }
 .code-block-actions { display: inline-flex; align-items: center; gap: 2px; }
 .code-block-copy, .code-block-wrap {
   padding: 3px 8px; background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
-  color: var(--syn-comment); font-size: var(--fs-micro); line-height: 1.2;
+  color: var(--code-chrome); font-size: var(--fs-micro); line-height: 1.2;
   transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .code-block-copy:hover, .code-block-wrap:hover {
@@ -612,16 +630,16 @@ details.json-collapse .code-block-wrapper { margin: 0; border: 0; border-top: 1p
 /* ----------------------------------------------------------- quick actions ---- */
 /* chat.js "quick actions": chips in an empty chat, the bolt button and its menu in the
  * composer, the pill for the picked action, and the tag over a message sent with one. */
-.empty-state:has(.qa-grid) { margin-top: 16px; }
-.qa-intro { margin: 6px 0 0; font-size: var(--fs-xs); color: var(--text-tertiary); }
-.qa-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; margin-top: 2px; }
+.empty-state:has(.qa-grid) { margin-top: 12px; }
+.qa-intro { margin: 12px 0 0; padding: 0 10px; font-size: var(--fs-xs); color: var(--text-tertiary); }
+.qa-grid { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
 .qa-chip {
-  display: flex; align-items: center; gap: 7px; min-width: 0; padding: 7px 10px; text-align: left;
-  background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md);
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 32px; padding: 4px 12px; text-align: left;
+  background: var(--surface-2); border: 1px solid transparent; border-radius: var(--radius-pill);
   color: var(--text-secondary); font-size: var(--fs-sm);
   transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
-.qa-chip:hover { background: var(--surface-2); color: var(--text-primary); border-color: var(--border-strong); }
+.qa-chip:hover { background: var(--surface-3); color: var(--text-primary); }
 .qa-chip > .rail-icon { flex: none; width: 14px; height: 14px; color: var(--accent); }
 .qa-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -636,11 +654,10 @@ details.json-collapse .code-block-wrapper { margin: 0; border: 0; border-top: 1p
   animation: ui-menu-in var(--dur-fast) var(--ease-out);
 }
 .qm-head {
-  padding: 6px 10px 4px; font-size: var(--fs-micro); font-weight: var(--fw-medium);
-  text-transform: uppercase; letter-spacing: var(--ls-label); color: var(--text-tertiary);
+  padding: 8px 10px 4px; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-tertiary);
 }
 .qm-item {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; text-align: left;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 6px 10px; text-align: left;
   background: transparent; border: 0; border-radius: var(--radius-sm);
   color: var(--text-secondary); font-size: var(--fs-sm);
 }
@@ -665,7 +682,7 @@ details.json-collapse .code-block-wrapper { margin: 0; border: 0; border-top: 1p
 .qm-body[data-more="true"] .qm-fade { opacity: 1; }
 .qm-foot { flex: none; }
 
-.action-bar { display: flex; margin: 0 0 8px; }
+.action-bar { display: flex; margin: 2px 2px 4px; }
 .action-pill {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 2px 0 10px;
   background: var(--accent-subtle); border: 1px solid var(--accent-muted); border-radius: var(--radius-pill);
@@ -691,16 +708,16 @@ details.json-collapse .code-block-wrapper { margin: 0; border: 0; border-top: 1p
 /* history.js: fills .app under the header; the list scrolls, the search stays. */
 .history {
   position: absolute; inset: 49px 0 0; z-index: var(--z-popover); display: flex; flex-direction: column; min-height: 0;
-  padding: 8px 12px 10px; background: var(--surface-0); animation: ui-overlay-in var(--dur-fast) var(--ease-out);
+  padding: 8px 16px 10px; background: var(--surface-0); animation: ui-overlay-in var(--dur-fast) var(--ease-out);
 }
 .history-head { display: flex; align-items: center; gap: 8px; margin: 0 0 8px -6px; }
 .history-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-primary); }
 .history-search.ui-input { flex: none; width: 100%; }
-.history-note { margin: 8px 0 0; padding: 8px 10px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--fs-xs); line-height: 1.5; color: var(--text-secondary); }
+.history-note { margin: 8px 0 0; padding: 8px 10px; background: var(--surface-1); border-radius: var(--radius-md); font-size: var(--fs-xs); line-height: 1.5; color: var(--text-secondary); }
 .history-status { margin: 8px 2px 4px; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-tertiary); }
 .history-status[data-empty="true"] { margin-top: 24px; padding: 0 12px; text-align: center; font-size: var(--fs-sm); color: var(--text-secondary); }
-.history-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 0 2px 0 0; overflow-y: auto; list-style: none; }
-.history-row { padding: 2px 0; border-bottom: 1px solid var(--border-subtle); content-visibility: auto; contain-intrinsic-size: auto 52px; }
+.history-list { flex: 1 1 auto; min-height: 0; margin: 0 -8px; padding: 0 8px; overflow-y: auto; list-style: none; }
+.history-row { margin: 0 -8px; padding: 1px 0; content-visibility: auto; contain-intrinsic-size: auto 52px; }
 .history-line { display: flex; align-items: center; gap: 4px; }
 .history-open {
   display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; padding: 7px 8px; text-align: left;
@@ -716,7 +733,9 @@ details.json-collapse .code-block-wrapper { margin: 0; border: 0; border-top: 1p
 .history-more.ui-btn--icon { flex: none; width: 32px; height: 32px; }
 .history-more .rail-icon { width: 18px; height: 18px; stroke-width: 3; }
 .history-more[aria-expanded="true"] { background: var(--surface-3); }
-.history-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 8px; }
+.history-acts { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 0 6px; }
+.history-delete, .history-delete:hover:not(:disabled) { color: var(--danger-text); }
+.history-delete:hover:not(:disabled) { background: var(--danger-subtle); }
 .history-rename { display: flex; align-items: center; gap: 6px; padding: 6px 4px; }
 .history-rename .ui-input { flex: 1 1 auto; min-width: 0; }
 .history-row > .doc-card { margin: 0 8px 8px; }
@@ -724,20 +743,22 @@ details.json-collapse .code-block-wrapper { margin: 0; border: 0; border-top: 1p
 
 /* ------------------------------------------------------- first-run cards ---- */
 .setup-card {
-  display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 14px; text-align: left;
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md);
-  box-shadow: var(--shadow-1);
+  display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 16px; text-align: left;
+  background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--radius-container);
 }
 .setup-card--small { margin-top: 12px; }
-.sc-title { font-size: 15px; font-weight: var(--fw-semibold); color: var(--text-primary); }
-.sc-body, .sc-facts, .sc-device, .sc-line { margin: 0; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-secondary); }
+.sc-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-primary); }
+.sc-body { font-size: var(--fs-sm); }
+.sc-body, .sc-facts, .sc-device, .sc-line { margin: 0; line-height: 1.5; color: var(--text-secondary); }
+.sc-facts, .sc-device, .sc-line { font-size: var(--fs-xs); line-height: 1.5; color: var(--text-secondary); }
 .sc-device[data-slow="true"] { color: var(--warning-text, var(--text-primary)); font-weight: var(--fw-medium); }
 .sc-problem { margin: 0; font-size: var(--fs-xs); line-height: 1.45; color: var(--danger-text); overflow-wrap: anywhere; }
 .sc-bar { height: 8px; overflow: hidden; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-pill); }
 .sc-fill { height: 100%; width: 0; background: var(--accent); transition: width var(--dur-base) var(--ease-standard); }
-.sc-actions, .sc-alts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sc-alts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.sc-alts .ui-btn { padding-inline: 8px; }
 .sc-or { font-size: var(--fs-xs); color: var(--text-tertiary); }
-.sc-later { margin-left: auto; }
 .setup-card [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .sc-fill { transition: none; } }
 
@@ -758,9 +779,27 @@ details.json-collapse .code-block-wrapper { margin: 0; border: 0; border-top: 1p
   background: var(--surface-overlay); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2);
 }
 .ctx-item {
-  display: flex; justify-content: space-between; gap: 24px; padding: 6px 10px; background: transparent; border: 0; border-radius: var(--radius-sm);
+  display: flex; justify-content: space-between; gap: 24px; align-items: center; min-height: 34px; padding: 6px 10px; background: transparent; border: 0; border-radius: var(--radius-sm);
   color: var(--text-primary); font-size: var(--fs-sm); text-align: start;
 }
 .ctx-item:hover:not(:disabled), .ctx-item:focus-visible { background: var(--surface-3); }
 .ctx-item:disabled { color: var(--text-disabled); }
 .ctx-keys { color: var(--text-tertiary); font-size: var(--fs-xs); }
+
+/* ------------------------------------------------------- touch screens ---- */
+/* A finger needs 44px, and a phone zooms the page when a field's text is under 16px. */
+@media (pointer: coarse) {
+  .hdr { gap: 4px; padding: 4px; }
+  .hdr-actions { gap: 0; }
+  .hdr-btn.ui-btn--icon, .history-more.ui-btn--icon { width: 44px; height: 44px; }
+  .model-chip, .composer-foot .ui-btn, .history-head .ui-btn, .history-acts .ui-btn, .sc-actions .ui-btn, .sc-alts .ui-btn, .err-actions .ui-btn,
+  .doc-actions .ui-btn, .example, .qa-chip, .mm-item, .qm-item, .ctx-item, .msg-act-btn { min-height: 44px; }
+  .model-wrap { max-width: calc(100% - 144px); }
+  .attach-btn, .send-btn, .stop-btn { width: 44px; height: 44px; }
+  #input { min-height: 44px; padding-block: 10px; font-size: 16px; line-height: 24px; }
+  .history-search.ui-input, .history-rename .ui-input, .kc-input, .mm-filter.ui-input { min-height: 44px; font-size: 16px; }
+  .att-chip, .action-pill { height: 44px; }
+  .att-chip .att-remove, .att-err-close, .action-pill-remove, .kc-eye { width: 44px; height: 44px; }
+  .attach-list { max-height: 144px; }
+  .history { inset-block-start: 53px; }
+}
