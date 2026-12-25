@@ -50,6 +50,9 @@ Expand-Archive $zip "$env:TEMP\ChatForge-install" -Force
 & "$env:LOCALAPPDATA\Programs\ChatForge\app\.venv\Scripts\chatforge.exe" doctor
 ```
 
+To try the newest changes before a release, use the `dev` branch: put `dev` in place of `main` (twice) above, or pick `dev`
+in GitHub's branch menu before **Code > Download ZIP**. It upgrades the same install and keeps your data.
+
 The installer asks once whether to start ChatForge at sign-in (`--yes` answers yes without asking, `--no-autostart`
 answers no). It puts the app in `%LOCALAPPDATA%\Programs\ChatForge`; your settings, chats and models stay in `%LOCALAPPDATA%\ChatForge`.
 

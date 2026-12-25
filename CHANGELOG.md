@@ -25,6 +25,7 @@ A review of installing, the first run and everyday use; the findings are in
 - `Install ChatForge.bat --help`; a mistyped option stops instead of being ignored.
 
 ### Fixed
+- `Install ChatForge.bat --ref dev`, run without the rest of the download, used the installer script of `main`.
 - **Start at login** of one copy was deleted when another copy was installed with "no", uninstalled or switched off.
 - An upgrade asked about starting at sign-in again after a "no", and `--yes` or Enter switched a task back on that was
   turned off in Task Scheduler. An answer once given is kept.

@@ -594,6 +594,13 @@ def test_the_installer_options_reach_the_script(tmp_path: Path) -> None:
     assert got["InstallDir"] == "D:\\My Apps\\Chat & Co" and got["Yes"] == "True"
 
 
+def test_a_lone_batch_file_fetches_the_script_of_the_version_asked_for() -> None:
+    """`--ref dev` installed the dev app with the installer script of main."""
+    bat = (ROOT / "Install ChatForge.bat").read_text(encoding="ascii")
+    assert "/ChatForge/' + $env:REF + '/deploy/windows/Install-ChatForge.ps1'" in bat
+    assert "/ChatForge/main/" not in bat
+
+
 @windows_ps
 @pytest.mark.parametrize(
     ("bat", "arg"),
