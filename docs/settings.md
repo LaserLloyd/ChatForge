@@ -52,7 +52,7 @@ but refuses to change them.
 
 The look comes from **ThemeForge**, the shared theme system of the LaserLloyd apps: a public MIT-0
 repo, [github.com/LaserLloyd/ThemeForge](https://github.com/LaserLloyd/ThemeForge).
-`src/chatforge/web/static/ui-theme/` is its drop-in bundle (ThemeForge 2.1.0), copied verbatim
+`src/chatforge/web/static/ui-theme/` is its drop-in bundle (ThemeForge 2.4.3), copied verbatim
 and never edited; both pages load its `ui-theme.js`, `ui-theme-base.css`, `ui-components.css`,
 `ui-components.js` and `ui-theme.css`. `tests/unit/test_theme.py` checks every file against the
 checksums in the bundle's own `files.json`. To update the themes, run

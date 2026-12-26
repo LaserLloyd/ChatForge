@@ -1,0 +1,70 @@
+/* GENERATED part ui-panes.css: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: 163705b5c663651b */
+/* ui-panes.css: how ui-panes.js looks (optional part of ThemeForge). Directions: docs/parts/panes.md */
+
+/* ---- Panes and their divider ----------------------------------------------- */
+.ui-split { display: grid; grid-template: minmax(0, 1fr) / var(--ui-split-size, 280px) auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.ui-split[data-ui-side="end"] { grid-template-columns: minmax(0, 1fr) auto var(--ui-split-size, 280px); }
+.ui-split[data-ui-side="top"] { grid-template: var(--ui-split-size, 280px) auto minmax(0, 1fr) / minmax(0, 1fr); }
+.ui-split[data-ui-side="bottom"] { grid-template: minmax(0, 1fr) auto var(--ui-split-size, 280px) / minmax(0, 1fr); }
+.ui-split > :not(.ui-split__bar) { min-width: 0; min-height: 0; overflow: auto; }
+.ui-split > [data-ui-off] { display: none; }
+/* Folded away or alone: the pane that is left takes the row to itself. */
+.ui-split[data-ui-narrow] { display: block; }
+.ui-split[data-ui-narrow] > :not(.ui-split__bar) { height: 100%; }
+.ui-split[data-ui-narrow] > .ui-split__bar { display: none; }
+.ui-split[data-ui-folded]:is([data-ui-side="start"]) { grid-template-columns: auto minmax(0, 1fr); }
+.ui-split[data-ui-folded]:is([data-ui-side="end"]) { grid-template-columns: minmax(0, 1fr) auto; }
+.ui-split[data-ui-folded]:is([data-ui-side="top"]) { grid-template-rows: auto minmax(0, 1fr); }
+.ui-split[data-ui-folded]:is([data-ui-side="bottom"]) { grid-template-rows: minmax(0, 1fr) auto; }
+
+/* A thin line with a wide place to take hold of it. */
+.ui-split__bar { position: relative; z-index: var(--z-base); width: 9px; margin-inline: -4px; cursor: col-resize; touch-action: none; user-select: none; }
+.ui-split:is([data-ui-side="top"], [data-ui-side="bottom"]) > .ui-split__bar { width: auto; height: 9px; margin: -4px 0; cursor: row-resize; }
+.ui-split__bar::before { content: ""; position: absolute; inset: 0 4px; background: var(--border); transition: background-color var(--dur-fast) var(--ease-standard), inset var(--dur-fast) var(--ease-standard); }
+.ui-split:is([data-ui-side="top"], [data-ui-side="bottom"]) > .ui-split__bar::before { inset: 4px 0; }
+.ui-split__bar::after { content: ""; position: absolute; top: 50%; left: 50%; width: 4px; height: 32px; translate: -50% -50%; border-radius: var(--radius-pill); background: var(--border-strong); }
+.ui-split:is([data-ui-side="top"], [data-ui-side="bottom"]) > .ui-split__bar::after { width: 32px; height: 4px; }
+.ui-split__bar:is(:hover, [data-ui-active])::before { background: var(--selected); }
+.ui-split__bar:is(:hover, [data-ui-active])::after { background: var(--selected); }
+.ui-split__bar:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -2px; }
+@media (pointer: coarse) {
+  .ui-split__bar { width: 24px; margin-inline: -11px; }
+  .ui-split__bar::before { inset: 0 11px; }
+  .ui-split:is([data-ui-side="top"], [data-ui-side="bottom"]) > .ui-split__bar { height: 24px; margin-block: -11px; }
+  .ui-split:is([data-ui-side="top"], [data-ui-side="bottom"]) > .ui-split__bar::before { inset: 11px 0; }
+}
+
+/* ---- Boxes people can resize ------------------------------------------------ */
+[data-ui-resizes="in-flow"] { position: relative; }
+.ui-resize, .ui-resize__grip { display: none; }
+@media (min-width: 640px) {
+  [data-ui-sized] { width: min(var(--ui-w, 100vw), calc(100vw - 16px)); max-width: none; height: min(var(--ui-h, 100dvh), calc(100dvh - 16px)); max-height: none; }
+  [data-ui-full] { width: calc(100vw - 16px); height: calc(100dvh - 16px); }
+  /* The box keeps still and what is inside scrolls, so the edges stay where they are. */
+  [data-ui-resizes]:is([open], :popover-open, :not(dialog, [popover])) { display: flex; flex-direction: column; overflow: hidden; }
+  [data-ui-resizes] > :is(.ui-dialog__body, .ui-settings-page, .ui-resize-body) { flex: 1 1 auto; min-height: 0; overflow: auto; }
+  .ui-resize { display: block; position: absolute; z-index: var(--z-base); touch-action: none; user-select: none; }
+  .ui-resize--n, .ui-resize--s { inset-inline: 14px; height: 8px; cursor: ns-resize; }
+  .ui-resize--e, .ui-resize--w { inset-block: 14px; width: 8px; cursor: ew-resize; }
+  .ui-resize:is(.ui-resize--n, .ui-resize--ne, .ui-resize--nw) { top: 0; }
+  .ui-resize:is(.ui-resize--s, .ui-resize--se, .ui-resize--sw) { bottom: 0; }
+  .ui-resize:is(.ui-resize--e, .ui-resize--ne, .ui-resize--se) { right: 0; }
+  .ui-resize:is(.ui-resize--w, .ui-resize--nw, .ui-resize--sw) { left: 0; }
+  .ui-resize:is(.ui-resize--ne, .ui-resize--nw, .ui-resize--se, .ui-resize--sw) { width: 16px; height: 16px; }
+  .ui-resize:is(.ui-resize--ne, .ui-resize--sw) { cursor: nesw-resize; }
+  .ui-resize:is(.ui-resize--nw, .ui-resize--se) { cursor: nwse-resize; }
+  .ui-resize__grip { display: block; position: absolute; z-index: calc(var(--z-base) + 1); inset-block-end: 2px; inset-inline-end: 2px; width: 24px; height: 24px; padding: 0; border: 0; border-end-end-radius: var(--radius-container); background: transparent; color: var(--text-tertiary); cursor: nwse-resize; touch-action: none; }
+  .ui-resize__grip:dir(rtl) { cursor: nesw-resize; }
+  .ui-resize__grip::before { content: ""; position: absolute; inset-block-end: 6px; inset-inline-end: 6px; width: 9px; height: 9px; border: solid currentColor; border-width: 0 0 2px; border-inline-end-width: 2px; border-end-end-radius: 4px; }
+  .ui-resize__grip:hover { color: var(--text-primary); }
+}
+[data-ui-active] { transition: none; }
+@media (forced-colors: active) {
+  .ui-split__bar::before, .ui-split__bar::after { background: CanvasText; }
+  .ui-split__bar:is(:hover, [data-ui-active])::before { background: Highlight; }
+}
+
+:root { --ui-file-panes: "2.4.3"; }

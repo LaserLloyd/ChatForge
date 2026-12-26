@@ -1,0 +1,19 @@
+/* GENERATED part ui-lists.css: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: e3f2fdd55c2522e3 */
+/* ui-lists.css: how ui-lists.js looks (optional part of ThemeForge). Directions: docs/parts/lists.md */
+
+.ui-sort__handle { display: inline-grid; place-items: center; min-width: var(--target-min); min-height: var(--target-min); padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-tertiary); cursor: grab; touch-action: none; }
+.ui-sort__handle:hover { background: var(--surface-3); color: var(--text-primary); }
+@media (pointer: coarse) { .ui-sort__handle { min-width: 44px; min-height: 44px; } }
+[data-ui-sortable=""] > * { cursor: grab; }
+[data-ui-sortable] > [data-ui-held] { opacity: .4; }
+[data-ui-sortable] { -webkit-touch-callout: none; }
+.ui-sort__ghost { position: fixed !important; z-index: var(--z-popover); box-sizing: border-box; margin: 0; list-style: none; border-radius: var(--radius-control); background: var(--surface-overlay); box-shadow: var(--shadow-4); opacity: .92; pointer-events: none; cursor: grabbing; }
+.ui-sort__ghost[data-ui-count]::after { content: attr(data-ui-count); position: absolute; inset-block-start: -.6em; inset-inline-end: -.6em; min-inline-size: 1.7em; padding: .1em .4em; box-sizing: border-box; border-radius: var(--radius-pill); background: var(--selected); color: var(--surface-overlay); font-size: var(--fs-sm); font-weight: 600; text-align: center; }
+[data-ui-onto] { outline: 2px solid var(--selected); outline-offset: 1px; }
+.ui-sort__marker { position: fixed; z-index: var(--z-popover); border-radius: var(--radius-pill); background: var(--selected); pointer-events: none; }
+@media (forced-colors: active) { .ui-sort__marker { background: Highlight; } .ui-sort__ghost { border: 2px solid Highlight; } }
+
+:root { --ui-file-lists: "2.4.3"; }

@@ -23,7 +23,7 @@ Each adapted function carries an "Adapted from" comment indicating the source.
 
 ## UI Theme
 
-- **ThemeForge** 2.1.0 (https://github.com/LaserLloyd/ThemeForge, public repository) - UI design system copied verbatim
+- **ThemeForge** 2.4.3 (https://github.com/LaserLloyd/ThemeForge, public repository) - UI design system copied verbatim
   - `src/chatforge/web/static/ui-theme/` contains the complete theme bundle, unedited (a
     theme update, `python src/chatforge/web/static/ui-theme/update.py`, replaces the files it
     owns); ChatForge's own settings are in `src/chatforge/desktop/theme.py`

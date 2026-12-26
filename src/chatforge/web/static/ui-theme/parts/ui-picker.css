@@ -1,0 +1,48 @@
+/* GENERATED part ui-picker.css: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: 204fb5d37feaa4ac */
+/* ui-picker.css: how ui-picker.js looks (optional part of ThemeForge). Directions: docs/parts/picker.md */
+
+.ui-picker { --ui-face: 48px; display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.ui-picker[data-ui-size="sm"] { --ui-face: 32px; }
+.ui-picker[data-ui-size="lg"] { --ui-face: 72px; }
+.ui-picker__row { flex: 0 1 auto; display: flex; gap: var(--space-1); min-width: 0; padding: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.ui-picker__row::-webkit-scrollbar { display: none; }
+.ui-picker__item, .ui-picker__tile { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; width: calc(var(--ui-face) + 20px); min-height: 44px; padding: 6px 4px; border: 0; border-radius: var(--radius-container); background: transparent; color: var(--text-secondary); font: var(--fw-medium) var(--fs-xs) var(--font-sans); cursor: pointer; }
+.ui-picker__item:hover, .ui-picker__tile:hover { background: var(--surface-3); color: var(--text-primary); }
+.ui-picker__item[aria-pressed="true"] { background: var(--accent-subtle); color: var(--text-primary); }
+.ui-picker__item[aria-pressed="true"] .ui-picker__pic { box-shadow: 0 0 0 3px var(--selected); }
+.ui-picker__item[aria-disabled="true"] { opacity: .5; cursor: default; }
+.ui-picker__item:focus-visible, .ui-picker__tile:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -2px; }
+.ui-picker__pic { position: relative; width: var(--ui-face); height: var(--ui-face); border-radius: 50%; }
+.ui-picker__face { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; font-size: calc(var(--ui-face) * .4); }
+.ui-picker__small { width: 28px; height: 28px; flex: none; border-radius: 50%; object-fit: cover; font-size: 12px; }
+.ui-face { display: grid; place-items: center; background: var(--surface-3); color: var(--text-primary); font-weight: var(--fw-semibold); line-height: 1; }
+.ui-face[data-ui-tone="0"] { background: var(--accent-subtle); color: var(--text-primary); }
+.ui-face[data-ui-tone="1"] { background: var(--info-subtle); color: var(--info-text); }
+.ui-face[data-ui-tone="2"] { background: var(--success-subtle); color: var(--success-text); }
+.ui-face[data-ui-tone="3"] { background: var(--warning-subtle); color: var(--warning-text); }
+.ui-face[data-ui-tone="4"] { background: var(--danger-subtle); color: var(--danger-text); }
+.ui-picker__dot { position: absolute; inset-block-end: 0; inset-inline-end: 0; width: 12px; height: 12px; border: 2px solid var(--surface-1); }
+.ui-picker__badge { position: absolute; inset-block-start: -4px; inset-inline-end: -4px; min-width: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--selected); color: var(--on-selected); font-size: 11px; line-height: 18px; }
+.ui-picker__tile > .ui-picker__pic { display: grid; place-items: center; box-sizing: border-box; border: 1px dashed var(--border-strong); }
+.ui-picker__own { display: grid; place-items: center; overflow: hidden; }
+.ui-picker__own > * { max-width: 100%; max-height: 100%; }
+.ui-picker__dot--own { width: auto; height: auto; border: 0; font-style: normal; line-height: 1; }
+.ui-picker__group { flex: none; align-self: center; padding: 0 6px; color: var(--text-tertiary); font: var(--fw-semibold) var(--fs-xs) var(--font-sans); white-space: nowrap; }
+.ui-picker__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-picker[data-ui-size="sm"] :is(.ui-picker__item, .ui-picker__tile) { flex-direction: row; width: auto; max-width: 180px; padding-inline: 6px 10px; }
+/* A column or a wrapping grid: the bar stands, scrolls up and down, and takes no more height than its place has. */
+.ui-picker:is([data-ui-orientation="vertical"], [data-ui-orientation="grid"]) { flex-direction: column; align-items: stretch; min-height: 0; max-height: 100%; }
+.ui-picker:is([data-ui-orientation="vertical"], [data-ui-orientation="grid"]) .ui-picker__row { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.ui-picker:is([data-ui-orientation="vertical"], [data-ui-orientation="grid"]) > :is(.ui-picker__more, .ui-picker__add) { flex: none; align-self: center; }
+.ui-picker[data-ui-orientation="vertical"] .ui-picker__row { flex-direction: column; align-items: center; }
+.ui-picker[data-ui-orientation="vertical"][data-ui-size="sm"] .ui-picker__row { align-items: stretch; }
+.ui-picker[data-ui-orientation="vertical"][data-ui-size="sm"] :is(.ui-picker__item, .ui-picker__tile) { max-width: none; }
+.ui-picker[data-ui-orientation="grid"] .ui-picker__row { flex-wrap: wrap; align-content: flex-start; }
+.ui-picker[data-ui-orientation="grid"] .ui-picker__group { flex-basis: 100%; }
+.ui-picker:is([data-ui-orientation="vertical"], [data-ui-orientation="grid"]) .ui-picker__group { align-self: stretch; }
+@media (forced-colors: active) { .ui-picker__item[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+
+:root { --ui-file-picker: "2.4.3"; }

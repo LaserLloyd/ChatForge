@@ -1,0 +1,165 @@
+/* GENERATED part ui-windows.css: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: 8f425919c50cf015 */
+/* ui-windows.css: how ui-windows.js looks (optional part of ThemeForge). Directions:
+   docs/parts/windows.md. The frame and the pills live in shadow trees, so they are styled by
+   part name; an app changes one the same way, in its own file: ui-window::part(bar) { ... } */
+
+/* ---- Without the script the content is an ordinary panel ------------------- */
+ui-window:not(:defined) { display: block; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-1); }
+ui-window:not(:defined) + ui-window:not(:defined) { margin-block-start: var(--space-4); }
+ui-window:not(:defined)::before { content: attr(heading); display: block; margin-block-end: var(--space-2); font-weight: 600; }
+
+/* ---- The page beside docked windows and clear of the pills ----------------- */
+/* On the app's own main area. The widths are px and follow the divider. */
+.ui-beside-windows { box-sizing: border-box; padding-left: var(--ui-dock-left, 0px); padding-right: var(--ui-dock-right, 0px); padding-bottom: var(--ui-switcher-bottom, 0px); }
+
+/* ---- The window ------------------------------------------------------------ */
+ui-window, ui-switcher { display: contents; }
+
+ui-window::part(frame) {
+  position: fixed; z-index: calc(var(--z-window) + var(--ui-window-order, 0)); box-sizing: border-box; display: flex; flex-direction: column; min-width: 0;
+  overflow: hidden; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-container);
+  box-shadow: var(--shadow-3); font: inherit; animation: ui-window-in var(--dur-base) var(--ease-out);
+}
+ui-window:not([data-ui-state="open"])::part(frame) { display: none; }
+ui-window:is([data-ui-layout="left"], [data-ui-layout="right"], [data-ui-layout="full"], [data-ui-layout="sheet"])::part(frame) { border-radius: 0; box-shadow: none; border-block: 0; }
+ui-window:is([data-ui-layout="full"], [data-ui-layout="sheet"])::part(frame) { border-inline: 0; }
+/* On a phone it fills the screen, clear of the notch and of the pills. */
+ui-window[data-ui-layout="sheet"]::part(frame) {
+  inset: var(--ui-switcher-top, 0px) 0 var(--ui-switcher-bottom, 0px); padding-top: env(safe-area-inset-top); animation-name: ui-window-up;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+ui-window::part(bar) {
+  position: relative; z-index: 3; flex: none; display: flex; align-items: center; gap: var(--space-1); min-height: 44px; box-sizing: border-box;
+  padding-inline: 0 var(--space-2); background: var(--surface-2); border-block-end: 1px solid var(--border);
+}
+ui-window::part(grip) { display: none; }
+ui-window[data-ui-layout="sheet"]::part(grip) { display: block; position: absolute; top: 5px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: var(--radius-pill); background: var(--border-strong); }
+ui-window[data-ui-layout="sheet"]::part(bar) { min-height: 56px; padding-block-start: var(--space-2); touch-action: none; }
+
+ui-window::part(handle) {
+  flex: 1 1 auto; align-self: stretch; display: flex; align-items: center; gap: var(--space-2); min-width: min(8.5em, 38%); padding: 0 var(--space-3); border: 0; margin: 0;
+  background: none; color: inherit; font: inherit; text-align: start; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+ui-window[data-ui-layout="sheet"]::part(handle) { cursor: default; }
+ui-window::part(moving) { user-select: none; -webkit-user-select: none; }
+ui-window::part(app-icon) { flex: none; display: inline-flex; color: var(--text-secondary); }
+ui-window::part(title) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; }
+ui-window::part(status) { min-width: 0; flex: 0 4 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--text-secondary); }
+
+ui-window::part(button) {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; margin: 0; border: 0;
+  border-radius: var(--radius-control); background: none; color: var(--text-secondary); cursor: pointer; transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+ui-window::part(button):hover { background: var(--surface-hover); color: var(--text-primary); }
+ui-window::part(minimise) { background: var(--accent-subtle); color: var(--text-primary); }
+ui-window[data-ui-layout="sheet"]::part(layout) { display: none; }
+ui-window::part(handle):focus-visible, ui-window::part(divider):focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -3px; }
+ui-window::part(button):focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -1px; }
+
+/* The body measures itself, so content can answer to the window: @container (max-width: 480px). */
+ui-window::part(body) { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; container-type: inline-size; }
+ui-window > iframe { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; display: block; background: var(--surface-0); }
+ui-window > [slot="bar"] { flex: 0 4 auto; min-width: 0; }
+/* A frame would swallow the drag that passes over it. */
+html[data-ui-dragging] iframe { pointer-events: none; }
+
+/* Layout menu */
+ui-window::part(menu) {
+  position: absolute; z-index: 4; inset-block-start: calc(100% + 4px); inset-inline-end: var(--space-2); display: flex; flex-direction: column; gap: 2px; min-width: 180px; padding: var(--space-1);
+  background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--radius-container); box-shadow: var(--shadow-3);
+}
+ui-window::part(menu-item) { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+ui-window::part(menu-item):hover, ui-window::part(menu-item):focus-visible { background: var(--surface-hover); }
+ui-window::part(menu-item):focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -2px; }
+ui-window::part(menu-item-on) { font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+
+/* Edges to resize by, only while it floats */
+ui-window::part(edge) { position: absolute; z-index: 2; display: none; touch-action: none; }
+ui-window[data-ui-layout="float"]::part(edge) { display: block; }
+ui-window::part(edge-n) { inset: 0 12px auto; height: 5px; cursor: ns-resize; z-index: 4; }
+ui-window::part(edge-s) { inset: auto 12px 0; height: 8px; cursor: ns-resize; }
+ui-window::part(edge-e) { inset: 12px 0 12px auto; width: 8px; cursor: ew-resize; }
+ui-window::part(edge-w) { inset: 12px auto 12px 0; width: 8px; cursor: ew-resize; }
+ui-window::part(edge-ne) { inset: 0 0 auto auto; width: 12px; height: 12px; cursor: nesw-resize; z-index: 4; }
+ui-window::part(edge-nw) { inset: 0 auto auto 0; width: 12px; height: 12px; cursor: nwse-resize; z-index: 4; }
+ui-window::part(edge-se) { inset: auto 0 0 auto; width: 16px; height: 16px; cursor: nwse-resize; }
+ui-window::part(edge-sw) { inset: auto auto 0 0; width: 16px; height: 16px; cursor: nesw-resize; }
+/* A finger needs more to hold. */
+@media (pointer: coarse) {
+  ui-window::part(edge-e), ui-window::part(edge-w) { width: 16px; }
+  ui-window::part(edge-s) { height: 16px; }
+  ui-window::part(edge-se), ui-window::part(edge-sw) { width: 28px; height: 28px; }
+  ui-window::part(button) { width: var(--touch-target); height: var(--touch-target); }
+  ui-window::part(menu-item) { min-height: var(--touch-target); }
+}
+
+/* Between a docked window and the page */
+ui-window::part(divider) { position: absolute; z-index: 2; inset-block: 0; width: 10px; display: none; cursor: col-resize; touch-action: none; background: linear-gradient(var(--border-strong), var(--border-strong)) center / 2px 36px no-repeat; }
+ui-window[data-ui-layout="left"]::part(divider) { display: block; right: 0; }
+ui-window[data-ui-layout="right"]::part(divider) { display: block; left: 0; }
+ui-window::part(divider):hover, ui-window::part(divider):focus-visible { background-image: linear-gradient(var(--accent), var(--accent)); background-size: 3px 100%; }
+
+/* Where letting go would put it */
+ui-window::part(ghost) { position: fixed; z-index: calc(var(--z-window) + 90); box-sizing: border-box; border: 2px solid var(--accent); border-radius: var(--radius-container); background: var(--accent-subtle); opacity: .7; pointer-events: none; }
+
+/* ---- The pills ------------------------------------------------------------- */
+ui-switcher::part(bar) {
+  position: fixed; z-index: calc(var(--z-window) + 95); bottom: var(--ui-switcher-edge, 0px); box-sizing: border-box; display: flex; justify-content: center;
+  padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom)); pointer-events: none;
+}
+ui-switcher[place="top"]::part(bar) { bottom: auto; top: var(--ui-switcher-edge, 0px); padding-block: calc(var(--space-2) + env(safe-area-inset-top)) var(--space-2); }
+ui-switcher[place="inline"]::part(bar) { position: static; z-index: auto; width: auto; padding: 0; justify-content: flex-start; }
+ui-switcher:not([data-ui-filled])::part(bar), ui-switcher[data-ui-keyboard]::part(bar) { display: none; }
+ui-switcher::part(row) { display: flex; gap: var(--space-2); max-width: 100%; padding: 3px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; pointer-events: auto; }
+ui-switcher::part(more-end) { mask-image: linear-gradient(to right, var(--text-primary) calc(100% - 40px), transparent); }
+ui-switcher::part(more-start) { mask-image: linear-gradient(to left, var(--text-primary) calc(100% - 40px), transparent); }
+[dir="rtl"] ui-switcher::part(more-end) { mask-image: linear-gradient(to left, var(--text-primary) calc(100% - 40px), transparent); }
+[dir="rtl"] ui-switcher::part(more-start) { mask-image: linear-gradient(to right, var(--text-primary) calc(100% - 40px), transparent); }
+
+ui-switcher::part(pill) {
+  flex: none; display: inline-flex; align-items: center; max-width: 260px; height: 40px; box-sizing: border-box; color: var(--text-primary);
+  background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--radius-pill); box-shadow: var(--shadow-2);
+  transition: background-color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
+}
+ui-switcher::part(pill):hover { background: var(--surface-hover); }
+ui-switcher::part(pill-open) { background: var(--accent-subtle); }
+ui-switcher::part(pill-done) { background: var(--accent-subtle); border: 2px solid var(--accent); }
+ui-switcher::part(pill-asleep) { border-style: dashed; box-shadow: none; }
+ui-switcher::part(pill-busy) { animation: ui-pill-busy 1.6s ease-in-out infinite; }
+ui-switcher::part(pill-armed) { background: var(--danger); color: var(--on-danger); border-color: transparent; }
+ui-switcher::part(pill-main) { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; height: 100%; padding: 0 var(--space-1) 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: none; color: inherit; font: inherit; cursor: pointer; touch-action: pan-x; user-select: none; -webkit-user-select: none; }
+ui-switcher::part(pill-name) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; }
+ui-switcher::part(pill-status) { min-width: 0; flex: 0 4 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); }
+ui-switcher::part(pill-badge) { flex: none; min-width: 20px; box-sizing: border-box; padding: 0 6px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-size: var(--fs-xs); font-weight: 700; line-height: 20px; text-align: center; }
+ui-switcher::part(pill-close) { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-inline-end: 3px; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; color: inherit; cursor: pointer; }
+ui-switcher::part(pill-close):hover { background: var(--surface-2); }
+ui-switcher::part(pill-main):focus-visible, ui-switcher::part(pill-close):focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 0; }
+ui-switcher::part(icon) { flex: none; }
+@media (pointer: coarse) {
+  ui-switcher::part(pill) { height: var(--touch-target); }
+  ui-switcher::part(pill-close) { width: 40px; height: 40px; }
+}
+
+@keyframes ui-window-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes ui-window-up { from { opacity: 0; transform: translateY(24px); } }
+@keyframes ui-pill-busy { 50% { border-color: var(--accent); } }
+
+@media (prefers-reduced-motion: reduce) {
+  ui-window::part(frame), ui-switcher::part(pill) { animation: none; transition: none; }
+}
+html[data-motion="reduce"] ui-window::part(frame), html[data-motion="reduce"] ui-switcher::part(pill) { animation: none; transition: none; }
+
+/* Forced colours: edges and states drawn with borders, since backgrounds go. */
+@media (forced-colors: active) {
+  ui-window::part(frame), ui-window::part(menu), ui-switcher::part(pill) { border: 1px solid CanvasText; }
+  ui-switcher::part(pill-done) { border: 3px solid Highlight; }
+  ui-switcher::part(pill-asleep) { border-style: dashed; }
+  ui-window::part(menu-item-on) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+@media print { ui-window, ui-switcher { display: none; } }
+
+:root { --ui-file-windows: "2.4.3"; }

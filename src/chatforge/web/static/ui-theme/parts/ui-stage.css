@@ -1,0 +1,46 @@
+/* GENERATED part ui-stage.css: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: 777f47af06f9365d */
+/* ui-stage.css: the circle around ui-stage.js: its ring, its still picture (optional part of ThemeForge).
+   Directions: docs/parts/stage.md. --ui-stage-size is its width; --ui-stage-level the voice, 0 to 1. */
+
+.ui-stage { --ui-stage-level: 0; --ui-stage-ring: var(--border-strong); position: relative; box-sizing: border-box; flex: none; inline-size: var(--ui-stage-size, 160px); max-inline-size: 100%; aspect-ratio: 1; border-radius: 50%; }
+.ui-stage__disc { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--surface-3); color: var(--text-secondary); }
+.ui-stage__disc > * { grid-area: 1 / 1; }
+.ui-stage__canvas, .ui-stage__still { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.ui-stage__canvas { visibility: hidden; }
+.ui-stage[data-ui-live] .ui-stage__canvas { visibility: visible; }
+/* Behind and in front of the character: a scene, a picture or the app's own video, cut to the circle. */
+.ui-stage__scene { inline-size: 100%; block-size: 100%; min-block-size: 0; pointer-events: none; transition: opacity .3s var(--ease-standard); }
+.ui-stage__scene[hidden] { display: none; }
+.ui-stage__scene[data-ui-off] { opacity: 0; }
+.ui-stage__scene > * { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.ui-stage[data-ui-live] :is(.ui-stage__still, .ui-stage__letter), .ui-stage__still[hidden] { display: none; }
+.ui-stage[data-ui-pixel="on"] .ui-stage__canvas { image-rendering: pixelated; }
+.ui-stage__letter { font-size: calc(var(--ui-stage-size, 160px) * .42); font-weight: var(--fw-semibold); line-height: 1; }
+
+/* Sound held back: a button at the foot of the character, below the mouth. It looks slimmer than what a finger needs, and
+   the rest of that is around it. Small, it is the sign alone. */
+.ui-stage__unmute { position: absolute; z-index: 1; inset-block-end: 0; inset-inline: 0; margin-inline: auto; inline-size: fit-content; max-inline-size: 100%; min-inline-size: 32px; min-block-size: 28px; block-size: 28px; justify-content: center; gap: var(--space-1); padding: 0 var(--space-3); border-radius: 999px; font-size: var(--fs-xs); line-height: 1.15; white-space: nowrap; box-shadow: var(--shadow-2); }
+.ui-stage__unmute::after { content: ""; position: absolute; inset: -8px; border-radius: 999px; }
+.ui-stage__unmute span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-stage[data-ui-small] .ui-stage__unmute { inline-size: 28px; min-inline-size: 28px; padding: 0; }
+.ui-stage[data-ui-small] .ui-stage__unmute span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* The ring says the state in colour and grows with the voice, so it works for a still picture too. */
+.ui-stage__ring { position: absolute; inset: -4px; border-radius: 50%; border: 3px solid var(--ui-stage-ring); transition: border-color .2s var(--ease-standard); }
+.ui-stage__ring::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--ui-stage-ring); opacity: calc(var(--ui-stage-level) * .55); transform: scale(calc(1 + var(--ui-stage-level) * .09)); transition: transform .08s linear, opacity .08s linear; }
+.ui-stage[data-ui-state="listening"] { --ui-stage-ring: var(--success); }
+.ui-stage[data-ui-state="talking"] { --ui-stage-ring: var(--accent); }
+.ui-stage:is([data-ui-state="thinking"], [data-ui-state="working"]) { --ui-stage-ring: var(--info); }
+.ui-stage[data-ui-state="error"] { --ui-stage-ring: var(--danger); }
+.ui-stage:is([data-ui-state="thinking"], [data-ui-state="working"]) .ui-stage__ring { border-block-start-color: transparent; animation: ui-stage-turn 1.6s linear infinite; }
+@keyframes ui-stage-turn { to { transform: rotate(1turn); } }
+.ui-stage[data-ui-ring="off"] .ui-stage__ring { display: none; }
+
+html[data-motion="reduce"] .ui-stage__ring { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ui-stage__ring { animation: none !important; } }
+@media (forced-colors: active) { .ui-stage__ring { border-color: CanvasText; } }
+
+:root { --ui-file-stage: "2.4.3"; }

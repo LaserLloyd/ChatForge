@@ -1,35 +1,230 @@
 {
   "name": "ThemeForge",
-  "version": "2.1.0",
-  "hash": "2e6685983f03",
+  "version": "2.4.3",
+  "hash": "35ef618435b7",
   "repo": "LaserLloyd/ThemeForge",
+  "parts": {
+    "core": {
+      "needs": [],
+      "use": "themes, buttons, fields, lists, dialogs, menus, toasts, settings"
+    },
+    "layers": {
+      "needs": [],
+      "use": "the phone's Back button, dragging and swiping for your own panels"
+    },
+    "windows": {
+      "needs": [
+        "layers"
+      ],
+      "use": "windows people keep open, docked beside the page or minimised to pills"
+    },
+    "viewer": {
+      "needs": [
+        "layers"
+      ],
+      "use": "full-screen pictures and videos with swipe, zoom and details"
+    },
+    "menus": {
+      "needs": [],
+      "use": "menus from a list, right-click menus, search and pick, a command palette, shortcuts"
+    },
+    "panes": {
+      "needs": [
+        "layers"
+      ],
+      "use": "a divider between two panes, dialogs and panels people can resize"
+    },
+    "lock": {
+      "needs": [],
+      "use": "a PIN or password page, locking after a time of quiet"
+    },
+    "lists": {
+      "needs": [
+        "layers"
+      ],
+      "use": "lists put in order by dragging, tables that sort and filter"
+    },
+    "picker": {
+      "needs": [
+        "layers",
+        "menus",
+        "lists"
+      ],
+      "use": "a bar of characters, voices, models or accounts to choose from"
+    },
+    "files": {
+      "needs": [],
+      "use": "files dropped, pasted or chosen, with small pictures, progress and retry"
+    },
+    "live": {
+      "needs": [],
+      "use": "a log that follows, jobs with progress, a lost connection"
+    },
+    "waits": {
+      "needs": [],
+      "use": "what to show while something takes time: thinking, drafting, loading, queued"
+    },
+    "chat": {
+      "needs": [
+        "waits"
+      ],
+      "use": "a conversation with a model: growing replies, tools, versions, following the end"
+    },
+    "forms": {
+      "needs": [],
+      "use": "a field for a secret, a form in steps"
+    },
+    "board": {
+      "needs": [
+        "layers",
+        "menus"
+      ],
+      "use": "a surface to arrange things on: drag, resize, line up, undo"
+    },
+    "frames": {
+      "needs": [
+        "menus"
+      ],
+      "use": "a frame editor on a picture: panels, crops, regions"
+    },
+    "stage": {
+      "needs": [],
+      "use": "a character in a circle that listens, thinks and talks, from a picture or a rig"
+    },
+    "rigs": {
+      "needs": [
+        "stage"
+      ],
+      "use": "two ready characters for the stage: a person and a pixel frog"
+    },
+    "animals": {
+      "needs": [
+        "stage"
+      ],
+      "use": "eleven more characters for the stage: owl, penguin, tortoise, bee, bat, octopus, lobster, duck, cat, dog, robot"
+    },
+    "scenes": {
+      "needs": [
+        "stage"
+      ],
+      "use": "backgrounds and overlays for the stage: meadow, night, under water, room, code; rain, snow, confetti, thinking, asleep"
+    },
+    "motion": {
+      "needs": [
+        "layers",
+        "stage"
+      ],
+      "use": "a movement for any character made with sliders and a time line, no code"
+    },
+    "lips": {
+      "needs": [
+        "stage"
+      ],
+      "use": "mouth shapes read from the voice itself, for speech without word timings"
+    },
+    "maker": {
+      "needs": [
+        "stage"
+      ],
+      "use": "make such a character from one picture, with or without an image service"
+    }
+  },
   "files": {
-    "README.md": "ec497d51f0f7de8753551b1fd98d787b62e4fbd81a9bb6d9a81bbba6bc917d22",
-    "VERSION": "aaf04a60ce2472ad8ca2aab23f73a1f209cda6b1c55de6193c75f662c87e8fd8",
-    "adapters/quasar.css": "6e609088f12e8d63707e31ace4cdd86646365c9317d3ef977a77f8593f1e94e2",
-    "adapters/quasar.js": "0eb72ee6b8223d82266cf110b299e1381af2205caff7a1cdd607d921bc0bfba0",
-    "adapters/tailwind-v3.preset.js": "71575425783e94beb3034a56d9138faa548ebefb69a49f0767b7e8d6ae6a9d41",
-    "adapters/tailwind.css": "b60080f7ed41211117cc6c00ac9aa129860811de7f3d8f3c0a8e8ae3fe42f744",
+    "README.md": "a5bb1563e673b551ce6dd471276a572ce67453cda386e18b3a57b0b8c3491681",
+    "VERSION": "e5170db3946f4ef72f58bfcf93ddb90a986236156667da9537323543722d9e2a",
+    "adapters/quasar.css": "a014ab4b6d8b96d21892dd0be2e1ad2d54982c5f92a9e9490604678e0c7b6c3d",
+    "adapters/quasar.js": "e79a0912cda1143dc8073341e5eb0f66e6e2bd55bd488f6fc5cd39fe9b4169e1",
+    "adapters/tailwind-v3.preset.js": "e132f696284a4b092a9d13a9f74209180e7fbfabc9d53de51139144bd47ff189",
+    "adapters/tailwind.css": "689495435c15b250fc840816d589f635af557a31955e6fd0e93f50680e6ff84d",
     "icons-LICENSE.txt": "0978fe25be7223b058e8183a442a1f82010c452c1ef96698197e8a988df19065",
-    "icons.json": "77dc96ca60f95cbf70c8b5690be193e4006420f4f39a240a9d75d24e40c112d8",
-    "icons.svg": "87e196603ccc093a7ae6a6497e205301d40dbc62a98bf3187709ebdb0c69103b",
-    "locales/ar.json": "5089872c6ffda78d95645ce6e8a7a763c68554f22c063ff32e931e31af371a57",
-    "locales/de.json": "d6624a775728afdd0dc460c3151ebaeecaca15363c27573b7486ae36f350ad42",
-    "locales/en.json": "75b8e666489a22346c416ff85d10792c4067eeaeb4f2f20a3e7aaf789a67f069",
-    "locales/es.json": "eac3cf1c0d1b9ee76602a3dd5bbf8632d1dfffe783d632f8021f9627d3078924",
-    "locales/fr.json": "8e73f3048f5fef296beacdbf57be6fe713a713c72d3ca7010630f3df4adea9d3",
-    "locales/ja.json": "68375c434f21d6a62e0949a8ec38773b99c1f94cf0dd6ca6b051d4ccffa7dc15",
-    "locales/pt.json": "46bc8401b4e738ffb47ff103c17a4fa945f614a5892895315d2f2a8216e3e858",
-    "locales/zh.json": "646816529bc51040bd3d9fb84c790a4bda2886cb048a03f41711167585beaf2c",
-    "themes.json": "680c606887c83096b9b316e7773a2ad4f5392f831e217493575b852edefc0b1d",
-    "ui-components.css": "c7dacbc370c165826026fe33bd8c064ff28ca79730ff38b3ff3f584c29c80bd4",
-    "ui-components.js": "b45303aafc2f621f55f241dceffe47a2d830243b1a18c31df2fa05bbae23bcbd",
-    "ui-icon-masks.css": "797c753a16117ce49bc9b4132a7456abd9e95c2a7c7fbda40135e7745adc1a6b",
-    "ui-layered.css": "d5a114c47a97f7162a4bd328752e4076b042ba0f8547a7f50871721eaf5957c4",
-    "ui-theme-base.css": "8652a175ee34933abe281cb1a07638db67d74a830cb4a8e9cf91b518ec794a3a",
-    "ui-theme.css": "33cd2016a8ce8b442883a2e1ced4a9345c411379902eac24b248229285ebe2a9",
-    "ui-theme.d.ts": "35dea3bbd5053f80c242a08abaf8780156f79ccee8df8aa76b2f825a786d31cc",
-    "ui-theme.js": "b2add5ce61bffc8fab79f621114e9e62a786229db3da99bfa20116319735aecd",
-    "update.py": "9f56e303aaf24727efd1b48c0a4f9ca09af09bd4c23b3d563d02bc9e5042f83f"
+    "icons.json": "45212827554824c50fb1fa118d44978d208b22326add0da612dbad342417ed84",
+    "icons.svg": "afdd101132cd6ab2d400597c296fb79ef56827edfd36db000678a28e93bda86a",
+    "locales/ar.json": "a5d7f41ac3d5e956ae8e5c6e7ee3a916569e0835d15bc8e7dafa6d30113536be",
+    "locales/de.json": "343f2aab5ba8c4284e86cf3a139acbec0bc4421fceb405a08fc51223576f8a64",
+    "locales/en.json": "5dfea340216a8d04d16ee87f47017db313a983c48fd179831e82cdddcf99166d",
+    "locales/es.json": "954cad5a17ec7a47c227870db632f5bf6f266fdb4f78effaa96de8c81a4cbeb9",
+    "locales/fr.json": "b2d3f53c25ba97aefcbf9aef91d022c295974fd6b88135b4325f72c49fda5536",
+    "locales/ja.json": "416bd10f9d138b3e5ec17aeb9fffc4e5dd254932bc654a7e857da6747913b70c",
+    "locales/pt.json": "a56b301338ce7c099cf29811c5df115a8bcf12cef38c1d6e72169270468523f1",
+    "locales/zh.json": "e5c285947ac95b9c1bcb7201bf4e3cacd0fedca924a58502ef239983c977e148",
+    "parts/animals.md": "2b3bd34011668f84dd76fdc4f2fd9da10cfae4d83e35da9adf44bbc908526c64",
+    "parts/board.md": "7fec8be5edf98229da8a65b1509b5642234b5c6a8a395642013bef0c6775932b",
+    "parts/chat.md": "f93d4218cbfe25dce9bee6eb17860806947e605962058774a70c1e9193ecd27f",
+    "parts/core.md": "349fa70466533d6a4ed670b7c17fbc3f44b1d5c404b2500a08b2e513f90ce6b6",
+    "parts/files.md": "caa02b5ea0230cf01d9771c495b1bfe91d5e766e046522ee7cc22b0a5109c83e",
+    "parts/forms.md": "b4aecc755773c98c2fbbb4988fc70be0e7341f0a1bfef2f018aee5c415afcbb5",
+    "parts/frames.md": "f759fcf38f77936ef09ad284cc2abb5c9bb7f77861e1ec4848c019b9c6ffe6cc",
+    "parts/index.md": "bdc1d63ee5915f184bd90102636bc92462b25264272a081dbf09c955bec75495",
+    "parts/layers.md": "65d71d212c2ebdd53ddf284753e8ca6dd2a3fe34298447c94f386cdf041b27b8",
+    "parts/lips.md": "fd7edc5ae6019bfd8b312ded5fd6780fe0803235ca52f4bd022bed969f8a8282",
+    "parts/lists.md": "066ebcf61c90baf93a632c2e0b7a3b419779d77bef455b3c1be986c5b0941d76",
+    "parts/live.md": "ef57840258c354553675a0d20b418d91377da427eb744f069552b4e773b3456d",
+    "parts/lock.md": "84538b873135b553862e20d604e3af00b51760823cd5c1e36407ca9a78fd36dd",
+    "parts/maker.md": "f0528322f02ee76b7652d845f3dfe0e213f75740fb0345c8380f511d38e205b2",
+    "parts/maker.words.md": "2d045d6d0057259a000740f4519e8ac51009a2acefc8187749553bd36861298b",
+    "parts/menus.md": "1a422b566cb57c2f823b19048241b10204670a26368cb1b43912e6d37dab428d",
+    "parts/motion.md": "49d16440fe7d5af47d1188b126db55279c0517307adddaee7fde154798d8a8b9",
+    "parts/panes.md": "e77ce10af004c4ec30dbda7043df68c004129933ef830c02f0da7ac8e2595854",
+    "parts/picker.md": "35bef472e13478fabb6e75ee90bd4ed6b88199285eebf03ef759ea802913421f",
+    "parts/rigs.md": "fc84af58252c08c779f3c49735c08980fd4851bea1f90cd3723787bf3a940cf6",
+    "parts/scenes.md": "658d72c721138c998940404a23c822e18ea66781f123eea85f5791bc38dd9584",
+    "parts/stage.chat.md": "b7ebf569724312cc5801eb706348b96547e21d82f34f1ad7a76658a392c512e4",
+    "parts/stage.fail.md": "247b51e2b41122b7d53209b16369ec7777c2a4500055c0c00662a474c10403d7",
+    "parts/stage.film.md": "cb24e4b1570c2874730b084cc2708c3e31745423cf02ec307439a956d163bab3",
+    "parts/stage.md": "8d05f999a1485d03995c0f8e2fa1d93c3a901719c20b83e265dbcf29606835d1",
+    "parts/stage.sound.md": "d34e812d90dd5d3f18dbf6eb7e99dfd32f69cb7ea661dfe931ccc3b06f59434c",
+    "parts/ui-animals.js": "530999ed35cec7c1932bbac7c3f685017c2bd0ea712e9254404f571fee9e71ac",
+    "parts/ui-board.css": "87b1c80811ab5b473b3cb5d1569f03bb4cc375767b97f682f22d6f8a2ef484fd",
+    "parts/ui-board.js": "10e0cbf4d20aa093bd42ef47d79040b3cdf42c33816b8d87805147324f772704",
+    "parts/ui-chat.css": "b2a28d5d01c086881a3392bb49673f6128394abd7251c4e0818a3e61c6f25599",
+    "parts/ui-chat.js": "d3a9d2df954dd1d9efe7c328343d0a94c97bbb4fc04039bb54930f04280cb4bb",
+    "parts/ui-files.css": "2a9ee91e44e162946ab6ec284d6fbc3d972473911c4ded18ea87054c43b4a45e",
+    "parts/ui-files.js": "5fa0916152b7b3e09b87c9b5e8581302adfde4fb23f4d4173823f81d565002a9",
+    "parts/ui-forms.css": "7fd01fa509375dfc2a31b35190935d3fc6e14157fddf878fdd58de304464b42a",
+    "parts/ui-forms.js": "309cb6f1035a036cab2fe83573414d1f026c6f0512e920cb5fb71feb57865058",
+    "parts/ui-frames.css": "59027a6988fe86d065aafb363afc5095b83de63f662418d3f86777dc1664318f",
+    "parts/ui-frames.js": "8ae9fb9a5df40e92c6b387b600954b7a41d112af1e4fa8b1a25d3e36ba0d1956",
+    "parts/ui-layers.js": "7efddecdcc08006340b92ba3b14d2628ff6598c4b861f044d948b29a65958135",
+    "parts/ui-lips.js": "8d23e0533432f455192f2bac83cbc4549b835a0e132724457148873a4721c4e0",
+    "parts/ui-lists.css": "f29da013b71a2496548747c149739261318ce9471c776dd9be9a18801997634b",
+    "parts/ui-lists.js": "db75cd867e00ef813f562a561cbb924a9b53ee911c07e9748ab1b6e8035d305f",
+    "parts/ui-live.css": "998edd7efde916ee60ce77381e5835bf0b2befbca904784049f4509838e0f8c9",
+    "parts/ui-live.js": "77d906ce0d3ab9d391351c47385ed3401700cc3dc62a1cb9d20198777a1dc85c",
+    "parts/ui-lock.css": "b5a1dc022b0de12bfdc3579bd5613df080fc484fe54a64a1a0929506b6b04a13",
+    "parts/ui-lock.js": "446b4f7cd9473925578b4045ae993bc5cc79e88b964ee888b880d3a0dc750c0e",
+    "parts/ui-maker.css": "8d6de1781a33fcbe91d027f3beac683b2c11b4d0e235dbb97b9a6f3048457f48",
+    "parts/ui-maker.js": "4140f02de65f2622c691d04b5639590985682e3c13be8cb13a058a6f9cd0464a",
+    "parts/ui-menus.css": "a698a2a1b297cc79f36e63c56c10c46797ffefa48ba5e49516336af3b612ff47",
+    "parts/ui-menus.js": "eb5b4d355ab3e424434a6df9c6aee51cf2c1a03b2069714d4a06e10ae39e5890",
+    "parts/ui-motion.css": "cf7eccaa5aa039de98f667800d1484a4bbe586f08449c052018d8f61ec78d084",
+    "parts/ui-motion.js": "366be8448944621cdef8ca61f19cef71ac580985439c567c05e3526ed809c54a",
+    "parts/ui-panes.css": "7b93efd0c3202ed4d669c74c25993a43b58040055d487064c3bb792e5a9576b4",
+    "parts/ui-panes.js": "d4b17e4253b617d93ca0625013a84f6f2d2ff14aab4b5690bee9a56df8b34b18",
+    "parts/ui-picker.css": "0324172eda0ddc7513ea16432deb00a165b1c01b7bb3d33b0ee5e8ff0f7a234c",
+    "parts/ui-picker.js": "2a1d28c68dac81780e06fa7a0bf6f7ee1a6ee964761ff3cc37809cf0a961efa2",
+    "parts/ui-rigs.js": "e47e02f18a2ec6a8d1833dbfa256f11b16ad94cc18e3560390e42d4562c3f062",
+    "parts/ui-scenes.js": "735273dae3155c081577b70cc76bc8f27ac4ea0a812611fcda53bd3b89bde3db",
+    "parts/ui-stage.css": "d153e9a3db9727a16349b714c71005ae66b63a145ad9e8e61dd63035ebca895c",
+    "parts/ui-stage.js": "39214223c906a696933845db41767c0f8101b0c86b80b4e0c939bf84761084aa",
+    "parts/ui-viewer.css": "df935bf0f1e490460e2f5c4482eb3981e704e3c4525a524d81563db6c8751b3b",
+    "parts/ui-viewer.js": "535a1aa60cba404184915da5928dce7b133f1e96b5bd6bff99cf39a63519c657",
+    "parts/ui-waits.css": "689582988a2591cb5d4f09e2a9cf1c4fdeaf0608ce63946ef21aa2541cdf695b",
+    "parts/ui-waits.js": "6948216369fef605cd0877050d54da557410406bc798a891a0fdb5ba8c010c1e",
+    "parts/ui-windows.css": "4f1d38cb34130725c832531e7bf442562a6bdd1e8ced1ef2ca37cbeebfec5ce1",
+    "parts/ui-windows.js": "cfcf9de8be0f57e162c7b728f72cbe088b75bbd725fd7869fe86bbe5348131b9",
+    "parts/viewer.md": "14caf49cdb01d7961a749377f07024cc8255eae5fe663610188ce23e945308ab",
+    "parts/waits.md": "08de6210b79f1defe55bc13b2b72d018d3d8c9e4be2f8132bff4aae1f9d195fc",
+    "parts/windows.md": "88aad17afcd22058657321cd650f64d856e04f9807011e38423e4a712d2e252d",
+    "themes.json": "57953aca56616596174319919a266a73331f24553c153ac85d563206e511bd8e",
+    "ui-components.css": "915632267f4da332bb9746681554a7fb31a32949fc404cbcf8b933aa494654ef",
+    "ui-components.js": "4667be363f7d9b1e8ea9e537ba7b018ea16f7dec4dbf761e0bc6cc45a6d93c6f",
+    "ui-icon-masks.css": "35d1d5f8d38152d3a0bf2417fec282be99224d6e3026852d3e697c5c769a2856",
+    "ui-layered-nobase.css": "73f5543826569ed8cf9b9022c7caa31804d66334db88241855a4dc6607e40578",
+    "ui-layered.css": "d406bbcd63274f39bf8d9e8c2037b938df326f5a74cd0e72a0bc557ff8eeef95",
+    "ui-theme-base.css": "a34a2f1b8321ac6efac4cd7df5cf0ed4c8ddba75654220f893cacc45b5b79817",
+    "ui-theme.css": "4f2d98fb91049986d68539f52798b8679f5b6b89f703f6b6ea2b3d3d77406f89",
+    "ui-theme.d.ts": "d87a26e2c50dea82b90e84cbff9f901d8b8d28cedb58476ead3efb93e574b607",
+    "ui-theme.js": "bb3568ac3abcb40c1adfed3475dd684c8d6064136a4ca5cb10ab90548f47203b",
+    "update.py": "266d8566f78f75b79dbb2145b081c86d1d28183d26c67767a787b34a52ec540c"
   }
 }
