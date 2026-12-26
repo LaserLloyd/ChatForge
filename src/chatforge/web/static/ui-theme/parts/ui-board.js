@@ -1,7 +1,7 @@
 /* GENERATED part ui-board.js: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 7faa9f6ce5b8977c */
+   body sha256: 261409c8cc8081c5 */
 /* ui-board.js: a surface to arrange things on by hand: move, resize, line up, copy, undo
    (optional part of ThemeForge; needs ui-components.js, ui-layers.js and ui-menus.js).
    Directions: docs/parts/board.md
@@ -117,7 +117,7 @@
     const stops = (axis, but) => items.filter((i) => !but.has(i.id)).flatMap((i) => (axis ? [i.y, i.y + i.h / 2, i.y + i.h] : [i.x, i.x + i.w / 2, i.x + i.w]));
 
     const stopDrag = o.readOnly ? () => {} : UI.drag(surface, {
-      slop: 4,
+      slop: 4, late: () => true,   // taken at the press, the pointer would bring the click to the board and not to the item
       filter: (e) => {
         if (narrow || (e.pointerType === 'touch' && !e.target.closest('[data-ui-picked]'))) return false;
         const el = e.target.closest('.ui-board__item');
