@@ -1,7 +1,7 @@
-/* GENERATED part ui-viewer.js: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+/* GENERATED part ui-viewer.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 207d3703a2600000 */
+   body sha256: 279f4f3cb60bca39 */
 /* ui-viewer.js: the picture viewer (optional part of ThemeForge; needs ui-components.js,
    ui-layers.js and ui-viewer.css). Directions: docs/parts/viewer.md
 
@@ -381,8 +381,10 @@
      actions   [{ id, label, icon, danger, keep }]: the app's own buttons in the options
      onAction  (id, data, item), called after the viewer has closed; with `keep` while it stays
                open, and a promise it returns holds that button busy
-     Returns the dialog, or null when there is nothing to show. */
-  function viewer({ items, index = 0, actions = [], onAction = null } = {}) {
+     unmute    the words of the button on a video the browser will not start; false: no button by itself
+     Returns the dialog, or null when there is nothing to show. Its on('blocked', ({ blocked }) => ...)
+     says when that button comes and goes, as the stage does. */
+  function viewer({ items, index = 0, actions = [], onAction = null, unmute = true } = {}) {
     const given = (Array.isArray(items) ? items : [items]).map(cleanItem);
     const first = given[clampIndex(index, given.length)];
     const list = given.filter(Boolean);
@@ -454,11 +456,14 @@
     let closed = false;
     const busy = new WeakMap();    // item -> ids of kept actions still at work
     let current = null;            // the media element on screen
+    let prompt = null, onTap = null, turn = 0;    // a video held back: the button; what a tap runs
+    const hearers = [];            // of on('blocked')
 
     const close = ({ fromHistory = false } = {}) => {
       if (closed) return;
       closed = true;
       try { if (current && current.tagName === 'VIDEO') current.pause(); } catch { /* gone */ }
+      unprompt();
       chrome.dispose();
       cleanups.forEach((f) => f());
       if (lb.open) lb.close();
@@ -540,7 +545,9 @@
       const it = nav.items[i];
       if (failed.has(i)) return errorFor(i);
       if (!isVideo(it)) return imgFor(i);
-      return el('video', { src: it.src, controls: '', autoplay: '', ...(it.loop === false ? {} : { loop: '' }), playsinline: '', class: 'ui-viewer-media' });
+      const video = el('video', { src: it.src, controls: '', autoplay: '', ...(it.loop === false ? {} : { loop: '' }), playsinline: '', class: 'ui-viewer-media' });
+      video.addEventListener('play', () => { if (video === current) unprompt(); });     // started by its own controls
+      return video;
     };
     const neighbourFor = (i) => {
       const it = nav.items[i];
@@ -557,6 +564,40 @@
       if (!isVideo(it) && !wantsSaveData()) imgFor(j);
     };
 
+    /* ---- a video the browser will not start: a real button on the picture ------------- */
+    const tell = (blocked) => hearers.slice().forEach((fn) => { try { fn({ blocked }); } catch (e) { global.console.error(e); } });
+    function showPrompt(before = '') {
+      if (prompt || closed) return;
+      const words = (typeof unmute === 'string' && unmute) || t('viewerPlay');
+      const button = el('button', { class: 'ui-btn ui-viewer-unmute', type: 'button', 'aria-label': words, title: words }, [UI.icon('play'), el('span', { text: words })]);
+      button.addEventListener('click', unmuteTap);
+      prompt = button;
+      slideCur.append(button);
+      UI.announce(before + words, lb);
+      tell(true);
+    }
+    function unprompt() {
+      turn++; onTap = null; if (!prompt) return;
+      const button = prompt; prompt = null;
+      const focused = button.contains(doc.activeElement); button.remove();
+      if (focused && !closed) lb.focus();
+      tell(false);
+    }
+    /* Everything here runs inside the tap, which is the only time a browser lets a video start. */
+    function unmuteTap() {
+      const video = current, retry = onTap || (video && video.tagName === 'VIDEO' ? () => video.play() : null);
+      const again = onTap; unprompt(); const mine = turn;
+      if (!retry) return;
+      // Cut short by something newer, or a file that does not play: neither is the browser holding it back.
+      const failed = (e) => { if (mine === turn && !(e && /^(AbortError|NotSupportedError)$/.test(e.name))) blocked(again); };
+      try { const got = retry(); if (got && got.then) got.then(null, failed); } catch (e) { global.console.warn('viewer: ' + ((e && e.message) || e)); failed(e); }
+    }
+    function blocked(retry) {
+      if (!closed && retry === false) unprompt();
+      else if (!closed) { turn++; onTap = typeof retry === 'function' ? retry : null; showPrompt(); }
+      return lb;
+    }
+
     const renderPosition = () => {
       counter.replaceChildren(...(nav.label() ? [el('bdi', { dir: 'ltr', text: nav.label() })] : []));
       if (multi) UI.announce(t('viewerPosition', { n: nav.index + 1, total: nav.size }), lb);
@@ -570,6 +611,7 @@
     const show = () => {
       const i = nav.index;
       try { if (current && current.tagName === 'VIDEO') current.pause(); } catch { /* gone */ }
+      unprompt();
       const shown = mediaFor(i);
       current = shown.classList.contains('ui-viewer-media') ? shown : null;
       slideCur.replaceChildren(shown);
@@ -587,6 +629,13 @@
       dl.setAttribute('download', it.name);
       renderPosition();
       renderSheet();
+      /* autoplay is refused in silence; play() says why. Only that one refusal is "blocked". */
+      const video = current;
+      if (unmute === false || !video || video.tagName !== 'VIDEO') return;
+      const got = video.play();
+      if (got) got.catch((e) => {
+        if (e && e.name === 'NotAllowedError' && video === current && video.paused) showPrompt(multi ? `${t('viewerPosition', { n: nav.index + 1, total: nav.size })}. ` : '');
+      });
     };
 
     // ---- moving: the track slides, then the list steps ---------------------------------
@@ -995,6 +1044,8 @@
       if (nav.current() === it) { dl.setAttribute('href', it.href); dl.setAttribute('download', it.name); renderSheet(); }
       return true;
     };
+    lb.blocked = blocked;
+    lb.on = (type, fn) => { if (type !== 'blocked') return () => {}; hearers.push(fn); return () => { const i = hearers.indexOf(fn); if (i >= 0) hearers.splice(i, 1); }; };
     return lb;
   }
 
@@ -1014,5 +1065,5 @@
 
   viewer.sums = { createGallery, keyDirection, overMedia, createChrome, dragAxis, rubberBand, settleSwipe, settleVertical, isDoubleTap, zoomAt, clampPan, zoomLabel, pinchView, createWheelGesture, neighbourSource, formatBytes, fileNameFromUrl, typeLabel, safeUrl };
   UI.viewer = viewer;
-  UI.part('viewer', /*@version*/'2.4.3', true);
+  UI.part('viewer', /*@version*/'2.4.4', true);
 })(window);

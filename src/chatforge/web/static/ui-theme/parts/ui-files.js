@@ -1,7 +1,7 @@
-/* GENERATED part ui-files.js: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+/* GENERATED part ui-files.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 4dd2863bfde9f224 */
+   body sha256: 8f81427d0a731e17 */
 /* ui-files.js: files dropped, pasted or chosen, and the row of what waits to be sent
    (optional part of ThemeForge; needs ui-components.js). Directions: docs/parts/files.md
 
@@ -40,16 +40,22 @@
     return { files, refused };
   }
 
-  /* dropZone(zone, { accept, multiple, maxSize, maxFiles, paste, page, button, targets, onFiles, onRefused })
+  /* dropZone(zone, { accept, multiple, maxSize, maxFiles, paste, page, button, targets, hint, onFiles, onRefused })
      zone: null for a chooser or a paste without an element of its own. targets: [{ id, label, detail, icon, accept }]
      are areas to drop on; onFiles(files, id). Beside them nothing is taken, and Escape calls the drop off.
+     A function (drag) => list instead is asked when files come, and before any other way in; hint is a
+     line over the areas (docs/parts/files.targets.md).
      page: true takes files dropped anywhere on the page; paste: true (or an element) takes
      pictures from the clipboard; strict: false lets accept count only for the button that chooses.
      Returns { choose, take, disabled, destroy }. */
   function dropZone(zone, options = {}) {
     if (zone && zones.has(zone)) return zones.get(zone);
     const o = Object.assign({ accept: (zone && zone.dataset.accept) || '', maxSize: (zone && +zone.dataset.maxSize) || 0, multiple: true, strict: true }, options);
-    const targets = o.targets && o.targets.length ? o.targets : null;
+    const dynamic = typeof o.targets === 'function';
+    const targets = !dynamic && o.targets && o.targets.length ? o.targets : null;
+    const aimed = dynamic || !!targets;
+    // With a function or a hint the overlay is also said. A plain list stays as it was.
+    const speaks = aimed && (dynamic || !!o.hint);
     const acceptFor = (to) => (to && to.accept) || o.accept;
     const input = node('input', { type: 'file', hidden: true, accept: acceptFor(targets && targets[0]) || null, multiple: o.multiple !== false, tabindex: -1 });
     // Without a zone, what stands for it: where the paste is heard, else nothing on the page.
@@ -57,11 +63,51 @@
     (zone || doc.body).append(input);
     if (zone) zone.classList.add('ui-drop');
     // For dragging only: whoever does not drag has the app's own buttons.
-    const areas = zone && targets ? node('div', { class: 'ui-drop__targets', 'aria-hidden': 'true', hidden: true }, targets.map((x) => node('div', { class: 'ui-drop__target', 'data-ui-target': x.id }, x.icon && UI.icon(x.icon), node('span', { text: x.label }), x.detail && node('small', { text: x.detail })))) : null;
+    const area = (x) => node('div', { class: 'ui-drop__target', 'data-ui-target': x.id }, x.icon && UI.icon(x.icon), node('span', { text: x.label }), x.detail && node('small', { text: x.detail }));
+    const areas = zone && aimed ? node('div', { class: 'ui-drop__targets', 'aria-hidden': 'true', hidden: true }, (targets || []).map(area)) : null;
     if (areas) { zone.append(areas); zone.setAttribute('data-ui-targets', ''); }
     let depth = 0, off = false;
-    const areaAt = (e) => { const n = e.target && (e.target.nodeType === 3 ? e.target.parentNode : e.target), a = n && n.closest && n.closest('[data-ui-target]'); return a && areas && a.parentNode === areas ? a : null; };
-    const mark = (a) => { if (areas) [...areas.children].forEach((x) => x.toggleAttribute('data-ui-over', x === a)); };
+    const areaAt = (e) => { const n = e.target && (e.target.nodeType === 3 ? e.target.parentNode : e.target), a = n && n.closest && n.closest('[data-ui-target]'); return a && areas && areas.contains(a) ? a : null; };
+    let marked = null, later = 0, spoken = '';
+    const mark = (a) => {
+      if (!areas) return;
+      areas.querySelectorAll('.ui-drop__target').forEach((x) => x.toggleAttribute('data-ui-over', x === a));
+      if (a === marked) return;
+      marked = a; global.clearTimeout(later);
+      // Said once the pointer rests there: going to and fro is not read out.
+      if (a && speaks) later = global.setTimeout(() => {
+        const x = now && now.find((y) => String(y.id) === a.getAttribute('data-ui-target'));
+        const words = x ? x.label + (x.detail ? ', ' + x.detail : '') : '';
+        if (words && words !== spoken) UI.announce(spoken = words, host);
+      }, 500);
+    };
+    // What is offered to these files. A function is asked each time, so rights that changed in between count.
+    const ask = (drag) => {
+      if (!dynamic) return targets || [];
+      try { return [...(o.targets(drag) || [])].filter(Boolean); } catch (e) { global.console.error('UIComponents.dropZone: targets', e); return []; }
+    };
+    const dragOf = (files, event) => ({ types: files.map((f) => f.type), count: files.length, event });
+    // `now` is what the drag over the zone is offered, asked once when it comes in.
+    let now = null, hinted = '', told = '', toldAt = 0;
+    const none = () => dynamic && !(now && now.length);
+    function offer(e) {
+      if (now) return false;
+      const drag = dragOf([...(e.dataTransfer.items || [])].filter((i) => i.kind === 'file'), e);
+      now = ask(drag);
+      if (!areas) return true;
+      let hint = o.hint;
+      if (typeof hint === 'function') { try { hint = hint(drag); } catch (x) { global.console.error('UIComponents.dropZone: hint', x); hint = ''; } }
+      hinted = hint ? String(hint) : '';
+      // With a line of words the areas stand in a row of their own, under it.
+      if (speaks) { const set = now.map(area); areas.replaceChildren(...(hinted ? [node('div', { class: 'ui-drop__hint', text: hinted }), node('div', { class: 'ui-drop__row' }, set)] : set)); }
+      return true;
+    }
+    // The same words again within a few seconds (out of the zone and back in) are not repeated.
+    function appear() {
+      const words = (hinted || t('filesDrop', host)) + ': ' + now.map((x) => x.label).join(', ');
+      if (words !== told || Date.now() - toldAt > 4000) UI.announce(words, host);
+      told = words; toldAt = Date.now(); spoken = '';
+    }
     /* Switched off by the app, or behind an open dialog: then a file dropped here goes nowhere, and does not open in place of the page. */
     const shut = (e) => {
       if (off) return true;
@@ -70,14 +116,19 @@
       return open.some((x) => x.contains(host)) ? open.some((x) => !x.contains(host) && x.contains(e.target)) : !!open.length;
     };
     const target = o.page ? global : zone;
-    function take(list, id) {
-      const to = targets && (targets.find((x) => String(x.id) === String(id)) || targets[0]);
-      const { files, refused } = sift([...list], Object.assign({}, o, { accept: o.strict === false ? '' : acceptFor(to) }));
+    // offered: what a drag was shown; any other way in asks now. A named target that is not offered is refused.
+    function give(list, id, offered, event) {
+      const all = [...list];
+      if (!offered) offered = all.length ? ask(dragOf(all, event)) : [];
+      const named = id !== undefined && id !== null;
+      const to = aimed ? offered.find((x) => String(x.id) === String(id)) || (dynamic && named ? null : offered[0]) : null;
+      const { files, refused } = dynamic && !to ? { files: [], refused: all.map((file) => ({ file, why: 'target' })) }
+        : sift(all, Object.assign({}, o, { accept: o.strict === false ? '' : acceptFor(to) }));
       if (refused.length) {
         if (o.onRefused) o.onRefused(refused);
         else {
           const r = refused[0], name = r.file.name;
-          UI.toast(r.why === 'size' ? t('filesBig', host, { name, size: sizeText(o.maxSize) }) : r.why === 'count' ? t('filesMany', host, { count: o.multiple === false ? 1 : o.maxFiles }) : t('filesType', host, { name }), { kind: 'warning' });
+          UI.toast(r.why === 'target' ? t('filesNoPlace', host, { name }) : r.why === 'size' ? t('filesBig', host, { name, size: sizeText(o.maxSize) }) : r.why === 'count' ? t('filesMany', host, { count: o.multiple === false ? 1 : o.maxFiles }) : t('filesType', host, { name }), { kind: 'warning' });
         }
       }
       if (!files.length) return;
@@ -86,31 +137,48 @@
     }
     const has = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
     let off2 = false;                    // called off with Escape, until these files have left
-    const clear = () => { depth = 0; off2 = false; host.removeAttribute('data-ui-over'); if (areas) areas.hidden = true; mark(null); };
-    const enter = (e) => { if (!has(e) || shut(e)) return; e.preventDefault(); depth++; if (off2) return; host.setAttribute('data-ui-over', ''); if (areas) areas.hidden = false; if (!host.hasAttribute('data-ui-drop-label')) host.setAttribute('data-ui-drop-label', t('filesDrop', host)); };
-    const over = (e) => { if (!has(e)) return; if (shut(e)) { if (!e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } return; } e.preventDefault(); const a = areaAt(e); e.dataTransfer.dropEffect = off2 || (areas && !a) ? 'none' : 'copy'; mark(a); };
+    const clear = () => { depth = 0; off2 = false; now = null; host.removeAttribute('data-ui-over'); if (areas) areas.hidden = true; mark(null); };
+    const enter = (e) => {
+      if (!has(e) || shut(e)) return;
+      e.preventDefault(); depth++;
+      if (off2) return;
+      const first = offer(e);
+      if (none()) return;                // nothing applies: no overlay
+      host.setAttribute('data-ui-over', ''); if (areas) areas.hidden = false; if (!host.hasAttribute('data-ui-drop-label')) host.setAttribute('data-ui-drop-label', t('filesDrop', host));
+      if (first && areas && speaks) appear();
+    };
+    // Taken from the browser, so that it does not open in place of the page, and given to nobody.
+    const refuse = (e) => { if (!e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } };
+    const over = (e) => {
+      if (!has(e)) return;
+      if (shut(e)) { refuse(e); return; }
+      if (!off2) { offer(e); if (none()) { refuse(e); return; } }
+      e.preventDefault(); const a = areaAt(e); e.dataTransfer.dropEffect = off2 || (areas && !a) ? 'none' : 'copy'; mark(a);
+    };
     // Most systems end the drag themselves at Escape; where the page hears the key it does the same.
     const esc = (e) => { if (e.key !== 'Escape' || !areas || areas.hidden) return; e.preventDefault(); e.stopPropagation(); const n = depth; clear(); depth = n; off2 = true; };
     const leave = (e) => { if (has(e) && --depth <= 0) clear(); };
     const drop = (e) => {
       if (!has(e)) return;
       if (shut(e)) { e.preventDefault(); clear(); return; }
-      const area = areaAt(e), none = off2 || (areas && !area);
-      e.preventDefault(); clear(); if (none) return;
+      const at = areaAt(e);
+      if (!off2) offer(e);
+      const offered = now, no = off2 || none() || (areas && !at);
+      e.preventDefault(); clear(); if (no) return;
       // A folder comes along as a file that cannot be read.
       const entries = [...(e.dataTransfer.items || [])].filter((i) => i.kind === 'file');
       const folder = entries.map((i) => { const x = i.webkitGetAsEntry && i.webkitGetAsEntry(); return !!x && x.isDirectory; });
       const files = [...e.dataTransfer.files];
       if (folder.some(Boolean)) UI.toast(t('filesFolder', host), { kind: 'warning' });
-      take(files.filter((_f, i) => !folder[i]), area && area.getAttribute('data-ui-target'));
+      give(files.filter((_f, i) => !folder[i]), at ? at.getAttribute('data-ui-target') : undefined, offered, e);
     };
     const paste = (e) => { const files = [...((e.clipboardData && e.clipboardData.files) || [])]; if (!files.length || shut(e)) return;
       // A document or a table puts a picture of itself beside its text: then the text is what was meant.
       const words = e.clipboardData.getData && e.clipboardData.getData('text/plain'); // (a copied file can bring its own name as text)
       const names = words ? words.trim().split(/\s*[\r\n]+\s*/).every((x) => files.some((f) => f.name === x)) : true;
       if (words && words.trim() && !names && files.every((f) => /^image\//.test(f.type))) return;
-      e.preventDefault(); take(files); };
-    const picked = () => { const files = [...input.files]; input.value = ''; if (!off) take(files); };
+      e.preventDefault(); give(files, undefined, null, e); };
+    const picked = (e) => { const files = [...input.files]; input.value = ''; if (!off) give(files, undefined, null, e); };
     const choose = () => { if (!off) input.click(); };
     const button = o.button || (zone && zone.querySelector('[data-ui-choose]'));
     if (button) button.addEventListener('click', choose);
@@ -120,7 +188,7 @@
     global.addEventListener('dragend', clear); if (areas) doc.addEventListener('keydown', esc, true);
     if (pasteOn) pasteOn.addEventListener('paste', paste);
     input.addEventListener('change', picked);
-    const me = { choose, take, get disabled() { return off; }, set disabled(v) { off = !!v; if (off) clear(); }, destroy() {
+    const me = { choose, take: (list, id) => give(list, id), get disabled() { return off; }, set disabled(v) { off = !!v; if (off) clear(); }, destroy() {
       if (target) on.forEach(([type, fn]) => target.removeEventListener(type, fn)); global.removeEventListener('dragend', clear); doc.removeEventListener('keydown', esc, true);
       if (pasteOn) pasteOn.removeEventListener('paste', paste);
       if (button) button.removeEventListener('click', choose);
@@ -238,5 +306,5 @@
   UI.attachments = attachments;
   UI.fileSize = sizeText;
   UI.dropZone.sums = { accepts, sift };
-  UI.part('files', /*@version*/'2.4.3', true);
+  UI.part('files', /*@version*/'2.4.4', true);
 })(window);

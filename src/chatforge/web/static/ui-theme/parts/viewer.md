@@ -39,4 +39,6 @@ An item may also be just an address. Addresses other than http, https, blob and 
 
 `actions` can also be a function, `(data, item) => [...]`: then each picture has its own buttons. `loop: false` on an item plays a video once; `update(place or src, { loop })` changes it for the video that is playing, without starting it again: with false it plays to its end and stops there, with true one that has ended begins again.
 
+**A video the browser will not start** (`play()` refused with `NotAllowedError`: sound before any tap, or a saver mode) gets the button "Play video" on it, and one tap plays it with sound. It goes when the video starts, the picture changes or the viewer closes. `unmute: 'Tap to watch'` gives your own words, `unmute: false` no button. `dialog.on('blocked', ({ blocked }) => {})` says when it comes and goes, as on the stage, and gives back a function that stops listening. `dialog.blocked(retry)` shows it for sound of your own (the tap runs `retry` in place of playing the video; a `retry` that fails brings it back, except with `AbortError`), `dialog.blocked(false)` takes it away.
+
 `viewer()` gives back the dialog. Its `update(place or src, { details, text, name, loop })` changes an item while it is open, for a status that comes late.

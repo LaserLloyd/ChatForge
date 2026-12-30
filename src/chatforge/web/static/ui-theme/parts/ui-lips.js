@@ -1,7 +1,7 @@
-/* GENERATED part ui-lips.js: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+/* GENERATED part ui-lips.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: abbeed4b691e7435 */
+   body sha256: 8409c8814431c953 */
 /* ui-lips.js: mouth shapes read from the voice itself, for speech that comes without word timings
    (optional part of ThemeForge; needs ui-stage.js, and the folder vendor/headaudio on your server).
    Directions: docs/parts/lips.md
@@ -83,5 +83,5 @@
   }
 
   UI.lips = Object.assign(lips, { create: lips, files: Object.values(FILES), feel: FEEL, load: (url) => import(url) });
-  UI.part('lips', /*@version*/'2.4.3', false);
+  UI.part('lips', /*@version*/'2.4.4', false);
 })(typeof window !== 'undefined' ? window : globalThis);

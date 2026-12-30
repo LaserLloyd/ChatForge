@@ -1,7 +1,7 @@
-/* GENERATED part ui-files.css: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+/* GENERATED part ui-files.css: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: b2e61de24fe1ce9c */
+   body sha256: d3e4a6788d7cb112 */
 /* ui-files.css: how ui-files.js looks (optional part of ThemeForge). Directions: docs/parts/files.md */
 
 .ui-drop { position: relative; }
@@ -10,6 +10,10 @@
 .ui-drop__targets { position: absolute; inset: 0; z-index: var(--z-sticky); display: flex; flex-wrap: wrap; background: color-mix(in srgb, var(--surface-1) 92%, transparent); }
 .ui-drop__targets[hidden] { display: none; }
 .ui-drop__target { flex: 1 1 12rem; display: grid; place-items: center; place-content: center; gap: var(--space-1); min-width: 0; padding: var(--space-2); border: 2px dashed var(--border-strong); border-radius: var(--radius-container); color: var(--text-primary); font-weight: var(--fw-semibold); text-align: center; overflow-wrap: anywhere; }
+/* With a line of words over them: the line, and under it the row. */
+.ui-drop__targets:has(> .ui-drop__hint) { flex-direction: column; flex-wrap: nowrap; }
+.ui-drop__row { flex: 1 1 auto; display: flex; flex-wrap: wrap; min-height: 0; }
+.ui-drop__hint { flex: none; padding: var(--space-2); color: var(--text-primary); font-size: var(--fs-control); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
 .ui-drop__target > * { pointer-events: none; }
 .ui-drop__target small { font-weight: var(--fw-normal, 400); font-size: var(--fs-xs); }
 .ui-drop__target[data-ui-over] { border: 2px solid var(--selected); background: var(--selected); color: var(--on-selected); }
@@ -24,4 +28,4 @@
 .ui-attachment[data-state="failed"] .ui-tray__note { color: var(--danger-text); }
 .ui-tray__bar { width: 100%; height: 4px; }
 
-:root { --ui-file-files: "2.4.3"; }
+:root { --ui-file-files: "2.4.4"; }

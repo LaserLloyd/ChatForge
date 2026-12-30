@@ -1,7 +1,7 @@
-/* GENERATED part ui-menus.js: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+/* GENERATED part ui-menus.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 53b1d148f3ec95c7 */
+   body sha256: b8d532cb8a34706f */
 /* ui-menus.js: menus made from a list, right-click menus, a searchable command palette and
    keyboard shortcuts (optional part of ThemeForge; needs ui-components.js).
    Directions: docs/parts/menus.md
@@ -65,13 +65,13 @@
         if (item.run) item.run(item.checked === undefined ? e : item.checked);
         return;
       }
-      close();
+      close(link && !item.download && !(e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) ? { e, link: el.href } : undefined);
       if (item.run) item.run(e);
     });
     return el;
   }
 
-  function place(pop, at) {
+  function place(pop, at, side) {
     // What can be seen: a phone's keyboard or a zoom leaves less than the window has.
     const st = pop.style, seen = global.visualViewport, x0 = seen ? Math.max(0, seen.offsetLeft) : 0, y0 = seen ? Math.max(0, seen.offsetTop) : 0;
     const vw = Math.min(doc.documentElement.clientWidth, seen ? x0 + seen.width : Infinity), vh = Math.min(doc.documentElement.clientHeight, seen ? y0 + seen.height : Infinity);
@@ -83,9 +83,24 @@
     if (x + w > vw - 8) x = at.getBoundingClientRect ? box.right - w : box.left - w;
     let y = box.bottom + gap;
     if (y + h > vh - 8 && box.top - gap - h >= y0 + 8) y = box.top - gap - h;
+    // Beside `at`, tops level: the side asked for, else the other, else below or above as ever.
+    if (side === 'start' || side === 'end') {
+      const before = box.left - gap - w, after = box.right + gap, left = (side === 'start') !== rtl;
+      const free = (left ? [before, after] : [after, before]).find((v) => v >= x0 + 8 && v + w <= vw - 8);
+      if (free !== undefined) { x = free; y = box.top; }
+    }
     st.left = Math.max(x0 + 8, Math.min(x, vw - w - 8)) + 'px';
     st.top = Math.max(y0 + 8, Math.min(y, vh - h - 8)) + 'px';
   }
+
+  // A sheet stands at the bottom of what can be seen, so a phone's keyboard does not cover it. Some of the page stays free above it.
+  function stand(pop) {
+    const st = pop.style, seen = global.visualViewport, root = doc.documentElement;
+    const x = seen ? seen.offsetLeft : 0, y = seen ? seen.offsetTop : 0, w = seen ? seen.width : root.clientWidth, h = seen ? seen.height : root.clientHeight;
+    st.left = x + 'px'; st.width = w + 'px'; st.maxHeight = Math.max(96, h - 56) + 'px'; st.top = '0px';
+    st.top = y + h - pop.offsetHeight + 'px';
+  }
+  const phone = () => global.matchMedia('(pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 499px)').matches;
 
   /* Is any of it on the screen? Not when it was scrolled out of the window or out of a box that scrolls. */
   function onScreen(el) {
@@ -99,7 +114,7 @@
     return r > l && u > t;
   }
 
-  // menu(items, { at, label, onClose }): `at` is a button or { x, y }. Returns { close }.
+  // menu(items, { at, side, sheet, label, onClose }): `at` is a button or { x, y }. Returns { close }.
   function menu(items, options = {}) {
     const at = options.at || { x: 8, y: 8 };
     const anchor = at.getBoundingClientRect ? at : null;
@@ -107,29 +122,55 @@
     if (current) current.close();
     if (shut) { again = null; return { node: null, close() {} }; }
     const before = doc.activeElement;
-    const pop = node('div', { class: 'ui-menu ui-menu--made', popover: anchor ? 'auto' : 'manual', role: 'menu', 'aria-label': options.label || t('menu') });
+    // A sheet does not hang on its button, and closes by the handlers here.
+    const sheet = options.sheet === true || (options.sheet === 'phone' && phone());
+    const name = options.label || t('menu');
+    const pop = node('div', { class: 'ui-menu ui-menu--made' + (sheet ? ' ui-menu--sheet' : ''), popover: anchor && !sheet ? 'auto' : 'manual', role: 'menu', 'aria-label': name });
+    const put = () => (sheet ? stand(pop) : place(pop, at, options.side));
+    let release = null, left = false;              // takes the sheet's Back entry off; whether a link was followed out of it
+    // What dims the page behind a sheet: a popover's own ::backdrop lets every press through. It closes on the click,
+    // so that nothing under it gets one.
+    const dim = sheet ? node('div', { class: 'ui-menu__dim', popover: 'manual', 'aria-hidden': 'true', on: { mousedown: (e) => e.preventDefault(), click: (e) => { e.stopPropagation(); close(); } } }) : null;
     const me = { node: pop, close };
     let done = false, inside = false;
-    // The menu goes first, so that what an item opens can take the focus.
-    function close() {
+    // The menu goes first, so that what an item opens can take the focus. `went` is a followed link.
+    function close(went) {
       if (done) return;
       done = true;
       if (current === me) current = null;
       const held = pop.contains(doc.activeElement) || doc.activeElement === doc.body;
       stopListening();
       pop.remove();
+      if (dim) dim.remove();
+      if (release) {
+        const off = release; release = null;
+        // Going back now would call a navigation off. So afterwards, and only when the page stays (a router, or a #). Where
+        // the address turns out to be a download, the entry is still there: then Back steps over it.
+        if (went && /^https?:/i.test(went.link || '')) global.setTimeout(() => { if (went.e.defaultPrevented || went.link.split('#')[0] === global.location.href.split('#')[0]) off(); else left = true; }, 0);
+        else off();
+      }
       if (anchor && anchor.hasAttribute('aria-expanded')) anchor.setAttribute('aria-expanded', 'false');
       if (held && before && before.isConnected) before.focus({ preventScroll: true });
       if (options.onClose) options.onClose();
     }
     const fill = (list, trail) => {
       inside = !!trail;
-      pop.replaceChildren(...(trail ? [row({ label: trail.label, icon: 'chevron-left', stay: true, run: () => { fill(trail.list, trail.up); focusOn(trail.at); } }, close), row('-')] : []),
+      let head = null, words = '';
+      if (trail) {
+        head = row({ label: trail.label === undefined || trail.label === null ? trail.title : trail.label, icon: 'chevron-left', stay: true, run: () => { fill(trail.list, trail.up); focusOn(trail.at); if (sheet || options.side) put(); } }, close);
+        words = head.textContent.trim() || trail.title || name;
+        head.classList.add('ui-menu__back');
+        head.setAttribute('aria-label', t('back', anchor) + ': ' + words);
+      }
+      // The menu is named after the level it shows.
+      pop.setAttribute('aria-label', trail ? words : name);
+      pop.replaceChildren(...(head ? [head, row('-')] : []),
         ...list.filter(Boolean).map((item) => row(item, close, (sub) => {
-          fill(sub.items, { label: sub.label, list, up: trail, at: list.filter(Boolean).indexOf(item) + (trail ? 2 : 0) });
+          fill(sub.items, { label: sub.label, title: sub.title, list, up: trail, at: list.filter(Boolean).indexOf(item) + (trail ? 2 : 0) });
           focusOn(2);
-          place(pop, at);
+          put();
         })));
+      pop.scrollTop = 0;
     };
     const focusOn = (i) => { const el = pop.children[i]; if (el && el.focus) el.focus(); };
     const outside = (e) => { if (!pop.contains(e.target)) close(); };
@@ -139,8 +180,8 @@
     const slid = (e) => { if (!pop.contains(e.target) && (anchor ? !anchor.isConnected || !anchor.getClientRects().length : Date.now() - opened >= 350)) close(); };
     // Another size, as when a phone puts its keyboard away or is turned: the menu only goes when its button is gone.
     const sized = () => {
-      if (anchor && (!anchor.isConnected || (anchor.checkVisibility && !anchor.checkVisibility()))) { close(); return; }
-      place(pop, at); home = anchor && anchor.getBoundingClientRect();
+      if (!sheet && anchor && (!anchor.isConnected || (anchor.checkVisibility && !anchor.checkVisibility()))) { close(); return; }
+      put(); home = anchor && anchor.getBoundingClientRect();
     };
     // The button can move with no word to anybody: the page lays itself out after the window did, a reply grows above it. So
     // while the menu is open it is looked at with each drawing. A button that is hidden meanwhile (shown on hover only) has no
@@ -151,7 +192,7 @@
       if (!anchor.isConnected) { close(); return; }
       if (!anchor.getClientRects().length) return;
       const b = anchor.getBoundingClientRect(); if (Math.abs(b.top - home.top) < .5 && Math.abs(b.left - home.left) < .5 && Math.abs(b.right - home.right) < .5 && Math.abs(b.bottom - home.bottom) < .5) return;
-      home = b; if (onScreen(anchor)) place(pop, at); else close();
+      home = b; if (onScreen(anchor)) put(); else close();
     };
     // A menu at the pointer opens while the button or the finger is still down, on some systems. The browser would
     // take the release for a press outside and close it, so there only a new press outside closes it.
@@ -164,7 +205,7 @@
       }
       else { again = null; if (!anchor) outside(e); }
     };
-    const esc = (e) => { if (!anchor && e.key === 'Escape' && !pop.contains(e.target)) { e.preventDefault(); e.stopPropagation(); close(); } };
+    const esc = (e) => { if ((!anchor || sheet) && e.key === 'Escape' && !pop.contains(e.target)) { e.preventDefault(); e.stopPropagation(); close(); } };
     const eye = global.visualViewport;
     const stopListening = () => { global.cancelAnimationFrame(look); if (eye) ['resize', 'scroll'].forEach((type) => eye.removeEventListener(type, sized)); global.removeEventListener('resize', sized); doc.removeEventListener('scroll', slid, true); doc.removeEventListener('pointerdown', press, true); doc.removeEventListener('keydown', esc, true); };
     fill(items);
@@ -176,22 +217,28 @@
     });
     pop.addEventListener('toggle', (e) => { if (e.newState === 'closed') close(); });
     pop.style.right = 'auto'; pop.style.bottom = 'auto'; pop.style.left = '0px'; pop.style.top = '0px';
-    hostOf(anchor || before).append(pop);
+    const host = hostOf(anchor || before);
+    if (dim) { host.append(dim); if (dim.showPopover) dim.showPopover(); }
+    host.append(pop);
     current = me;
     if (pop.showPopover) pop.showPopover();
-    place(pop, at);
+    put();
+    if (sheet && UI.back) release = UI.back(() => { release = null; if (left) global.history.back(); else close(); });
     if (anchor && anchor.hasAttribute('aria-expanded')) anchor.setAttribute('aria-expanded', 'true');
     // Core focuses the first item when the browser says the menu is open; this is for the ones that never say.
     const first = [...pop.children].find((n) => n.matches('.ui-menu__item'));
     if (first) first.focus({ preventScroll: true });
     global.addEventListener('resize', sized); if (eye) ['resize', 'scroll'].forEach((type) => eye.addEventListener(type, sized));
-    if (anchor && !done) look = global.requestAnimationFrame(follow);
-    doc.addEventListener('scroll', slid, true);
-    doc.addEventListener('pointerdown', press, true); doc.addEventListener('keydown', esc, true);
+    if (!sheet) {
+      if (anchor && !done) look = global.requestAnimationFrame(follow);
+      doc.addEventListener('scroll', slid, true);
+      doc.addEventListener('pointerdown', press, true);
+    }
+    doc.addEventListener('keydown', esc, true);
     return me;
   }
 
-  /* contextMenu(target, items, { native }): right click, the menu key, Shift+F10, and a long
+  /* contextMenu(target, items, { native, label, sheet }): right click, the menu key, Shift+F10, and a long
      press on touch. `items` is a list or (event, element) => list; nothing means the browser's
      own menu. Shift with the right button always gives the browser's own. */
   function contextMenu(target, items, options = {}) {
@@ -201,7 +248,7 @@
       if (native && e.target.closest && e.target.closest(native)) return false;
       const list = typeof items === 'function' ? items(e, e.target) : items;
       if (!list || !list.length) return false;
-      menu(list, { at, label: options.label });
+      menu(list, { at, label: options.label, sheet: options.sheet });
       return true;
     };
     const onMenu = (e) => {
@@ -495,5 +542,5 @@
   UI.contextMenu = contextMenu;
   UI.pick = pick;
   UI.commands = api;
-  UI.part('menus', /*@version*/'2.4.3', true);
+  UI.part('menus', /*@version*/'2.4.4', true);
 })(window);

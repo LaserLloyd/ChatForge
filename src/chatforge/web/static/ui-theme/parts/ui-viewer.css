@@ -1,7 +1,7 @@
-/* GENERATED part ui-viewer.css: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+/* GENERATED part ui-viewer.css: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 33ef4bef006b3b0a */
+   body sha256: 3848d93282c7f549 */
 /* ui-viewer.css: how ui-viewer.js looks (optional part of ThemeForge). Directions:
    docs/parts/viewer.md. Pictures are judged on black in every theme, so the ground here is not a
    theme colour; everything else is. The slide, the pull and the zoom are transforms the script sets. */
@@ -52,6 +52,13 @@
 .ui-viewer-error p { margin: 0; font-size: 0.9375rem; line-height: 1.45; }
 .ui-viewer .ui-viewer-error .ui-viewer-act { justify-content: center; color: var(--on-media); background: transparent; border-color: var(--ui-viewer-line); }
 @media (forced-colors: active) { .ui-viewer-error { border: 1px solid CanvasText; } }
+
+/* A video the browser will not start. Above the middle: the video's own controls lie along its foot. */
+.ui-viewer .ui-viewer-unmute {
+  position: absolute; z-index: 4; inset: 0 0 64px; margin: auto; width: fit-content; height: fit-content; max-width: calc(100% - 24px);
+  min-width: 48px; min-height: 48px; justify-content: center; gap: var(--space-2); padding: var(--space-2) var(--space-4);
+  border-radius: 999px; box-shadow: var(--shadow-3);
+}
 
 /* ---- the controls (they fade unless .ui-viewer-awake or focused) ---- */
 .ui-viewer-chrome { transition: opacity 0.25s ease; }
@@ -187,4 +194,4 @@ html[data-motion="reduce"] :is(.ui-viewer-chrome, .ui-viewer-track, .ui-viewer-s
   .ui-viewer-close, .ui-viewer-nav, .ui-viewer-counter, .ui-viewer-bar, .ui-viewer-sheet { border: 1px solid CanvasText; }
 }
 
-:root { --ui-file-viewer: "2.4.3"; }
+:root { --ui-file-viewer: "2.4.4"; }

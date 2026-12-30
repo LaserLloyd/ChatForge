@@ -26,7 +26,13 @@ UIComponents.commands.add({ id: 'new', label: 'New note', group: 'Notes', icon: 
 | `danger` `disabled` | red; greyed out |
 | `'-'`, `{ heading }` | a line; a small title |
 
-`menu(items, { at, label, onClose })`: `at` is the button or `{ x, y }`. `contextMenu(element, items, { native, label })` returns a function that takes it off; an empty list leaves the browser's own menu, and text fields keep theirs.
+`menu(items, { at, side, sheet, label, onClose })`: `at` is the button or `{ x, y }`. `contextMenu(element, items, { native, label, sheet })` returns a function that takes it off; an empty list leaves the browser's own menu, and text fields keep theirs.
+
+**Beside:** `side: 'start'` or `'end'` puts the menu next to `at`, tops level (`start` is left, right in RTL): there, else the other side, else below or above.
+
+**Sheet:** `sheet: true` stands the menu at the bottom of the screen, full width, above a phone's keyboard, the page dimmed; `'phone'` does so only on a small touch screen (under 600px wide or 500px high). A press beside it or Escape closes it, and Back with the part `layers`. It stays when `at` moves or goes. With a sheet `side` does nothing. Say `download: true` on a line that gives a file.
+
+The first line of a second level has the class `ui-menu__back`.
 
 **`pick({ label, placeholder, items, source, value })`** gives a promise of the chosen item or null. Items: `id`, `label`, `hint`, `icon` or `picture()` (a node), `group`, `keys`, `words` (more to find it by), `disabled`. `source(query)` adds items from a server.
 

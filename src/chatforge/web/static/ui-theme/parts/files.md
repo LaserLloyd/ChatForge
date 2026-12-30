@@ -24,12 +24,12 @@ UIComponents.dropZone(document.querySelector('#ask'), { accept: 'image/*,.pdf', 
 | `page` | a file dropped anywhere on the page counts; not while a dialog is open over it | off |
 | `paste` | true, or the element whose paste brings files | off |
 | `button` | opens the file dialog | `[data-ui-choose]` inside |
-| `targets` | `[{ id, label, detail, icon, accept }]`: places to drop on (below) | none |
+| `targets` `hint` | places to drop on, and a line over them: [targets](files.targets.md) | none |
 | `onFiles(files)` `onRefused(list)` | what came in; without `onRefused` a toast says why | |
 
 `dropZone()` returns `{ choose(), take(files), disabled, destroy() }`; set `disabled = true` to switch it off for a while. `attachments(row, { send, maxFiles, onChange, thumbs, failed, retry })` returns `{ add(files), remove(id), clear(), items, busy }`; an item has `id`, `file`, `state` (`waiting`, `sending`, `done`, `failed`) and `result`. Without `send` the files wait until your form goes out. `fileSize(bytes)` writes a size in the person's language.
 
-**Two things to do with a drop:** `targets: [{ id: 'attach', label: 'Attach' }, { id: 'read', label: 'Read text from it', accept: 'image/*' }]` shows one area for each while files are over the zone (also with an `icon` and a second line, `detail`), marks the one under the pointer and calls `onFiles(files, id)`. A target's `accept` stands in for the zone's. A drop beside the areas gives nothing, and Escape calls it off. The button, paste and `take(files)` give the first; `take(files, id)` picks one. The areas are for dragging only and hidden from assistive technology: **give the keyboard a button for each**.
+**Two things to do with a drop**, or places that depend on who asks and what comes: `targets`, on [their own page](files.targets.md).
 
 **No element:** `dropZone(null, { onFiles })` for `choose()` alone, `dropZone(null, { paste: true, onFiles })` for paste. It takes no drops unless `page: true`, draws nothing and sends no `ui-files` event; each call makes another, so call `destroy()`. Two that both have `paste: true` both take a paste: give each its own element.
 

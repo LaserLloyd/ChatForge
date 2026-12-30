@@ -1,7 +1,7 @@
-/* GENERATED part ui-picker.js: ThemeForge 2.4.3, drop-in bundle (ui-theme/).
+/* GENERATED part ui-picker.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 76b5f0f27e1f668d */
+   body sha256: e7f3190b534ae4fe */
 /* ui-picker.js: the bar to pick a character, a voice, a model or an account with
    (optional part of ThemeForge; needs ui-components.js, ui-layers.js, ui-menus.js and
    ui-lists.js). Directions: docs/parts/picker.md
@@ -208,5 +208,5 @@
   UI.picker = picker;
   UI.picker.face = face;
   UI.picker.sums = { letters, tone };
-  UI.part('picker', /*@version*/'2.4.3', true);
+  UI.part('picker', /*@version*/'2.4.4', true);
 })(window);
