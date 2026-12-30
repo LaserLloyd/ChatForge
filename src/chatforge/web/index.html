@@ -14,6 +14,8 @@
   <script src="/static/ui-theme/ui-theme.js" data-themes="laserlloyd,laserlloyd-light,purple,midnight-gold,glacier,forest,paper,daylight,slate,high-contrast,high-contrast-light" data-default="glacier" data-storage-key="chatforge.theme" data-families="true"></script>
   <link rel="stylesheet" href="/static/ui-theme/ui-theme-base.css">
   <link rel="stylesheet" href="/static/ui-theme/ui-components.css">
+  <link rel="stylesheet" href="/static/ui-theme/parts/ui-thinking.css">
+  <link rel="stylesheet" href="/static/ui-theme/parts/ui-markdown.css">
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="stylesheet" href="/static/ui-theme/ui-theme.css">
   <script defer src="/static/ui-theme/ui-components.js"></script>
@@ -135,11 +137,14 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
 
-  <!-- marked and DOMPurify are classic deferred scripts, chat.js a module: deferred
-       classic scripts and modules run in document order, so both globals exist when
-       markdown.js is evaluated. There are no inline scripts (the CSP forbids them). -->
-  <script defer src="/static/vendor/marked.min.js"></script>
-  <script defer src="/static/vendor/purify.min.js"></script>
+  <!-- The libraries and the parts are classic deferred scripts, chat.js a module: deferred
+       classic scripts and modules run in document order (ui-components.js is in the head), so
+       the part is there when chat.js runs. There are no inline scripts (the CSP forbids them). -->
+  <script defer src="/static/ui-theme/vendor/marked/marked.umd.js"></script>
+  <script defer src="/static/ui-theme/vendor/dompurify/purify.min.js"></script>
+  <script defer src="/static/ui-theme/vendor/highlight/highlight.min.js"></script>
+  <script defer src="/static/ui-theme/parts/ui-thinking.js"></script>
+  <script defer src="/static/ui-theme/parts/ui-markdown.js"></script>
   <script type="module" src="/static/js/chat.js"></script>
 </body>
 </html>

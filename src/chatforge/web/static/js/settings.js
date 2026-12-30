@@ -1838,6 +1838,7 @@ const TEXT_FIELDS = {
   'g-mpc': { saved: (c) => (c.chat && c.chat.max_prompt_chars != null ? c.chat.max_prompt_chars : '') },
   'g-personality': { saved: (c) => (c.chat && c.chat.system_prompt) || '' },
   'g-instructions': { saved: (c) => (c.chat && c.chat.instructions) || '' },
+  'g-rules': { saved: (c) => (c.chat && c.chat.text_rules) || '' },
   'g-location': { saved: (c) => (c.tools && c.tools.location) || '', flat: true },
   'g-fallback-model': { saved: (c) => (c.chat && c.chat.fallback_model) || '' },
 };
@@ -1862,6 +1863,7 @@ function fillText(keep = []) {
 function fillLive() {
   const c = S.cfg; if (!c) return;
   $('g-reasoning').value = (c.chat && c.chat.show_reasoning) || 'collapsed';
+  $('g-style').value = (c.chat && c.chat.text_style) || 'standard';
   $('g-sticky').checked = !(c.ui && c.ui.sticky === false);   // on unless turned off
   $('g-reply').checked = !(c.ui && c.ui.show_on_reply === false);   // on unless turned off
   $('g-history').checked = !(c.chat && c.chat.keep_history === false);   // on unless turned off
@@ -1996,6 +1998,7 @@ function initGeneral() {
   live('g-sticky', (t) => ({ ui: { sticky: t.checked } }));
   live('g-reply', (t) => ({ ui: { show_on_reply: t.checked } }));
   live('g-reasoning', (t) => ({ chat: { show_reasoning: t.value } }));
+  live('g-style', (t) => ({ chat: { text_style: t.value } }));
   live('g-units', (t) => ({ tools: { units: t.value } }));
   for (const cb of document.querySelectorAll('[data-tool]')) cb.addEventListener('change', () => saveLive(cb, { tools: { enabled: enabledTools() } }));
   $('g-history').addEventListener('change', async (e) => {
@@ -2069,6 +2072,10 @@ function initGeneral() {
     if (!hotkey) fail('ui.hotkey', 'Enter a hotkey, for example Ctrl+Alt+C.', $('g-hotkey'));
     if (edited.has('g-personality')) put('chat', 'system_prompt', $('g-personality').value.trim());
     if (edited.has('g-instructions')) put('chat', 'instructions', $('g-instructions').value.trim());
+    if (edited.has('g-rules')) {
+      const rules = $('g-rules').value.trim();
+      try { JSON.parse(rules || '[]'); put('chat', 'text_rules', rules); } catch (e) { fail('chat.text_rules', `That is not JSON: ${e.message}`, $('g-rules')); }
+    }
     number('g-mpc', 'chat', 'max_prompt_chars', 200, 4000000, 'Enter a whole number from 200 to 4000000.');
     if (quickActionsEdited()) Object.assign(patch.chat ||= {}, collectQuickActions(fail));
     if (edited.has('g-location')) {

@@ -181,6 +181,9 @@ class _Request:
     settled: bool = False
     round_content: str = ""
     round_reasoning: str = ""
+    #: The time the running round has thought so far, and since when it is thinking.
+    round_thought: float = 0.0
+    thinking_since: float | None = None
     turn_parts: list[str] = field(default_factory=list)
     usage: dict[str, Any] = field(default_factory=dict)
     tok_per_s: float | None = None
@@ -870,6 +873,8 @@ class ChatEngine:
         }
         if req.round_reasoning:
             msg["_reasoning"] = req.round_reasoning
+        if seconds := self._thought(req):
+            msg["_reasoning_seconds"] = seconds
         if req.model:
             msg["_model"] = req.model
         return msg
@@ -1329,6 +1334,8 @@ class ChatEngine:
         record["_model"] = completed.served_model or model
         if msg.reasoning:
             record["_reasoning"] = msg.reasoning
+        if seconds := self._thought(req):
+            record["_reasoning_seconds"] = seconds
         conv.append(record)
         req.round_content = req.round_reasoning = ""
         req.turn_parts.append(msg.content or "")
@@ -1339,9 +1346,21 @@ class ChatEngine:
         req.finish_reason = completed.finish_reason
         req.served_model = completed.served_model or req.served_model
 
+    @staticmethod
+    def _stop_thinking_clock(req: _Request) -> None:
+        if req.thinking_since is not None:
+            req.round_thought += time.monotonic() - req.thinking_since
+            req.thinking_since = None
+
+    def _thought(self, req: _Request) -> float:
+        """How long the running round thought, in seconds (0 when it did not)."""
+        self._stop_thinking_clock(req)
+        return round(req.round_thought, 1)
+
     async def _stream_round(self, req: _Request, client: Any, request: Any) -> Completed:
         self._phase(req, "generating")
         req.round_content = req.round_reasoning = ""
+        req.round_thought, req.thinking_since = 0.0, None
         separate = any(p.strip() for p in req.turn_parts)
         first_content = True
         async for ev in client.stream_chat(request, req.cancel_event):
@@ -1349,12 +1368,15 @@ class ChatEngine:
                 if not ev.text:
                     continue
                 self._phase(req, "thinking")
+                if req.thinking_since is None:
+                    req.thinking_since = time.monotonic()
                 req.round_reasoning += ev.text
                 self._emit(req, "chat.delta", reasoning=ev.text)
             elif isinstance(ev, ContentDelta):
                 if not ev.text:
                     continue
                 self._phase(req, "generating")
+                self._stop_thinking_clock(req)
                 out = ev.text
                 if first_content and separate:
                     out = "\n\n" + out

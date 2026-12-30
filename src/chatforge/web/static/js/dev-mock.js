@@ -27,6 +27,7 @@
 //   "document"/"docx" -> create_document tool call; its chat.tool_result carries the saved
 //                    file ({name, path, size, kind}), and the reply mentions it
 //   files attached and no other magic word -> an answer about the attached files
+//   "story"  -> a role play answer (Settings > Text style)
 //   anything else -> the markdown showcase (table, code, footnote, callout), with reasoning
 //                    when the selected provider is remote
 // A remote provider that needs a key and has none -> chat.error{no_key, add_key} (StudioForge
@@ -138,6 +139,8 @@ const DEFAULT_CONFIG = {
     temperature: 0.7,
     max_output_tokens: 1024,
     show_reasoning: 'collapsed',
+    text_style: 'standard',
+    text_rules: '',
     persist_conversation: true,
     keep_history: true,
   },
@@ -497,6 +500,7 @@ function uiConfig() {
   const c = S.config;
   return {
     chat: { provider: c.chat.provider, model: c.chat.model, show_reasoning: c.chat.show_reasoning,
+      text_style: c.chat.text_style, text_rules: c.chat.text_rules,
       max_prompt_chars: c.chat.max_prompt_chars, recent_models: clone(c.chat.recent_models || []) },
     ui: clone(c.ui),
     local: { device: c.local.device, idle_unload_minutes: c.local.idle_unload_minutes,
@@ -964,6 +968,18 @@ And a task list:
 const LONG_TEXT = Array.from({ length: 14 }, (_, i) =>
   `### Section ${i + 1}\n\nThis is paragraph ${i + 1} of a long answer, used to exercise scrolling and the scroll-to-bottom badge while the text is still streaming in.`).join('\n\n');
 
+const STORY = `*wipes the counter, then looks up*
+
+Mira: "You're late. ((back soon)) I kept the kettle warm." (I hope that sounds casual)
+
+*She slides a cup across.* "Sit. TELL ME EVERYTHING!"
+
+[Scene: the kitchen, a little after midnight]
+
+***
+
+Bo: "It's ~a long story~," he says. OOC: tell me if this is too slow.`;
+
 const REASONING = 'The user wants a demo of rendering. I should include a table, a code block and a footnote, keep it compact, and mention the compile cache. Let me structure it with headings.';
 
 function chunk(text) {
@@ -1001,6 +1017,7 @@ function pickScript(text, hasFiles = false) {
   if (/\boverflow\b/.test(s)) return 'overflow';
   if (/\blong\b/.test(s)) return 'long';
   if (hasFiles) return 'files';
+  if (/\bstory\b/.test(s)) return 'story';
   return 'showcase';
 }
 
@@ -1229,7 +1246,9 @@ async function runChat(text, req) {
 
   if (!local || script === 'showcase') {
     emit({ type: 'chat.phase', request_id: req.id, phase: 'thinking' });
+    const thought = Date.now();
     if (!local && !(await streamText(req, record, REASONING, 'reasoning', 12))) return finishCancelled(req, record);
+    if (!local) record.reasoning_seconds = Math.round((Date.now() - thought) / 100) / 10;
   }
 
   let answer;
@@ -1293,7 +1312,7 @@ async function runChat(text, req) {
   } else if (script === 'long') {
     answer = LONG_TEXT;
   } else {
-    answer = SHOWCASE;
+    answer = script === 'story' ? STORY : SHOWCASE;
   }
 
   emit({ type: 'chat.phase', request_id: req.id, phase: 'generating' });

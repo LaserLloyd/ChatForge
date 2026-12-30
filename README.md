@@ -227,8 +227,19 @@ node --test "tests/js/**/*.test.mjs"
 
 [docs/development.md](docs/development.md) has the architecture and how to run the pages in a browser.
 
+<!-- themeforge:start -->
+## Interface
+
+The look, the controls and some of the scripts come from [ThemeForge](https://github.com/LaserLloyd/ThemeForge) and are committed here, so nothing has to be downloaded. How the interface works and how to change it: [docs/UI.md](docs/UI.md).
+<!-- themeforge:end -->
+
 ## License and contact
 
 [MIT-0](LICENSE): use it, fork it, ship it, no notice needs to be kept. Details on dependencies: [docs/license-notes.md](docs/license-notes.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 Built and maintained by Laser Lloyd, [LaserLloyd.com](https://laserlloyd.com). Bugs, questions and ideas: [open an issue](https://github.com/LaserLloyd/ChatForge/issues). Email: [Lloyd@LaserLloyd.com](mailto:Lloyd@LaserLloyd.com) <!-- scrub-ok: the maintainer's published contact address, deliberate -->. More projects: [github.com/LaserLloyd](https://github.com/LaserLloyd).
+
+## Recent updates
+
+- **2026-12-31:** replies are drawn by ThemeForge's `markdown` part, with a reasoning box that shows how long the model
+  thought, a role play text style and your own text rules.

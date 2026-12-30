@@ -38,7 +38,7 @@ def test_the_bundle_is_the_unedited_themeforge_copy() -> None:
     # files.json travels inside the bundle and lists the SHA-256 of every file the bundle
     # owns (hashed over LF line endings, as update.py does; .gitattributes keeps the files
     # LF on Windows too). A mismatch means the copy was edited: move the change into
-    # app.css or settings.css and run `python ui-theme/update.py` instead.
+    # app.css or settings.css and run `python -m forgeui refresh` (CLAUDE.md) instead.
     bundle = theme.BUNDLE_DIR
     manifest = json.loads((bundle / "files.json").read_text(encoding="utf-8"))
     assert manifest["name"] == "ThemeForge"
@@ -53,11 +53,22 @@ def test_the_bundle_is_the_unedited_themeforge_copy() -> None:
         if hashlib.sha256(data).hexdigest() != expected:
             edited.append(rel)
     assert not edited, f"web/static/ui-theme/ differs from the ThemeForge bundle: {edited}"
+    # The libraries the parts use (vendor/, under their own licenses) are not part of the bundle:
+    # forgeui.lock.json lists what a refresh wrote there.
+    root = Path(__file__).resolve().parents[2]
+    lock = json.loads((root / "forgeui.lock.json").read_text(encoding="utf-8"))["files"]
+    prefix = bundle.relative_to(root).as_posix() + "/vendor/"
+    libraries = {}
+    for rel, expected in lock.items():
+        if rel.startswith(prefix):
+            data = (root / rel).read_bytes().replace(b"\r\n", b"\n")
+            assert hashlib.sha256(data).hexdigest() == expected, f"{rel} was edited"
+            libraries["vendor/" + rel.removeprefix(prefix)] = expected
     # Every file the page heads load is one the bundle owns.
     for page in ("index.html", "settings.html"):
         html = (WEB_ROOT / page).read_text(encoding="utf-8")
         for rel in re.findall(r"/static/ui-theme/([\w./-]+)", html):
-            assert rel in manifest["files"], f"{page} loads {rel}, not in the bundle"
+            assert rel in manifest["files"] or rel in libraries, f"{page} loads {rel}, unknown"
 
 
 def test_the_picker_offers_the_opt_ins_then_every_core_theme() -> None:

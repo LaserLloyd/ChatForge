@@ -48,8 +48,10 @@ Installed with the double-click installer: use the Start menu or desktop **ChatF
   box at the top. At the bottom: Load or Unload model (when the local model
   is selected) and Manage models…, which opens Settings.
 - **Replies.** Tables, fenced code with copy buttons and syntax highlighting, footnotes and
-  callouts, sanitised with DOMPurify. Tool calls appear as chips with a result summary; a
-  reasoning block (for models that produce one) is collapsed under the reply; a document the
+  callouts, sanitised with DOMPurify. **Text style** in Settings > Chat: Standard (quotations and asides in colour) or
+  Role play, plus your own rules in JSON. Tool calls appear as chips with a result summary; a
+  reasoning box (for models that send their reasoning) sits over the answer, folded unless **Show reasoning** says
+  otherwise; a document the
   model saved appears as a card. **Regenerate** on the latest reply asks again for the same
   message and files, in place of that reply; if the new answer fails, or you stop it before it
   says anything, the old reply comes back. Links open in your default app (web links in the

@@ -1,6 +1,6 @@
 // Behavioural tests for the popup (chat.js) against a scripted bridge.
 //
-// index.html's markup is loaded into jsdom WITHOUT its scripts; marked and DOMPurify are
+// index.html's markup is loaded into jsdom WITHOUT its scripts; the libraries and kit parts are
 // evaluated into the window (as in markdown.test.mjs) and chat.js is imported by Node with
 // jsdom's globals exposed. window.pywebview.api is defined by this file, so bridge.js takes
 // the real path (no dev mock) and every reply is under the test's control: send_message
@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
+import { loadKit } from './kit.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WEB = join(HERE, '..', '..', 'src', 'chatforge', 'web');
@@ -24,7 +25,7 @@ const dom = new JSDOM(readFileSync(join(WEB, 'index.html'), 'utf8'), {
   url: 'http://127.0.0.1:8765/index.html', runScripts: 'outside-only', pretendToBeVisual: true,
 });
 const win = dom.window;
-for (const file of ['purify.min.js', 'marked.min.js']) win.eval(readFileSync(join(STATIC, 'vendor', file), 'utf8'));
+loadKit(win);
 win.Element.prototype.scrollTo = function scrollTo() {};
 
 let frames = [];
@@ -35,12 +36,13 @@ function flushFrames() {
 }
 
 for (const [k, v] of Object.entries({
-  window: win, document: win.document, location: win.location, DOMPurify: win.DOMPurify, marked: win.marked,
+  window: win, document: win.document, location: win.location,
   FileReader: win.FileReader,   // dropped and pasted files are read with it
   requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
 })) {
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
+win.requestAnimationFrame = globalThis.requestAnimationFrame;   // the markdown part draws through it
 
 // ------------------------------------------------------------ fake bridge ----
 
@@ -257,9 +259,9 @@ test('a stream frame queued before chat.done does not undo the finished reply', 
   emit({ type: 'chat.done', request_id: 'req_paint', content: table, model: LOCAL.model, provider: 'local-npu', tok_per_s: 40 });
   assert.equal(frames.length > 0, true, 'no frame was queued by the delta');
   const row = lastAssistant();
-  assert.ok(row.querySelector('.table-scroll'), 'finalize did not enhance the table');
+  assert.ok(row.querySelector('.ui-table-wrap'), 'finalize did not enhance the table');
   flushFrames();
-  assert.ok(row.querySelector('.table-scroll > table'), 'the queued frame repainted raw markdown over the finished reply');
+  assert.ok(row.querySelector('.ui-table-wrap > table'), 'the queued frame repainted raw markdown over the finished reply');
   assert.equal(row.classList.contains('streaming'), false);
 });
 
@@ -1178,10 +1180,9 @@ test('a chip puts the action in the composer, keeps the typed text, and Enter se
   const reply = `\`\`\`text\n${fixed}\n\`\`\`\n\n- Fixed "Teh"`;
   emit({ type: 'chat.done', request_id: 'req_qa1', content: reply, model: LOCAL.model, provider: 'local-npu' });
   // The corrected text is a prose block: wrapped from the start, Copy copies it exactly.
-  const block = lastAssistant().querySelector('.code-block-wrapper');
-  assert.ok(block.classList.contains('wrapped'), 'a ```text block should wrap by default');
-  assert.equal(block.querySelector('.code-block-wrap').getAttribute('aria-pressed'), 'true');
-  assert.equal(block.querySelector('.code-block-copy').dataset.code, fixed);
+  const block = lastAssistant().querySelector('.ui-codeblock');
+  assert.ok(block.hasAttribute('data-md-wrap'), 'a ```text block should wrap by default');
+  assert.equal(block.querySelector('pre').textContent.trimEnd(), fixed);
 });
 
 test('Retry after an error sends the message again with its quick action', async () => {
@@ -1680,7 +1681,7 @@ test('Copy puts the rendered reply (HTML) and its Markdown on the clipboard; Cop
   const md = 'Hello **world**\n\n```js\nlet a = 1;\n```\n\nSee [docs](https://example.com/x).';
   await answered('q', 'req_c1', md);
   const row = lastAssistant();
-  assert.ok(row.querySelector('.code-block-copy'), 'the fixture has a code block with its Copy button');
+  assert.ok(row.querySelector('.ui-codeblock button'), 'the fixture has a code block with its Copy button');
   row.querySelector('.act-copy-reply').click();
   await settle();
   assert.equal(clipboardWrites.length, 1);
@@ -1689,7 +1690,7 @@ test('Copy puts the rendered reply (HTML) and its Markdown on the clipboard; Cop
   assert.equal(got.text, md);
   assert.match(got.html, /<strong>world<\/strong>/);
   assert.match(got.html, /let a/);
-  assert.doesNotMatch(got.html, /code-block-copy|<button|tool-chip/, 'the chrome went onto the clipboard');
+  assert.doesNotMatch(got.html, /ui-codeblock__|<button|tool-chip/, 'the chrome went onto the clipboard');
   assert.equal(win.document.activeElement, $('input'), 'the focus fell to the body after Copy');
   assert.equal(row.querySelector('.act-copy-reply').classList.contains('ok'), true);
 
@@ -2214,4 +2215,38 @@ test('a finished reply stays in view to its last line; a reader who scrolled up 
   };
   assert.equal(await finish('req_tail', 1450), 2000);
   assert.equal(await finish('req_up', 300), 300);
+});
+
+// ------------------------------------------------- reasoning and text style ----
+
+test('reasoning streams into the box over the answer; the setting shows, opens or hides it', async () => {
+  await fresh();
+  await sendAs('think', 'req_th');
+  emit({ type: 'chat.delta', request_id: 'req_th', reasoning: 'Let me see.' });
+  flushFrames();
+  const row = lastAssistant();
+  const box = () => row.querySelector('.ui-think');
+  assert.equal(box().dataset.uiState, 'live');
+  assert.equal(box().open, false);
+  emit({ type: 'chat.delta', request_id: 'req_th', content: '"Hi," *she waves*' });
+  flushFrames();
+  assert.equal(box().dataset.uiState, 'done');
+  emit({ type: 'chat.done', request_id: 'req_th', content: '"Hi," *she waves*', provider: 'local-npu', model: LOCAL.model });
+  assert.equal(row.querySelectorAll('.ui-think').length, 1);
+  assert.equal(row.querySelector('.ui-md-action'), null);
+  emit({ type: 'settings.changed', config: { chat: { text_style: 'roleplay', show_reasoning: 'hidden' } } });
+  await settle();
+  assert.ok(row.querySelector('.ui-md-action'), 'the reply on screen did not take the new text style');
+  assert.equal(box(), null);
+  emit({ type: 'settings.changed', config: { chat: { text_style: 'standard', show_reasoning: 'open' } } });
+  await settle();
+  assert.equal(box().open, true);
+  emit({ type: 'settings.changed', config: { chat: { show_reasoning: 'collapsed' } } });
+  await settle();
+});
+
+test('a stored reply shows how long its model thought', async () => {
+  await fresh();
+  win.__chat.renderConversation([{ role: 'assistant', content: 'Done.', reasoning: 'Let me see.', reasoning_seconds: 12, ts: 1 }]);
+  assert.match(lastAssistant().querySelector('.ui-think summary').textContent, /Thought for 12/);
 });

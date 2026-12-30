@@ -2,20 +2,19 @@
 
 ## Vendored Libraries
 
-The following libraries are vendored in `src/chatforge/web/static/vendor/`:
+The following libraries are vendored in `src/chatforge/web/static/ui-theme/vendor/`, each folder with its
+`LICENSE` and a `SOURCE.json` naming its origin (they come with ThemeForge's `markdown` part):
 
-- **marked** 18.0.5 - MIT License
-- **DOMPurify** 3.4.9 - Apache-2.0 OR MPL-2.0 License
-- **highlight.js** 11.11.1 - BSD-3-Clause License
-
-See `src/chatforge/web/static/vendor/README.md` for full details.
+- **marked** 18.4.5 - MIT License
+- **DOMPurify** 3.5.2 - Apache-2.0 OR MPL-2.0 License (taken as Apache-2.0)
+- **highlight.js** 11.13.0 - BSD-3-Clause License
 
 ## Code Adapted From
 
 This project includes code adapted from the following repositories (all MIT License, owned by LaserLloyd):
 
 - **StudioForge** (`src/studioforge/`) - Configuration, paths, logging, autostart, supervisor patterns
-- **DisPatch_Chat** (`frontend/static/js/`) - Markdown rendering pipeline, chat UI patterns;
+- **DisPatch_Chat** (`frontend/static/js/`) - chat UI patterns;
   (`backend/app/llm_api.py`) - the OpenAI and DeepSeek provider presets
 - **CrucibleForge** (`crucibleforge/api.py`) - LLM streaming client and SSE handling
 
@@ -27,7 +26,7 @@ Each adapted function carries an "Adapted from" comment indicating the source.
   - `src/chatforge/web/static/ui-theme/` contains the complete theme bundle, unedited (a
     theme update, `python src/chatforge/web/static/ui-theme/update.py`, replaces the files it
     owns); ChatForge's own settings are in `src/chatforge/desktop/theme.py`
-  - It also colours highlighted code (no highlight.js theme is shipped)
+  - It draws the text of replies and the reasoning box, and colours highlighted code (no highlight.js theme is shipped)
   - MIT-0 License, owned by LaserLloyd
 
 ## Runtime Dependencies

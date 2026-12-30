@@ -25,6 +25,9 @@ max_output_tokens = 1024
 # max_prompt_chars = 4000
 # persist_conversation = true                   # false: the chat is not written to disk (and no past chats)
 # keep_history = true                           # false: a chat you clear is not kept in Past chats
+# show_reasoning = "collapsed"                  # collapsed | open | hidden: what a model works out before it answers
+# text_style = "standard"                       # standard | roleplay: how the text of a reply is drawn
+# text_rules = '[{"name": "dice", "pattern": "\\b\\d*d\\d+\\b", "color": "--cat-4"}]'   # your own rules on top, as JSON
 
 [local]
 # NPU = the Intel NPU (fast, needs a Core Ultra PC with the Intel AI Boost driver).

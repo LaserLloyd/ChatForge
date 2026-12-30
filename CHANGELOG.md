@@ -9,6 +9,12 @@ A review of installing, the first run and everyday use; the findings are in
 [`docs/REVIEW-20261222.md`](docs/REVIEW-20261222.md).
 
 ### Added
+- **Text style** (Settings > Chat): Standard or Role play (speech, actions, thoughts, names and asides apart), and your
+  own rules in JSON.
+- **Show reasoning: Open**. The reasoning box shows how long the model thought, also in a reopened chat.
+- A reply's text is drawn by ThemeForge's `markdown` part: tables sort and resize, long code is folded, footnotes and
+  formulas, only what changed is redrawn while it streams. Untagged code blocks are no longer colored by guessing the
+  language, JSON is no longer folded away, and a picture in a reply is a link (it was left out).
 - **Past chats**, beside Clear chat (`Ctrl+H`): search, open and continue, rename, save as a file, delete. Kept on this PC
   only, the newest 500 (up to 500 MB). Turn it off or delete them all in Settings > Chat.
 - **Settings > Keys**: every API key in one place, with what it is for, whether it works, its last four characters, last

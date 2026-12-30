@@ -16,7 +16,7 @@
 // starts, plus a note on a message that was cut to fit).
 import { api, on, ready } from './bridge.js';
 import { el, railIcon, RAIL_ICONS } from './util.js?v=13';
-import { renderMarkdown, enhanceContent, installMarkdownHandlers } from './markdown.js';
+import { replyOptions, prepare } from './markdown.js';
 import { t } from './i18n.js?v=3';
 import { createKeyCard } from './keycard.js';
 import { createServiceChooser } from './keyguide.js';
@@ -28,10 +28,6 @@ import { examplesFor, exampleButtons, hintLine, hotkeyName, readyCard } from './
 
 const $ = (id) => document.getElementById(id);
 
-// ---- Streaming paint cadence (DisPatch main.js:4778-4779) ----
-const STREAM_PAINT_MS = 100;      // ~10 repaints/sec: reads as smooth, costs 6x less
-const STREAM_PAINT_CHARS = 160;   // ...but a burst that big repaints immediately
-const MD_OPTS = { noMedia: true, noLocal: true };
 
 // attachments.py MAX_FILES / MAX_FILE_BYTES. Checked here as well, so a dropped file that
 // cannot be attached is refused before its bytes cross the bridge.
@@ -45,7 +41,6 @@ const NO_VISION = 'This model can’t see images — pick a vision model in the 
 
 const ICON = {
   wrench: ['M14.7 6.3a4 4 0 0 0 5 5L13 18a2.1 2.1 0 0 1-3-3z', 'M14.7 6.3l3-3 3 3'],
-  brain: ['M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 3 4 3 3 0 0 0 5 1V5a2 2 0 0 0-3-1z', 'M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-3 4 3 3 0 0 1-5 1'],
   warn: ['M12 4l10 17H2z', 'M12 10v4', 'M12 17.5v.01'],
   copy: ['M8 8h11v11H8z', 'M5 16V5h11'],
   edit: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
@@ -518,16 +513,17 @@ function setChipState(chip, state, summary) {
   chip.title = summary ? `${tool}: ${summary}` : tool;
 }
 
-/** The assistant turn: think block, tool chips, bubble (+ typing placeholder while waiting),
- *  then the cards of documents it saved. The bubble goes in before the cards, so a card
- *  that arrives with its tool result still ends up under the text that mentions it. */
+/** The assistant turn: tool chips, bubble (+ typing placeholder while waiting), then the cards
+ *  of documents it saved. The bubble goes in before the cards, so a card that arrives with its
+ *  tool result still ends up under the text that mentions it. The bubble's text, with the box of
+ *  the model's reasoning over it, is one `markdown` part (`writer`). */
 function newTurn({ streaming }) {
   const col = el('div', { class: 'msg-col' });
   const node = el('div', { class: `msg assistant${streaming ? ' streaming' : ''}` }, [col]);
   const turn = {
-    node, col, content: '', reasoning: '', think: null, thinkBody: null, thinkLabel: null, thinkText: null,
-    tools: el('div', { class: 'tools' }), docs: el('div', { class: 'docs' }), bubble: null, md: null,
-    cursor: null, typing: null, phaseEl: null, chips: new Map(), paint: { at: 0, len: 0 }, timer: 0, queued: false,
+    node, col, content: '', reasoning: '', writer: null, bubble: null, md: null, follower: null,
+    tools: el('div', { class: 'tools' }), docs: el('div', { class: 'docs' }),
+    cursor: null, typing: null, phaseEl: null, chips: new Map(),
   };
   turn.tools.hidden = true;
   turn.docs.hidden = true;
@@ -535,23 +531,27 @@ function newTurn({ streaming }) {
   return turn;
 }
 
-function ensureThink(turn) {
-  if (turn.think || !showReasoning()) return;
-  const label = el('span', { class: 'think-label', text: 'Thinking…' });
-  const body = el('div', { class: 'think-body' });
-  const text = document.createTextNode('');
-  body.append(text);
-  const details = el('details', { class: 'think' }, [el('summary', {}, [railIcon(ICON.brain), label]), body]);
-  turn.col.insertBefore(details, turn.col.firstChild);
-  Object.assign(turn, { think: details, thinkBody: body, thinkLabel: label, thinkText: text });
+/** The part that draws the turn's text. It may exist before its bubble: reasoning that is not
+ *  shown is still collected, for the case that it is all the model says. */
+function ensureWriter(turn) {
+  if (turn.writer) return;
+  turn.md = el('div');
+  turn.writer = window.UIComponents.markdown(turn.md, replyOptions(S.config.chat));
 }
 
 function ensureBubble(turn) {
   if (turn.bubble) return;
+  ensureWriter(turn);
   if (turn.typing) { turn.typing.remove(); turn.typing = null; }
-  turn.md = el('div', { class: 'ui-markdown' });
   turn.bubble = el('div', { class: 'bubble', dir: 'auto' }, [turn.md]);
   turn.col.insertBefore(turn.bubble, turn.docs);
+}
+
+/** The part draws when it likes; the view follows each time it did. */
+function followReply(turn) {
+  if (turn.follower || !window.MutationObserver) return;
+  turn.follower = new window.MutationObserver(() => { if (turn.node.isConnected) stickOrBadge(false); });
+  turn.follower.observe(turn.md, { childList: true, subtree: true, characterData: true });
 }
 
 function addTypingPlaceholder(turn, text) {
@@ -561,12 +561,6 @@ function addTypingPlaceholder(turn, text) {
     turn.phaseEl,
   ]);
   turn.col.insertBefore(turn.typing, turn.docs);
-}
-
-function paintThinkLabel(turn, streaming) {
-  if (!turn.think) return;
-  turn.thinkLabel.textContent = streaming ? 'Thinking…' : 'Reasoning';
-  turn.think.classList.toggle('is-live', streaming);
 }
 
 const replies = new WeakMap();   // assistant row -> its turn (the text and DOM Copy reads)
@@ -587,12 +581,13 @@ function finishMeta(turn, { ts, model, tokPerS, note } = {}) {
   syncRegenerate();
 }
 
-/** The rendered reply as HTML for the clipboard: the .ui-markdown DOM without the code
- *  blocks' Copy/Wrap buttons, tool chips and table-resize handles. */
+/** The rendered reply as HTML for the clipboard: the text without the reasoning box, the code
+ *  blocks' bar and the buttons (a sortable heading and a footnote mark keep their words). */
 function replyHtml(turn) {
   if (!turn.md) return '';
   const copy = turn.md.cloneNode(true);
-  for (const n of copy.querySelectorAll('button, .code-block-actions, .copy-btn, .tool-chip, .md-th-resize, .stream-cursor')) n.remove();
+  for (const n of copy.querySelectorAll('.ui-think, .ui-codeblock__bar, .ui-md-grip, .ui-md-more, svg')) n.remove();
+  for (const b of copy.querySelectorAll('.ui-table__sort, .ui-md-foot')) b.replaceWith(...b.childNodes);
   return copy.innerHTML;
 }
 
@@ -677,8 +672,7 @@ function syncRegenerate() {
   }
 }
 
-/** Every link says where it goes: its address in the tooltip (unless markdown.js already gave
- *  it a note, such as a retargeted address). */
+/** Every link says where it goes: its address in the tooltip (unless the text gave it one). */
 function titleLinks(root) {
   for (const a of root.querySelectorAll('a[href]')) {
     if (!a.getAttribute('title')) a.setAttribute('title', a.getAttribute('href'));
@@ -688,19 +682,16 @@ function titleLinks(root) {
 /** A finished assistant message from the conversation snapshot. */
 function assistantRowFromData(m) {
   const turn = newTurn({ streaming: false });
-  if (m.reasoning) {
-    ensureThink(turn);
-    if (turn.think) { turn.thinkText.data = m.reasoning; paintThinkLabel(turn, false); }
-  }
   for (const c of (m.tools || [])) {
     turn.tools.hidden = false;
     turn.tools.append(toolChip(c));
   }
-  if (m.content) {
+  if (m.content || (m.reasoning && showReasoning())) {
     ensureBubble(turn);
-    turn.content = m.content;
-    turn.md.innerHTML = renderMarkdown(m.content, MD_OPTS);
-    enhanceContent(turn.md, { noLocal: true });
+    turn.content = m.content || '';
+    turn.reasoning = m.reasoning || '';
+    const seconds = m.reasoning_seconds;
+    turn.writer.set(prepare(turn.content), false, { thinking: turn.reasoning, stats: seconds ? { seconds } : undefined });
     titleLinks(turn.md);
   } else if (!m.reasoning && !(m.tools || []).length && !(m.documents || []).length && !m.stopped) {
     ensureBubble(turn);
@@ -720,27 +711,6 @@ function stoppedNote(message) {
 }
 
 // ===================================================================== streaming ====
-
-function scheduleStreamRender(turn) {
-  if (turn.queued) return;
-  const now = performance.now();
-  const wait = Math.max(0, STREAM_PAINT_MS - (now - turn.paint.at));
-  const burst = turn.content.length - turn.paint.len >= STREAM_PAINT_CHARS;
-  turn.queued = true;
-  const run = () => requestAnimationFrame(() => { turn.queued = false; paintStream(turn); });
-  if (burst || wait === 0) run(); else turn.timer = setTimeout(run, wait);
-}
-
-function paintStream(turn) {
-  // A frame queued before the turn ended must not repaint it: chat.done usually lands in
-  // the same event batch as the last delta, and this raw repaint would replace the
-  // finalized, enhanced reply (code highlighting, table wrappers, link chrome). The same
-  // goes for a turn dropped by New chat, chat.reset or chat.fallback.
-  if (!turn.md || !turn.node.isConnected || !turn.node.classList.contains('streaming')) return;
-  turn.paint = { at: performance.now(), len: turn.content.length };
-  turn.md.innerHTML = renderMarkdown(turn.content, MD_OPTS);
-  stickOrBadge(false);
-}
 
 function startTurn() {
   const turn = newTurn({ streaming: true });
@@ -782,17 +752,18 @@ function turnIsEmpty(turn) {
 
 function finalizeTurn(turn, meta) {
   const follow = isNearBottom(220);   // as while it streamed: the last paint adds height below
-  clearTimeout(turn.timer);
-  turn.queued = false;
+  if (turn.follower) { turn.follower.disconnect(); turn.follower = null; }
   if (turn.typing) { turn.typing.remove(); turn.typing = null; }
-  if (turn.md) {
-    turn.md.innerHTML = renderMarkdown(turn.content, MD_OPTS);
-    enhanceContent(turn.md, { noLocal: true });   // code highlight, sortable tables, link chrome
+  if (turn.writer) {
+    const text = prepare(turn.content);
+    // The engine's final text can differ from what streamed (hidden markup, citation marks).
+    if (turn.writer.text !== text) turn.writer.set(text, false, { thinking: turn.reasoning });
+    else if (meta.stopped) turn.writer.stop();
+    else turn.writer.done();
     titleLinks(turn.md);
   }
   if (turn.cursor) { turn.cursor.remove(); turn.cursor = null; }
   turn.node.classList.remove('streaming');
-  paintThinkLabel(turn, false);
   finishMeta(turn, meta);   // also under an empty reply: Regenerate is most useful there
   if (follow) scrollToBottom(true);
 }
@@ -1363,7 +1334,11 @@ function retry() {
 }
 
 function dropTurn() {
-  if (S.cur) { clearTimeout(S.cur.timer); S.cur.node.remove(); }
+  if (S.cur) {
+    if (S.cur.follower) S.cur.follower.disconnect();
+    if (S.cur.writer) S.cur.writer.destroy();   // the reasoning box's clock
+    S.cur.node.remove();
+  }
   S.cur = null;
 }
 
@@ -1392,7 +1367,7 @@ function finishCancelled(message, restored = false) {
   const empty = !turn || turnIsEmpty(turn) || restored;
   if (turn) {
     if (empty) turn.node.remove();
-    else finalizeTurn(turn, { model: turn.fallbackModel || askedModel(), note });
+    else finalizeTurn(turn, { model: turn.fallbackModel || askedModel(), note, stopped: true });
   }
   if (empty) keepOldReply(); else dropOldReply();
   endRequest();
@@ -1620,16 +1595,17 @@ on('chat.delta', (e) => {
   const turn = curTurn();
   if (e.reasoning) {
     turn.reasoning += e.reasoning;
-    ensureThink(turn);
-    if (turn.think) { turn.thinkText.data += e.reasoning; paintThinkLabel(turn, true); }
+    ensureWriter(turn);
+    if (showReasoning()) { ensureBubble(turn); followReply(turn); }
     else if (turn.phaseEl) turn.phaseEl.textContent = 'Thinking…';
+    turn.writer.think(e.reasoning);
   }
   if (e.content) {
     ensureBubble(turn);
     if (!turn.cursor) { turn.cursor = el('span', { class: 'stream-cursor', 'aria-hidden': 'true' }); turn.bubble.append(turn.cursor); }
-    paintThinkLabel(turn, false);
+    followReply(turn);
     turn.content += e.content;
-    scheduleStreamRender(turn);
+    turn.writer.push(e.content);
   }
 });
 
@@ -1720,7 +1696,7 @@ on('chat.done', (e) => {
   dropOldReply();
   // Screen readers: that it is ready, and how it starts. (The live region is not the reply
   // itself, which is read from the row: the latest reply is a Tab stop.)
-  announce(turn.content ? `Reply ready. ${firstSentence(turn.md ? turn.md.textContent : turn.content)}` : 'Reply ready');
+  announce(turn.content ? `Reply ready. ${firstSentence(turn.writer ? turn.writer.plain() : turn.content)}` : 'Reply ready');
   endRequest();
 });
 
@@ -1817,7 +1793,9 @@ on('key.status', (e) => {
 });
 
 on('settings.changed', (e) => {
+  const was = replyOptions(S.config.chat);
   applyConfig(e.config || {});
+  restyleReplies(was);
   renderChip(); renderStatus(); renderEmpty(); syncVision(); autosize();
   // Keys, providers and model lists may have changed (Settings, or the daily refresh):
   // the model menu reads S.providers, so reload it.
@@ -1835,6 +1813,17 @@ on('popup.shown', () => {
 });
 
 // ================================================================== rendering ====
+
+/** The replies on screen take a changed text style or reasoning setting at once. */
+function restyleReplies(was) {
+  const now = replyOptions(S.config.chat);
+  const changed = {};
+  if (JSON.stringify(now.mode) !== JSON.stringify(was.mode)) changed.mode = now.mode;
+  if (now.thinking !== was.thinking) changed.thinking = now.thinking;
+  if (!Object.keys(changed).length) return;
+  const turns = [...messagesBox().querySelectorAll('.msg.assistant')].map((row) => replies.get(row));
+  for (const turn of [...turns, S.cur]) if (turn && turn.writer) turn.writer.options(changed);
+}
 
 /** ui.sticky, on unless turned off: the popup stays until closed or the hotkey hides it. */
 function isSticky() { return S.config.ui.sticky !== false; }
@@ -2681,7 +2670,6 @@ on('bridge.unavailable', () => {
 
 async function boot() {
   wire();
-  installMarkdownHandlers(toast);
   reflectComposer();
   initContextMenu({ api, toast, copyText: async (text) => { try { await writeClipboard(text); return true; } catch { return false; } } });
   await ready();

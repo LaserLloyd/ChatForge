@@ -14,7 +14,7 @@ reads PDF attachments.
 
 Third-party components are listed in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md): the
 vendored marked (MIT), DOMPurify (Apache-2.0 or MPL-2.0) and highlight.js (BSD-3-Clause) in
-`src/chatforge/web/static/vendor/`; the code adapted from StudioForge, DisPatch_Chat and
+`src/chatforge/web/static/ui-theme/vendor/` (each with its LICENSE); the code adapted from StudioForge, DisPatch_Chat and
 CrucibleForge (MIT, LaserLloyd); the ThemeForge `ui-theme` bundle (MIT-0, LaserLloyd, a public
 repo); OpenVINO Model Server and the Qwen models, which are downloaded at run time under Apache-2.0 and not redistributed here; and the data
 services the tools call (Open-Meteo data is CC BY 4.0 and credited in every weather result,

@@ -10,12 +10,15 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import time
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from chatforge.chat import engine as engine_module
 from chatforge.chat import prompts
 from chatforge.chat.conversation import CONTEXT_CUT_NOTICE
 from chatforge.chat.engine import ChatEngine
@@ -201,6 +204,29 @@ async def test_reasoning_deltas_emit_thinking_phase(tmp_path) -> None:
     assert phases == ["generating", "thinking", "generating"]
     assert "".join(e.get("reasoning", "") for e in h.of("chat.delta", events)) == "Let me think."
     assert h.engine.conversation_items()[1]["reasoning"] == "Let me think."
+
+
+async def test_the_time_a_reply_thought_is_stored_with_it(tmp_path, monkeypatch) -> None:
+    ticks = itertools.count()
+    monkeypatch.setattr(
+        engine_module,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(ticks), time=time.time),
+    )
+    reply = sse(
+        [
+            chunk({"role": "assistant", "reasoning_content": "Let me think."}),
+            chunk({"content": "42"}),
+            chunk({}, finish_reason="stop"),
+            usage_chunk(),
+        ]
+    )
+    with fake_openai_server(reply) as srv:
+        h = Harness(tmp_path, srv.base_url)
+        await h.send("Question?")
+    assert h.engine.conversation_items()[1]["reasoning_seconds"] == 1
+    saved = json.loads(h.paths.conversation_file.read_text(encoding="utf-8"))
+    assert saved["messages"][-1]["_reasoning_seconds"] == 1
 
 
 async def test_empty_content_with_reasoning_done_carries_final_content(tmp_path) -> None:

@@ -253,3 +253,13 @@ def test_tool_calls_of_the_wrong_shape_do_not_break_the_page(tmp_path) -> None:
     conv = Conversation.from_json({"messages": messages})
     assert conv.items()[1]["content"] == "a\n\nb"
     conv.repair_tool_calls()
+
+
+def test_the_thinking_time_of_the_rounds_reaches_the_item() -> None:
+    conv = Conversation()
+    conv.append({"role": "user", "content": "q", "_ts": 1.0})
+    for seconds in (2.5, 1.0):
+        conv.append(
+            {"role": "assistant", "content": "a", "_reasoning": "r", "_reasoning_seconds": seconds}
+        )
+    assert conv.items()[1]["reasoning_seconds"] == 3.5

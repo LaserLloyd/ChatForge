@@ -241,6 +241,8 @@ def ui_config(cfg: AppConfig) -> dict[str, Any]:
             "provider": cfg.chat.provider,
             "model": cfg.chat.model,
             "show_reasoning": cfg.chat.show_reasoning,
+            "text_style": cfg.chat.text_style,
+            "text_rules": cfg.chat.text_rules,
             "max_prompt_chars": cfg.chat.max_prompt_chars,
             "recent_models": [r.model_dump() for r in cfg.chat.recent_models],
         },

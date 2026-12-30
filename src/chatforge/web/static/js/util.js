@@ -4,7 +4,7 @@
 // 'en-US' and English words ("Yesterday", "5m", "6.2 MB"), which no amount of
 // locale data could reach. Their replacements are in js/i18n.js, where Intl owns
 // the formatting and the unit labels are translatable keys. What is left here is
-// deliberately language-free — DOM construction and lazy asset loading.
+// deliberately language-free — DOM construction and icons.
 
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -12,7 +12,7 @@ export function el(tag, attrs = {}, children = []) {
     if (v == null) continue;
     // No `html:` option on purpose: this helper is the one place the whole app
     // builds DOM, and an innerHTML escape hatch here is how untrusted text
-    // reaches the parser. Rendered markup goes through markdown.js's sanitizer.
+    // reaches the parser. Rendered markup goes through the markdown part's sanitizer.
     if (k === 'class') node.className = v;
     else if (k === 'text') node.textContent = v;
     else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
@@ -24,54 +24,6 @@ export function el(tag, attrs = {}, children = []) {
     node.append(c.nodeType ? c : document.createTextNode(String(c)));
   }
   return node;
-}
-
-// --- Lazy asset loading ----------------------------------------------------
-// The heavy vendor bundle (highlight.js, 127KB) used to be a plain <script>
-// tag in the document, so every cold start — including a phone that only ever
-// reads a message — paid for it before first paint. It is now fetched the
-// first time something actually needs it. Both helpers memoise per URL, so
-// concurrent callers share one network request.
-const _assetCache = new Map();
-
-export function loadScript(src) {
-  if (_assetCache.has(src)) return _assetCache.get(src);
-  const p = new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.async = false;          // preserve order between dependent bundles
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error(`Failed to load ${src}`));
-    document.head.append(s);
-  });
-  _assetCache.set(src, p);
-  return p;
-}
-
-export function loadStyle(href) {
-  if (_assetCache.has(href)) return _assetCache.get(href);
-  const p = new Promise((resolve) => {
-    const l = document.createElement('link');
-    l.rel = 'stylesheet';
-    l.href = href;
-    // A missing stylesheet is cosmetic — never block the feature on it.
-    l.onload = l.onerror = () => resolve();
-    document.head.append(l);
-  });
-  _assetCache.set(href, p);
-  return p;
-}
-
-// Hot path (markdown.js calls it for every code span, header and attribute of every
-// streamed paint): one shared table instead of an object literal per matched character,
-// and no regex replace at all for the usual string that has nothing to escape.
-const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const NEEDS_ESCAPE_RE = /[&<>"']/;
-const ESCAPE_CHARS_RE = /[&<>"']/g;
-const escapeChar = (c) => ESCAPES[c];
-export function escapeHtml(s) {
-  const str = String(s);
-  return NEEDS_ESCAPE_RE.test(str) ? str.replace(ESCAPE_CHARS_RE, escapeChar) : str;
 }
 
 // --- Rail icons -------------------------------------------------------------

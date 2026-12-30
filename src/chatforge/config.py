@@ -520,7 +520,11 @@ class ChatCfg(BaseModel):
 
     temperature: float = Field(default=0.7, ge=0, le=2)
     max_output_tokens: int = Field(default=1024, ge=1, le=131_072)
-    show_reasoning: Literal["collapsed", "hidden"] = "collapsed"
+    show_reasoning: Literal["collapsed", "hidden", "open"] = "collapsed"
+    #: How the text of a reply is drawn; ``text_rules`` are rules of one's own on top, as JSON
+    #: (web/static/ui-theme/parts/markdown.rules.md).
+    text_style: Literal["standard", "roleplay"] = "standard"
+    text_rules: str = ""
     persist_conversation: bool = True
     #: Keep a chat in the past chats when it is cleared or another one is opened. Off, it is
     #: gone (after Undo); chats kept earlier stay until they are deleted. Needs

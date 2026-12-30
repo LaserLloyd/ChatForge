@@ -213,9 +213,35 @@
               <div class="ui-setting__control">
                 <select id="g-reasoning" class="ui-select" data-field="chat.show_reasoning" aria-describedby="g-reasoning-hint err-chat.show_reasoning">
                   <option value="collapsed">Folded, open it when you want</option>
+                  <option value="open">Open</option>
                   <option value="hidden">Hidden</option>
                 </select>
                 <p class="ui-error" id="err-chat.show_reasoning" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting" data-find="roleplay speech actions format markdown">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-style">Text style</label></div>
+                <p class="ui-setting__desc" id="g-style-hint">How replies are drawn. Role play shows speech, actions, thoughts and names apart.</p>
+              </div>
+              <div class="ui-setting__control">
+                <select id="g-style" class="ui-select" data-field="chat.text_style" aria-describedby="g-style-hint err-chat.text_style">
+                  <option value="standard">Standard</option>
+                  <option value="roleplay">Role play</option>
+                </select>
+                <p class="ui-error" id="err-chat.text_style" role="alert"></p>
+              </div>
+            </div>
+            <div class="ui-setting s-stack" data-find="roleplay rules colour highlight json">
+              <div class="ui-setting__text">
+                <div class="ui-setting__label"><label for="g-rules">Your own text rules</label></div>
+                <p class="ui-setting__desc" id="g-rules-hint">Optional. A list in JSON that adds to the text style, for example
+                  [{"name": "dice", "pattern": "\\b\\d*d\\d+\\b", "color": "--cat-4"}]</p>
+              </div>
+              <div class="ui-setting__control">
+                <textarea id="g-rules" form="general-form" class="ui-textarea" rows="3" data-field="chat.text_rules" spellcheck="false"
+                  aria-describedby="g-rules-hint err-chat.text_rules"></textarea>
+                <p class="ui-error" id="err-chat.text_rules" role="alert"></p>
               </div>
             </div>
             <div class="ui-setting" data-find="limit length">

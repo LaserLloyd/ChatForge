@@ -13,7 +13,7 @@ output, user turns, ``role: tool`` results). UI metadata rides along in private
   its end or its files were cut), and for a quick action (``chat.actions``) ``_action``
   (``{id, label, tools, style}``) and ``_text`` (what the user typed; ``content`` is then
   the expanded prompt the model sees)
-* assistant:  ``_reasoning`` (display reasoning), ``_model``, ``_stopped`` (cancelled
+* assistant:  ``_reasoning`` (display reasoning) with ``_reasoning_seconds``, ``_model``, ``_stopped`` (cancelled
   partial), and the provider's own ``_origin`` / ``_visible`` (MiniMax echo: these MUST
   survive a save/load round trip or the echo breaks after a restart)
 * tool:       ``_name``, ``_ok``, ``_summary``, ``_hidden`` (a synthetic "not run"
@@ -249,7 +249,7 @@ class Conversation:
             {role: "user", content, ts, attachments?: [{name, kind, chars, truncated,
              width?, height?, thumb?}], cut?: true, action?: {id, label}}
             {role: "assistant", content, ts, model?, reasoning?, stopped?,
-             tools?: [{call_id, name, arguments, ok, summary}],
+             reasoning_seconds?, tools?: [{call_id, name, arguments, ok, summary}],
              documents?: [{name, path, size, kind}]}
             {role: "notice", kind: "context_cut", content}
 
@@ -278,6 +278,8 @@ class Conversation:
             reasoning = "\n\n".join(r for r in cur["reasoning"] if r)
             if reasoning:
                 item["reasoning"] = reasoning
+                if cur["seconds"]:
+                    item["reasoning_seconds"] = round(cur["seconds"], 1)
             if cur["tools"]:
                 item["tools"] = cur["tools"]
             if cur["stopped"]:
@@ -311,6 +313,7 @@ class Conversation:
                 cur = {
                     "parts": [],
                     "reasoning": [],
+                    "seconds": 0.0,
                     "tools": [],
                     "documents": [],
                     "ts": msg.get("_ts"),
@@ -323,6 +326,7 @@ class Conversation:
                 cur["parts"].append(visible_content(msg).strip())
                 if msg.get("_reasoning"):
                     cur["reasoning"].append(str(msg["_reasoning"]))
+                    cur["seconds"] += msg.get("_reasoning_seconds") or 0
                 if msg.get("_model"):
                     cur["model"] = msg["_model"]
                 if msg.get("_stopped"):

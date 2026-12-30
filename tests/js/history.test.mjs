@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
+import { loadKit } from './kit.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WEB = join(HERE, '..', '..', 'src', 'chatforge', 'web');
@@ -16,10 +17,10 @@ const dom = new JSDOM(readFileSync(join(WEB, 'index.html'), 'utf8'), {
   url: 'http://127.0.0.1:8765/index.html', runScripts: 'outside-only', pretendToBeVisual: true,
 });
 const win = dom.window;
-for (const file of ['purify.min.js', 'marked.min.js']) win.eval(readFileSync(join(STATIC, 'vendor', file), 'utf8'));
+loadKit(win);
 win.Element.prototype.scrollTo = function scrollTo() {};
 for (const [k, v] of Object.entries({
-  window: win, document: win.document, location: win.location, DOMPurify: win.DOMPurify, marked: win.marked,
+  window: win, document: win.document, location: win.location,
   navigator: win.navigator, requestAnimationFrame: (fn) => { setTimeout(fn, 0); return 1; },
 })) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 
@@ -86,7 +87,7 @@ const api = {
   reveal_document: async (path) => { calls.push(['reveal_document', path]); return ok(); },
 };
 win.pywebview = { api };
-win.UIComponents = { confirm: async (o) => { confirms.push(o); return answer; } };
+win.UIComponents.confirm = async (o) => { confirms.push(o); return answer; };
 
 const $ = (id) => win.document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

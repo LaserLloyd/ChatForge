@@ -6,16 +6,17 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
+import { loadKit } from './kit.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WEB = join(HERE, '..', '..', 'src', 'chatforge', 'web');
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 const dom = new JSDOM(readFileSync(join(WEB, 'index.html'), 'utf8'), { url: 'http://127.0.0.1:8765/index.html', runScripts: 'outside-only', pretendToBeVisual: true });
 const win = dom.window;
-for (const file of ['purify.min.js', 'marked.min.js']) win.eval(readFileSync(join(WEB, 'static', 'vendor', file), 'utf8'));
+loadKit(win);
 win.Element.prototype.scrollTo = function scrollTo() {};
 for (const [k, v] of Object.entries({
-  window: win, document: win.document, location: win.location, DOMPurify: win.DOMPurify, marked: win.marked, FileReader: win.FileReader,
+  window: win, document: win.document, location: win.location, FileReader: win.FileReader,
   requestAnimationFrame: (fn) => setImmediate(() => fn(0)),
 })) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 

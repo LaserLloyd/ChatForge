@@ -80,8 +80,10 @@ UI styling uses ThemeForge 2.5.0 (default theme for new installs: Glacier) in `s
 `src/chatforge/web/static/ui-theme/README.md` before writing CSS). Both page heads carry the
 theme block: `ui-theme.js` first and blocking, `ui-theme-base.css` + `ui-components.css` before
 the app's CSS, `ui-theme.css` after it, `ui-components.js` deferred. Build from its tokens and
-`ui-*` classes, never write colour literals, never edit that folder; update it with
-`python src/chatforge/web/static/ui-theme/update.py` (`--check` reports only). The app's own
+`ui-*` classes, never write colour literals, never edit that folder; update it from a ThemeForge checkout with
+`python -m forgeui refresh <this folder> --branch <branch>` (parts in `forgeui.json`; `python scripts/themeforge/check.py`
+verifies the copy). The text of a reply and its reasoning box are the kit's `markdown` and `thinking` parts, with marked,
+DOMPurify and highlight.js in `ui-theme/vendor/`; `js/markdown.js` only sets their options. The app's own
 theme settings (default theme, opt-in themes, storage key) live in
 `src/chatforge/desktop/theme.py`; the static server writes them onto each page.
 `tests/unit/test_theme.py` fails if a bundle file was edited by hand.
@@ -91,7 +93,7 @@ theme settings (default theme, opt-in themes, storage key) live in
 - Python: ruff (line length 100, rules E F W I UP B SIM), `from __future__ import annotations`,
   structlog logging, no new dependencies without a reason in the commit message.
 - JS: ES modules, no build step, no inline scripts (the CSP forbids them), vendored libraries in
-  `web/static/vendor/` are never edited.
+  `web/static/ui-theme/vendor/` are never edited.
 - Personal data never goes in the repo (see .gitignore): settings, keys, conversations, logs and
   models live under `%LOCALAPPDATA%\ChatForge`.
 - Element ids in the pages are an API: chat.js, settings.js, the Python bridge and the JS tests

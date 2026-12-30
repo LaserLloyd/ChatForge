@@ -275,6 +275,8 @@ def test_get_state_shape(api: Api, services: Services) -> None:
         "provider",
         "model",
         "show_reasoning",
+        "text_style",
+        "text_rules",
         "max_prompt_chars",
         "recent_models",
     }

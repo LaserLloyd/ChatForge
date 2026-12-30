@@ -61,8 +61,8 @@ One process, several threads:
 - `autostart.py` registers the start-at-login task; `desktop/icon.py` draws the app and tray
   icons.
 - `web/` is the UI: `chat.js` (the popup, attachments, document cards and the context divider),
-  `keycard.js`, `history.js` (past chats), `welcome.js` (the empty chat's examples), `settings.js`, DisPatch's `markdown.js`, the vendored marked, DOMPurify and
-  highlight.js, and the `ui-theme` bundle.
+  `keycard.js`, `history.js` (past chats), `welcome.js` (the empty chat's examples), `settings.js`, `markdown.js` (the options of the reply's text) and the `ui-theme` bundle, whose
+  `markdown` and `thinking` parts draw a reply with marked, DOMPurify and highlight.js (`ui-theme/vendor/`).
 
 ### Data folder
 
