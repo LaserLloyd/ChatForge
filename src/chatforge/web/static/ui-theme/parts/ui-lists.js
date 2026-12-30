@@ -1,7 +1,7 @@
-/* GENERATED part ui-lists.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-lists.js: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 37faa1f7486d5498 */
+   body sha256: eb0dfdb1ad26bea9 */
 /* ui-lists.js: lists people put in order by hand, and tables that sort and filter
    (optional part of ThemeForge; needs ui-components.js and ui-layers.js).
    Directions: docs/parts/lists.md
@@ -96,7 +96,12 @@
       if (target.options.onChange) target.options.onChange(info);
       to.dispatchEvent(new CustomEvent('ui-sort', { bubbles: true, detail: info }));
     }
+    /* The app may draw its list anew while a row is held or pressed: the row that stands for it now, or none. A row
+       that left is never put back beside the one that took its place. */
+    const present = (n, to) => (list.contains(n) || (to && to.contains(n)) ? n : items().find((x) => id(x) === id(n)));
     function put(el, to, index, all = [el]) {
+      all = all.map((n) => present(n, to)).filter(Boolean); el = present(el, to);
+      if (!el) return false;
       const from = el.parentNode === to ? to : list, before = lists.get(from).items(), was = before.indexOf(el);
       const rest2 = lists.get(to).items().filter((n) => !all.includes(n));
       if (from === to && all.length === 1 && was === index) return false;
@@ -129,6 +134,7 @@
     const show = () => {
       frame = 0;
       if (!held) return;
+      if (!band.every((n) => list.contains(n))) { band = band.map((n) => present(n)).filter(Boolean); held = present(held) || held; band.forEach((n) => n.setAttribute('data-ui-held', '')); }
       ghost.style.translate = pageX + 'px ' + pageY + 'px';
       // Near an edge, whatever scrolls there goes on by itself.
       for (let n = over ? over.list : list; n && n !== doc.documentElement; n = n.parentElement) {
@@ -155,11 +161,11 @@
     const again = () => { if (!frame) frame = global.requestAnimationFrame(show); };
     const drop = (go) => {
       global.cancelAnimationFrame(frame); frame = 0;
-      const el = held, to = over, all = band, into = aim;
-      mark(null); held = null; over = null; band = [];
+      const el = band.length ? held : null, to = over, all = band, into = aim;
+      mark(null); if (held) held.removeAttribute('data-ui-held'); held = null; over = null; band = [];
       if (ghost) ghost.remove();
       ghost = null; marker.remove();
-      all.forEach((n) => n.removeAttribute('data-ui-held')); if (el) el.removeAttribute('data-ui-held');
+      all.forEach((n) => n.removeAttribute('data-ui-held'));
       // Into a folder: what that means is up to the app, which also takes the rows away.
       if (go && el && into) hand(el, all, into);
       else if (go && el && to) put(el, to.list, at, all);
@@ -247,6 +253,7 @@
       start: (d) => {
         global.clearTimeout(rest);
         if (!ripe) { from.removeAttribute('data-ui-held'); return false; }
+        from = present(from); if (!from) return false;
         held = from; band = along(held); box = held.getBoundingClientRect();
         const own = o.image && o.image(held, band); ghost = own && own.nodeType === 1 ? own.cloneNode(true) : held.cloneNode(true);
         ghost.removeAttribute('id'); ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
@@ -394,5 +401,5 @@
   UI.table = table;
   UI.wire('[data-ui-sortable]', (el) => { if (!lists.has(el)) sortable(el, { handle: el.dataset.uiSortable === 'handle' ? '.ui-sort__handle' : '', group: el.dataset.group || '' }); });
   UI.wire('table[data-ui-table]', (el) => table(el));
-  UI.part('lists', /*@version*/'2.4.4', true);
+  UI.part('lists', /*@version*/'2.5.0', true);
 })(window);

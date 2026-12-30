@@ -1,7 +1,7 @@
-/* GENERATED part ui-maker.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-maker.js: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 4a27d7ecafad5982 */
+   body sha256: 140e703cd7c8d7be */
 /* ui-maker.js: from one picture to a character that talks (optional part of ThemeForge; needs
    ui-stage.js). Your app lends it two functions: look at a picture, and draw from a picture.
    Without them it still works: a person marks the eyes and the mouth. Directions: docs/parts/maker.md
@@ -564,5 +564,5 @@
 
   UI.maker = Object.assign(maker, { templates: TEMPLATES, sheets: Object.keys(SHEETS), words: WORDS });
   maker.sums = { build, read, keyed, fit, laid, survey, smooth, snug, cut, reach, cells, pieces, onlyLids, lipsOf, peel, keyColour, rim, fresh, lookPrompt, SHEETS, blank, copy };
-  UI.part('maker', /*@version*/'2.4.4', true);
+  UI.part('maker', /*@version*/'2.5.0', true);
 })(typeof window !== 'undefined' ? window : globalThis);

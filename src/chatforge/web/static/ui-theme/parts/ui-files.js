@@ -1,7 +1,7 @@
-/* GENERATED part ui-files.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-files.js: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 8f81427d0a731e17 */
+   body sha256: 8d3e8b9f312561c5 */
 /* ui-files.js: files dropped, pasted or chosen, and the row of what waits to be sent
    (optional part of ThemeForge; needs ui-components.js). Directions: docs/parts/files.md
 
@@ -24,12 +24,7 @@
     const name = String(file.name || '').toLowerCase(), type = String(file.type || '').toLowerCase();
     return rules.some((r) => (r[0] === '.' ? name.endsWith(r) : r.endsWith('/*') ? type.startsWith(r.slice(0, -1)) : type === r));
   }
-  function sizeText(bytes) {
-    const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
-    let n = Math.max(0, +bytes || 0), i = 0;
-    while (n >= 1000 && i < units.length - 1) { n /= 1000; i++; }
-    try { return new Intl.NumberFormat(UI.locale ? UI.locale() || undefined : undefined, { style: 'unit', unit: units[i], unitDisplay: i ? 'short' : 'long', maximumFractionDigits: n < 10 && i ? 1 : 0 }).format(n); } catch (e) { return Math.round(n * 10) / 10 + ' ' + ['B', 'kB', 'MB', 'GB', 'TB'][i]; }
-  }
+  const sizeText = (bytes) => UI.fileSize(bytes);        // core's
   // Which files may come in: { files, refused: [{ file, why: 'type' | 'size' | 'count' | 'folder' }] }.
   function sift(list, o) {
     const files = [], refused = [];
@@ -304,7 +299,6 @@
   UI.dropGuard = dropGuard;
   UI.dropZone = dropZone;
   UI.attachments = attachments;
-  UI.fileSize = sizeText;
   UI.dropZone.sums = { accepts, sift };
-  UI.part('files', /*@version*/'2.4.4', true);
+  UI.part('files', /*@version*/'2.5.0', true);
 })(window);

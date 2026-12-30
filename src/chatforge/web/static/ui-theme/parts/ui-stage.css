@@ -1,7 +1,7 @@
-/* GENERATED part ui-stage.css: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-stage.css: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 12f9e0cf21eb46ea */
+   body sha256: 8c1d95cb3a0dd3ab */
 /* ui-stage.css: the circle around ui-stage.js: its ring, its still picture (optional part of ThemeForge).
    Directions: docs/parts/stage.md. --ui-stage-size is its width; --ui-stage-level the voice, 0 to 1. */
 
@@ -43,4 +43,4 @@ html[data-motion="reduce"] .ui-stage__ring { animation: none; }
 @media (prefers-reduced-motion: reduce) { .ui-stage__ring { animation: none !important; } }
 @media (forced-colors: active) { .ui-stage__ring { border-color: CanvasText; } }
 
-:root { --ui-file-stage: "2.4.4"; }
+:root { --ui-file-stage: "2.5.0"; }

@@ -1,7 +1,7 @@
-/* GENERATED part ui-board.css: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-board.css: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 9c2de60c88698cb0 */
+   body sha256: ff4bdf4e7c0d2ff1 */
 /* ui-board.css: how ui-board.js looks (optional part of ThemeForge). Directions: docs/parts/board.md */
 
 .ui-board { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; min-height: 0; }
@@ -38,4 +38,4 @@
 .ui-board[data-ui-stack] .ui-board__edge { display: none !important; }
 @media (forced-colors: active) { .ui-board__item[data-ui-picked] { outline: 2px solid Highlight; } }
 
-:root { --ui-file-board: "2.4.4"; }
+:root { --ui-file-board: "2.5.0"; }

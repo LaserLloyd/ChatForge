@@ -47,6 +47,8 @@ buttons, links and fields inside keep their clicks, fields all their keys, and t
 
 **A grip beside whole-row dragging:** `{ grip: '.grip' }`, with a `<button type="button" class="ui-sort__handle grip" aria-label="Move …">` in each row. It is the keyboard's place to sort from, and a finger on it drags at once. Another class needs `touch-action: none`.
 
+**Drawn anew while held:** you may draw the rows again while one is pressed or dragged; the drop moves the new row with the same `id`, and a row that left adds nothing.
+
 `onDrop` only tells you: move the data, then take the rows away. If they go only after a server answers, return the promise.
 
 **Onto a target by keyboard** (when `onto` and `onDrop` are set): Alt+Enter, where the sorting keys work, starts choosing. The arrows, Home and End go through the targets that are visible and that `filter` allows, each marked as under a pointer; Enter calls `onDrop` as a drag would, with every selected row; Escape, Tab or a press elsewhere cancels. It is all spoken, and the focused row or grip gets `aria-keyshortcuts="Alt+Enter"`. When the app takes the row away, the focus goes to the next one.

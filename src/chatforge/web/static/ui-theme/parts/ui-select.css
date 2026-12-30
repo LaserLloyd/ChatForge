@@ -1,0 +1,95 @@
+/* GENERATED part ui-select.css: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: ab5ab19a01c79b78 */
+/* ui-select.css: how ui-select.js looks (optional part of ThemeForge). Directions: docs/parts/select.md */
+
+/* ---- The field --------------------------------------------------------------- */
+.ui-combo { position: relative; display: flex; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.ui-combo[data-ui-fit] { display: inline-flex; width: max-content; }
+:where(.ui-setting__control) > .ui-combo { flex: 1 1 10rem; }
+/* The native field lies under it, for its form and for the browser's own "please choose". */
+.ui-combo__native { position: absolute; width: 3rem; height: var(--control-h-md); min-width: 0; margin: 0; opacity: 0; pointer-events: none; }
+.ui-combo__field { flex: 1 1 auto; display: flex; align-items: center; gap: var(--space-2); padding-inline-end: 8px; text-align: start; cursor: pointer; }
+.ui-combo__native:focus + .ui-combo .ui-combo__field { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
+.ui-combo__value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-combo__value[data-ui-empty] { color: var(--text-tertiary); }
+:disabled > .ui-combo__value { color: inherit; }
+.ui-combo__face { flex: none; display: grid; place-items: center; color: var(--text-secondary); }
+.ui-combo__face > .ui-combo__image { width: 22px; height: 22px; }
+.ui-combo__arrow { flex: none; color: var(--text-tertiary); transition: rotate var(--dur-fast) var(--ease-standard); }
+[aria-expanded="true"] > .ui-combo__arrow, [aria-expanded="true"] ~ .ui-combo__drop > .ui-combo__arrow { rotate: 180deg; }
+.ui-combo__clear, .ui-combo__drop { position: absolute; inset-block-start: 50%; translate: 0 -50%; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.ui-combo__clear { inset-inline-end: 32px; }
+.ui-combo__clear[hidden] { display: none; }
+.ui-combo__clear:hover { background: var(--surface-3); color: var(--text-primary); }
+.ui-combo:has(> .ui-combo__clear:not([hidden])) .ui-combo__value { padding-inline-end: 30px; }
+.ui-combo__drop { inset-inline-end: 4px; }
+.ui-combo--free > .ui-input { padding-inline-end: 34px; }
+.ui-combo--free:has(> .ui-combo__clear:not([hidden])) > .ui-input { padding-inline-end: 62px; }
+
+/* Several: chips in a box drawn like a field, and after them the button that opens the list. */
+.ui-combo--many { flex-wrap: wrap; align-items: center; gap: 4px; min-height: var(--control-h-md); padding: 4px; border: 1px solid var(--border-strong); border-radius: min(var(--radius-control), calc(var(--control-h-md) / 2)); background: var(--surface-input); cursor: pointer; transition: border-color var(--dur-fast) var(--ease-standard); }
+.ui-combo--many:hover { border-color: var(--text-tertiary); }
+.ui-combo--many:has(> .ui-combo__open:focus-visible), .ui-combo__native:focus + .ui-combo--many { border-color: var(--focus-ring); outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 1px; }
+.ui-combo--many:has(> [aria-invalid="true"]) { border-color: var(--danger); background: var(--danger-subtle); }
+.ui-combo--many:has(> :disabled) { border-style: dashed; border-color: var(--text-disabled); background: transparent; cursor: not-allowed; }
+.ui-combo--many:has(> :disabled) :is(.ui-chip, .ui-chip__remove) { border-color: var(--text-disabled); background: transparent; color: var(--text-disabled); cursor: not-allowed; }
+.ui-combo__chips { display: contents; }
+.ui-combo__chip { max-width: 100%; min-width: 0; min-height: calc(var(--control-h-md) - 10px); }
+.ui-combo--many > .ui-combo__clear { inset-block: auto calc((var(--control-h-md) - 30px) / 2); translate: none; }
+.ui-combo__chip > .ui-combo__image { width: 18px; height: 18px; }
+.ui-combo__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-combo__open { flex: 1 1 4rem; display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: calc(var(--control-h-md) - 10px); padding-inline: 8px 3px; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--fs-control); text-align: start; cursor: inherit; }
+.ui-combo__open:focus-visible { outline: 0; }
+.ui-combo__open:disabled { color: var(--text-disabled); }
+
+/* ---- The list ------------------------------------------------------------------ */
+.ui-combo__panel.ui-popover { max-width: min(480px, calc(100vw - 16px)); padding: 0; overflow: hidden; }
+.ui-combo__panel:is(:popover-open, [open]) { display: flex; flex-direction: column; }
+.ui-combo__find { flex: none; padding: 6px; border-block-end: 1px solid var(--divider); }
+.ui-combo__find > .ui-icon { inset-inline-start: 18px; }
+.ui-combo__find > .ui-input, .ui-combo__find > .ui-input:focus { border-color: transparent; border-radius: calc(var(--radius-control) - 2px); background: transparent; outline: 0; box-shadow: none; }
+.ui-combo__list { flex: 0 1 auto; min-height: 0; max-height: 360px; padding: 4px; overflow: auto; overscroll-behavior: contain; outline: 0; }
+.ui-combo__row { gap: var(--space-2); padding-block: 5px; padding-inline: 8px 12px; scroll-margin-block: 30px 4px; }
+.ui-combo__row[data-ui-active]:not([aria-disabled="true"]) { background-color: var(--surface-3); }
+.ui-combo__row[aria-selected="true"] { font-weight: var(--fw-semibold); }
+.ui-combo__tick { flex: none; order: 1; display: grid; visibility: hidden; color: var(--selected); }
+[aria-multiselectable] .ui-combo__tick { order: 0; }
+.ui-combo__tick > .ui-icon { --ui-icon-size: 1.1em; color: inherit; }
+[aria-selected="true"] > .ui-combo__tick { visibility: visible; }
+.ui-combo__row > .ui-icon { flex: none; }
+.ui-combo__row > .ui-badge { flex: none; }
+.ui-combo__image { flex: none; width: 26px; height: 26px; border-radius: var(--radius-xs); object-fit: cover; }
+.ui-combo__text { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.ui-combo__hint { color: var(--text-tertiary); font-size: var(--fs-xs); font-weight: var(--fw-regular); }
+[aria-disabled="true"] .ui-combo__hint { color: inherit; }
+.ui-combo__group > .ui-menu__label { position: sticky; inset-block-start: -4px; z-index: 1; margin-inline: -4px; padding-inline: 12px; background: var(--surface-overlay); }
+.ui-combo__note { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: var(--space-4); color: var(--text-secondary); font-size: var(--fs-control); text-align: center; }
+.ui-combo__note[hidden] { display: none; }
+.ui-combo__note .ui-error { font-size: inherit; }
+.ui-combo__list:not([hidden]) + .ui-combo__note { padding-block: var(--space-2); border-block-start: 1px solid var(--divider); }
+.ui-combo__foot { flex: none; display: flex; gap: var(--space-2); padding: 6px; border-block-start: 1px solid var(--divider); }
+.ui-combo__foot > .ui-btn--primary { margin-inline-start: auto; }
+@media (pointer: coarse) { .ui-combo__row { min-height: 44px; } .ui-combo__foot > .ui-btn { min-height: 44px; } }
+
+/* On a phone: a sheet, its rows as large as a thumb, and the list as long as there is room for. */
+.ui-combo__panel.ui-dialog--sheet { padding-inline: 0; padding-block-end: max(var(--space-2), env(safe-area-inset-bottom)); }
+.ui-combo__panel.ui-dialog--sheet > :is(.ui-dialog__handle, .ui-dialog__header) { flex: none; margin-inline: 0; }
+.ui-combo__panel.ui-dialog--sheet > .ui-dialog__handle { width: 100%; }
+.ui-combo__panel.ui-dialog--sheet > .ui-dialog__header { padding-inline: var(--space-5); }
+.ui-combo__panel.ui-dialog--sheet .ui-combo__find { padding: 0 var(--space-4) var(--space-2); }
+.ui-combo__panel.ui-dialog--sheet .ui-combo__find > .ui-icon { inset-inline-start: calc(var(--space-4) + 14px); inset-block-start: calc((100% - var(--space-2) - 1.25em) / 2); }
+.ui-combo__panel.ui-dialog--sheet .ui-combo__find > .ui-input { border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-input); }
+.ui-combo__panel.ui-dialog--sheet .ui-combo__find > .ui-input:focus { border-color: var(--focus-ring); }
+.ui-combo__panel.ui-dialog--sheet .ui-combo__list { flex: 1 1 auto; max-height: none; padding-inline: var(--space-2); }
+.ui-combo__panel.ui-dialog--sheet .ui-combo__row { min-height: 52px; font-size: max(1rem, var(--fs-control)); }
+.ui-combo__panel.ui-dialog--sheet .ui-menu__label { background: var(--surface-raised); }
+.ui-combo__panel.ui-dialog--sheet .ui-combo__foot { padding-inline: var(--space-4); }
+
+@media (forced-colors: active) {
+  .ui-combo__row[data-ui-active] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .ui-combo__value[data-ui-empty] { color: GrayText; }
+}
+
+:root { --ui-file-select: "2.5.0"; }

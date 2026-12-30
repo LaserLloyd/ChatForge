@@ -1,7 +1,7 @@
-/* GENERATED part ui-picker.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-picker.js: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: e7f3190b534ae4fe */
+   body sha256: a8aacdc744280b90 */
 /* ui-picker.js: the bar to pick a character, a voice, a model or an account with
    (optional part of ThemeForge; needs ui-components.js, ui-layers.js, ui-menus.js and
    ui-lists.js). Directions: docs/parts/picker.md
@@ -38,13 +38,14 @@
   // Items with `fixed` keep their place; the others fill the places between them in the order given.
   const around = (list, moved) => { let n = 0; return list.map((i) => (i.fixed ? i : moved[n++])); };
   // Items of one group side by side, the groups in the order given or in the order their first item has.
-  const grouped = (list, names = [...new Set(list.map((i) => i.group || ''))]) => list.slice().sort((a, b) => names.indexOf(a.group || '') - names.indexOf(b.group || ''));
+  const groupOf = (i) => String(i.group || '');
+  const grouped = (list, names = [...new Set(list.map(groupOf))]) => list.slice().sort((a, b) => names.indexOf(groupOf(a)) - names.indexOf(groupOf(b)));
   // The item's own data-* attributes: plain values only, and none that the picker itself needs.
   const extras = (data) => Object.entries(data && typeof data === 'object' ? data : {}).filter(([k, v]) => k && /^(string|number|boolean)$/.test(typeof v));
   let made = 0;
 
-  /* picker(host, { items, value, label, size, orientation, groups, face, dot, order, tab, search, add, addTile, addLabel, menu, recent, name, onPick, onOrder })
-     item: { id, name, image, emoji, status, statusText, badge, group, note, disabled, className, data, fixed } */
+  /* picker(host, { items, value, label, size, orientation, groups, face, dot, order, tab, search, add, addTile, addGroup, addLabel, menu, recent, name, onPick, onOrder })
+     item: { id, name, image, emoji, status, statusText, badge, group, note, disabled, ariaLabel, style, className, data, fixed } */
   function picker(host, options = {}) {
     if (pickers.has(host)) return pickers.get(host);
     const o = Object.assign({ items: [], search: 'auto', recent: 6 }, options);
@@ -52,7 +53,11 @@
     const store = o.name ? UI.keep('ui-picker:' + o.name) : null;
     const memory = Object.assign({ recent: [], order: [] }, store && store.get());
     if (o.order === 'keep') { const place = (i) => { const n = memory.order.indexOf(String(i.id)); return n < 0 ? 1e6 : n; }; items = around(items, items.filter((i) => !i.fixed).map((i, n) => [i, n]).sort((a, b) => place(a[0]) - place(b[0]) || a[1] - b[1]).map((x) => x[0])); }
-    const shown = () => (o.groups ? grouped(items) : items);
+    // groups: true, or the headings in their order, which also stand with nothing in them.
+    const listed = Array.isArray(o.groups) ? o.groups.map(String) : [];
+    const home = () => (o.groups && o.add && o.addTile && o.addGroup ? String(o.addGroup) : '');       // the group of the add tile
+    const names = () => [...new Set(listed.concat(items.map(groupOf), home() || []))];
+    const shown = () => (o.groups ? grouped(items, names()) : items);
     // The app's own face, where it draws one; otherwise picture, emoji or letters.
     const faceOf = (item, className) => { const own = o.face && o.face(item); return own ? node('span', { class: className + ' ui-picker__own', 'aria-hidden': 'true' }, own) : face(item, className); };
     const row = node('div', { class: 'ui-picker__row', role: 'group', 'data-ui-roving': true });
@@ -73,7 +78,7 @@
     function make(item, id) {
       const data = extras(item.data), own = o.dot && o.dot(item);
       const dot = own ? node('i', { class: 'ui-picker__dot ui-picker__dot--own', 'aria-hidden': 'true' }, own) : item.status && node('i', { class: 'ui-dot ui-dot--' + item.status + ' ui-picker__dot', 'aria-hidden': 'true' });
-      const el = node('button', { class: 'ui-picker__item' + (item.className ? ' ' + item.className : ''), type: 'button', 'data-id': id, 'data-name': item.name, 'data-ui-fixed': item.fixed ? true : null, 'aria-disabled': item.disabled ? 'true' : null, title: item.note || item.name },
+      const el = node('button', { class: 'ui-picker__item' + (item.className ? ' ' + item.className : ''), type: 'button', 'aria-label': item.ariaLabel || null, style: item.style || null, 'data-id': id, 'data-name': item.name, 'data-ui-fixed': item.fixed ? true : null, 'aria-disabled': item.disabled ? 'true' : null, title: item.note || item.name },
         node('span', { class: 'ui-picker__pic' }, faceOf(item, 'ui-picker__face'), dot, item.badge && node('span', { class: 'ui-picker__badge', text: String(item.badge) })),
         node('span', { class: 'ui-picker__name', text: item.name }),
         item.statusText && node('span', { class: 'ui-visually-hidden', text: item.statusText }));
@@ -96,9 +101,13 @@
       const focus = row.contains(doc.activeElement) ? doc.activeElement.dataset.id : null;
       const list = shown(), live = new Set(list.map((i) => String(i.id)));
       nodes.forEach((n, id) => { if (!live.has(id)) { n.el.remove(); nodes.delete(id); } });
-      const want = [], groups = new Set();
-      list.forEach((item) => {
-        const id = String(item.id), look = JSON.stringify([item.name, item.image, item.emoji, item.status, item.statusText, item.badge, item.disabled, item.className, item.fixed, extras(item.data)]);
+      const want = [], groups = new Set(), own = home(), first = o.addTile === 'start';
+      const head = (group) => {
+        if (!heads.has(group)) heads.set(group, node('span', { class: 'ui-picker__group', role: 'heading', 'aria-level': '3', id: 'ui-picker-group-' + (++made), text: group }));
+        groups.add(group); want.push(heads.get(group));
+      };
+      const put = (item, group) => {
+        const id = String(item.id), look = JSON.stringify([item.name, item.image, item.emoji, item.status, item.statusText, item.badge, item.disabled, item.className, item.fixed, extras(item.data), item.ariaLabel, item.style]);
         let n = nodes.get(id);
         // A face or a dot of the app can show anything of the item, so another object for it is drawn again.
         if (!n || n.look !== look || ((o.face || o.dot) && n.item !== item)) {
@@ -108,16 +117,18 @@
           n = { el, look, item }; nodes.set(id, n);
         }
         n.el.setAttribute('aria-pressed', String(String(value) === id));
-        const group = o.groups && item.group ? String(item.group) : '';
-        if (group) {
-          if (!heads.has(group)) heads.set(group, node('span', { class: 'ui-picker__group', id: 'ui-picker-group-' + (++made), text: group }));
-          if (!groups.has(group)) { groups.add(group); want.push(heads.get(group)); }
-          n.el.setAttribute('aria-describedby', heads.get(group).id);
-        } else n.el.removeAttribute('aria-describedby');
+        if (group) n.el.setAttribute('aria-describedby', heads.get(group).id); else n.el.removeAttribute('aria-describedby');
         want.push(n.el);
+      };
+      (o.groups ? names() : ['']).forEach((group) => {
+        const members = o.groups ? list.filter((i) => groupOf(i) === group) : list;
+        if (group && (members.length || listed.includes(group) || group === own)) head(group);
+        if (own && group === own && first) want.push(tile);
+        members.forEach((item) => put(item, group));
+        if (own && group === own && !first) want.push(tile);
       });
       heads.forEach((el, group) => { if (!groups.has(group)) { el.remove(); heads.delete(group); } });
-      if (tile) { if (o.addTile === 'start') want.unshift(tile); else want.push(tile); }
+      if (tile && !own) { if (first) want.unshift(tile); else want.push(tile); }
       lay(want);
       more.hidden = o.search === false || (o.search === 'auto' && items.length < 8);
       if (focus && nodes.has(focus)) nodes.get(focus).el.focus({ preventScroll: true });
@@ -141,6 +152,7 @@
       if (way === 'horizontal') host.removeAttribute('data-ui-orientation'); else host.setAttribute('data-ui-orientation', way);
     }
     function choose(id, byHand) {
+      if (id === null || id === undefined) { value = null; draw(); return; }          // nothing chosen
       const item = items.find((i) => String(i.id) === String(id));
       if (!item) return;
       const before = value;
@@ -164,7 +176,7 @@
         const was = shown(), moved = e.order.map((id) => was.find((i) => String(i.id) === id)).filter(Boolean);
         // An item dragged into another group goes back to its own; the groups keep their order.
         items = around(was, moved);
-        if (o.groups) items = grouped(items, [...new Set(was.map((i) => i.group || ''))]);
+        if (o.groups) items = grouped(items, names());
         memory.order = items.map((i) => String(i.id));
         if (store) store.set(memory);
         draw();
@@ -176,12 +188,20 @@
     // A wheel that only goes up and down still moves the row.
     const wheel = (e) => { if (way !== 'horizontal' || e.deltaX || e.ctrlKey || row.scrollWidth <= row.clientWidth) return; const was = row.scrollLeft; row.scrollLeft += (e.deltaMode ? e.deltaY * 24 : e.deltaY) * (global.getComputedStyle(row).direction === 'rtl' ? -1 : 1); if (row.scrollLeft !== was) e.preventDefault(); };
     row.addEventListener('wheel', wheel, { passive: false });
-    // In a grid the arrows up and down go a row; core's, one item, stay for the rest.
+    // In a grid the arrows up and down go a row; core's, one item, stay for the rest. With tab: 'each' core has no
+    // part in the row, so every arrow, Home and End are moved here.
     row.addEventListener('keydown', (e) => {
-      if (o.tab === 'each' || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-      const all = [...row.querySelectorAll('.ui-picker__item, .ui-picker__tile')];
-      const to = all.includes(e.target) ? UI.sortable.sums.beside(all, e.target, e.key === 'ArrowDown' ? 1 : -1) : undefined;
-      if (to === undefined) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      const all = [...row.querySelectorAll('.ui-picker__item, .ui-picker__tile')], i = all.indexOf(e.target);
+      if (i < 0) return;
+      let to = e.key === 'ArrowUp' || e.key === 'ArrowDown' ? UI.sortable.sums.beside(all, e.target, e.key === 'ArrowDown' ? 1 : -1) : undefined;
+      if (to === undefined) {
+        if (o.tab !== 'each') return;
+        const rtl = global.getComputedStyle(row).direction === 'rtl';
+        const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1, ArrowDown: 1, ArrowUp: -1 }[e.key];
+        to = step ? all[(i + step + all.length) % all.length] : e.key === 'Home' ? all[0] : e.key === 'End' ? all[all.length - 1] : undefined;
+        if (to === undefined) return;
+      }
       e.preventDefault();
       if (to) to.focus();
     });
@@ -197,7 +217,7 @@
       get items() { return items.slice(); }, set items(list) { items = list.slice(); draw(); },
       get orientation() { return way; }, set orientation(next) { lie(next); reveal(false); },
       update(id, change) { items = items.map((i) => (String(i.id) === String(id) ? Object.assign({}, i, change) : i)); draw(); },
-      next(by = 1) { const usable = shown().filter((i) => !i.disabled); if (!usable.length) return; const n = usable.findIndex((i) => String(i.id) === String(value)); choose(usable[(n + by + usable.length) % usable.length].id, true); },
+      next(by = 1) { const usable = shown().filter((i) => !i.disabled); if (!usable.length) return; const n = usable.findIndex((i) => String(i.id) === String(value)); choose(usable[((n < 0 && by < 0 ? 0 : n) + by + usable.length) % usable.length].id, true); },
       search,
       destroy() { if (watch) watch.disconnect(); if (sorter) sorter.destroy(); if (stopMenu) stopMenu(); row.removeEventListener('wheel', wheel); doc.removeEventListener('ui-strings', words); host.replaceChildren(); host.classList.remove('ui-picker'); pickers.delete(host); }
     };
@@ -208,5 +228,5 @@
   UI.picker = picker;
   UI.picker.face = face;
   UI.picker.sums = { letters, tone };
-  UI.part('picker', /*@version*/'2.4.4', true);
+  UI.part('picker', /*@version*/'2.5.0', true);
 })(window);

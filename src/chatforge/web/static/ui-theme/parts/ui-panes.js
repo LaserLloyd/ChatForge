@@ -1,7 +1,7 @@
-/* GENERATED part ui-panes.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-panes.js: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: e8fc223d725c3d3d */
+   body sha256: d43366c83d172e6f */
 /* ui-panes.js: panes with a divider people can drag, and dialogs and panels they can resize
    (optional part of ThemeForge; needs ui-components.js and ui-layers.js).
    Directions: docs/parts/panes.md
@@ -251,5 +251,5 @@
   UI.resizable = resizable;
   UI.wire('[data-ui-split]', (el) => split(el));
   UI.wire('[data-ui-resizable]', (el) => resizable(el));
-  UI.part('panes', /*@version*/'2.4.4', true);
+  UI.part('panes', /*@version*/'2.5.0', true);
 })(window);

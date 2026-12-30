@@ -1,7 +1,7 @@
-/* GENERATED part ui-frames.css: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-frames.css: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: ff632406b48f1753 */
+   body sha256: 65ca7517ce1f1a54 */
 /* ui-frames.css: how ui-frames.js looks (optional part of ThemeForge). Directions: docs/parts/frames.md */
 
 .ui-frames { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -55,4 +55,4 @@
   .ui-frames__tip, .ui-frames__glass { border: 1px solid CanvasText; }
 }
 
-:root { --ui-file-frames: "2.4.4"; }
+:root { --ui-file-frames: "2.5.0"; }

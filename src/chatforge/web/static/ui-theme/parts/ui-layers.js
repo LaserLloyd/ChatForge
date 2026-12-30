@@ -1,13 +1,14 @@
-/* GENERATED part ui-layers.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-layers.js: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 016489e608350aad */
+   body sha256: e48432803c1d7088 */
 /* ui-layers.js: the phone's Back button, dragging and swiping, for the parts that lie over the
    page (optional part of ThemeForge; needs ui-components.js). Directions: docs/parts/layers.md
 
      var release = UIComponents.back(function () { closeMyPanel(); });  // Back closes it
      release();                                                          // it closed by itself
      var stop = UIComponents.drag(handle, { start, move, end });         // one pointer, any kind
+     var open = UIComponents.panel(button, { content: list });           // opens at a field, a sheet on a phone
 */
 (function (global) {
   'use strict';
@@ -160,8 +161,102 @@
     try { return global.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
   };
 
+  /* ---- A panel at a field --------------------------------------------------
+     panel(at, { content, label, title, className, sheet, match, focus, onClose }): what a field or a button opens, beside
+     it, or on a phone as a sheet from below with `title` over it. A second press on `at` is the caller's to
+     answer. Returns { node, sheet, place(), close() }. */
+
+  const phone = () => global.matchMedia('(pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 499px)').matches;
+  const STOPS = 'button, input, select, textarea, a[href], [tabindex]';
+
+  function panel(at, options = {}) {
+    const sheet = options.sheet === undefined ? phone() : !!options.sheet;
+    const { node } = UI, content = [].concat(options.content);
+    const kind = options.className ? ' ' + options.className : '';
+    const pop = sheet
+      ? node('dialog', { class: 'ui-dialog ui-dialog--sheet' + kind, 'aria-label': options.label, closedby: 'any' },
+        node('button', { class: 'ui-dialog__handle', type: 'button', tabindex: -1, 'aria-label': UI.t('close') }),
+        node('div', { class: 'ui-dialog__header' }, node('h2', { class: 'ui-dialog__title', text: options.title || options.label || '' }), node('button', { class: 'ui-dialog__close', type: 'button', 'aria-label': UI.t('close') })), content)
+      : node('div', { class: 'ui-popover' + kind, popover: 'manual', role: 'group', 'aria-label': options.label }, content);
+    const eye = global.visualViewport, st = pop.style;
+    let open = true, up = null, home = '', frame = 0;
+
+    function place() {
+      const view = eye ? { x: eye.offsetLeft, y: eye.offsetTop, w: eye.width, h: eye.height } : { x: 0, y: 0, w: global.innerWidth, h: global.innerHeight };
+      if (sheet) {                                       // above the keyboard of a phone
+        st.marginBlockEnd = Math.max(0, global.innerHeight - view.y - view.h) + 'px';
+        st.maxHeight = view.h * .92 + 'px';
+        return;
+      }
+      const a = at.getBoundingClientRect(), rtl = global.getComputedStyle(at).direction === 'rtl';
+      const below = view.y + view.h - a.bottom - 14, above = a.top - view.y - 14;
+      if (options.match) st.minWidth = Math.min(a.width, view.w - 16) + 'px';
+      st.maxHeight = 'none';
+      // The side it opened to stays, or it would jump while a search makes it shorter.
+      if (up === null) up = pop.offsetHeight > below && above > below;
+      st.maxHeight = Math.max(120, up ? above : below) + 'px';
+      const w = pop.offsetWidth, x = rtl ? a.right - w : a.left;
+      st.left = Math.max(view.x + 8, Math.min(x, view.x + view.w - w - 8)) + 'px';
+      st.top = (up ? a.top - 6 - pop.offsetHeight : a.bottom + 6) + 'px';
+    }
+    // A field moves without a word to anybody, as when the page above it grows: so it is looked at with each drawing.
+    function follow() {
+      const a = at.getBoundingClientRect(), now = [a.left, a.top, a.width, a.height].map(Math.round).join();
+      if (!at.isConnected || !a.width || a.bottom < 0 || a.top > global.innerHeight) { close(); return; }
+      if (now !== home) { home = now; place(); }
+      frame = global.requestAnimationFrame(follow);
+    }
+    const press = (e) => { if (!pop.contains(e.target) && !at.contains(e.target)) close(); };
+    const key = (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        const inner = e.target.closest && e.target.closest('dialog[open], [popover]');
+        if (inner && inner !== pop && pop.contains(inner)) return;      // something opened from inside the panel
+        e.preventDefault(); e.stopPropagation(); close();
+      } else if (e.key === 'Tab' && !sheet && pop.contains(e.target)) {
+        // Past its last field the panel closes, and the browser goes on from `at`.
+        const stops = [...pop.querySelectorAll(STOPS)].filter((n) => n.tabIndex >= 0 && !n.disabled && n.getClientRects().length);
+        if (e.target === stops[e.shiftKey ? 0 : stops.length - 1] || !stops.includes(e.target)) close();
+      }
+    };
+    function close() {
+      if (!open) return;
+      open = false;
+      const held = pop.contains(doc.activeElement) || doc.activeElement === doc.body;
+      global.cancelAnimationFrame(frame);
+      doc.removeEventListener('pointerdown', press, true);
+      doc.removeEventListener('keydown', key);
+      if (eye) ['resize', 'scroll'].forEach((type) => eye.removeEventListener(type, place));
+      if (sheet) { if (pop.open) pop.close(); } else if (pop.matches(':popover-open')) pop.hidePopover();
+      pop.inert = true;                                  // it only fades from here on
+      Promise.allSettled((pop.getAnimations ? pop.getAnimations() : []).map((a) => a.finished)).then(() => pop.remove());
+      if (held && at.isConnected) (options.back || at).focus({ preventScroll: true });
+      if (options.onClose) options.onClose();
+    }
+
+    pop.dir = global.getComputedStyle(at).direction;
+    const modal = [...doc.querySelectorAll('dialog[open]')].filter((d) => d.matches(':modal')).pop();
+    (at.closest('dialog[open], [popover]') || modal || doc.body).append(pop);
+    if (sheet) {
+      pop.addEventListener('close', close);
+      pop.showModal();
+    } else {
+      Object.assign(st, { position: 'fixed', margin: '0', inset: 'auto' });
+      pop.addEventListener('toggle', (e) => { if (e.newState === 'closed') close(); });
+      pop.showPopover();
+      doc.addEventListener('pointerdown', press, true);
+      doc.addEventListener('keydown', key);
+      follow();
+    }
+    if (eye) ['resize', 'scroll'].forEach((type) => eye.addEventListener(type, place));
+    place();
+    if (options.focus) options.focus.focus({ preventScroll: true });
+    return { node: pop, sheet, place, close, get open() { return open; } };
+  }
+
   UI.back = back;
   UI.drag = drag;
+  UI.panel = panel;
+  UI.panel.phone = phone;
   UI.reducedMotion = reducedMotion;
 
   /* ---- Core's sheets and drawers: Back closes them ------------------------- */
@@ -181,5 +276,5 @@
       }
     });
   }).observe(doc.documentElement, { subtree: true, attributes: true, attributeFilter: ['open'] });
-  UI.part('layers', /*@version*/'2.4.4', false);
+  UI.part('layers', /*@version*/'2.5.0', false);
 })(window);

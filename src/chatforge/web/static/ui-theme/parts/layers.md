@@ -18,8 +18,18 @@ const stop = UIComponents.drag(handle, {                   // one mouse, pen or 
   late: (e) => !!e.target.closest('a')                     // true: a link pressed without moving still opens
 });                                                        // the handle needs touch-action: none
 
+const box = UIComponents.panel(button, {                   // opens at a button; on a phone a sheet from below
+  content: list, title: 'Columns',                         // an element or several
+  focus: list.querySelector('input'),                      // what gets the focus; else nothing does
+  match: true,                                             // at least as wide as the button
+  sheet: false,                                            // true or false: always, never
+  onClose: () => {}
+});                                                        // { node, sheet, open, place(), close() }
+
 UIComponents.reducedMotion();                              // true: do not animate
 ```
+
+A panel stays with its button when the page moves, opens above it where there is more room, closes on Escape, a press elsewhere or Tab past its end, and gives the focus back. A second press on the button is yours: `if (box.open) box.close()`.
 
 **In core, without this part:** `UIComponents.layers.push({ node, close })` returns a release, `UIComponents.layers.isOpen()`, `UIComponents.layers.closeAll()`. A lock screen calls `closeAll()` first, because browser dialogs lie above anything a stacking number can reach.
 

@@ -23,10 +23,13 @@ UIComponents.commands.add({ id: 'new', label: 'New note', group: 'Notes', icon: 
 | `run(event)` or `href` | what it does |
 | `items` | a second level, opened in place (works on a phone) |
 | `checked`, `stay` | a tick; with `stay` the menu stays open and `run` gets the new state |
+| `radio` | with `checked`: one of a choice; the radio items that stand together are a group |
+| `lead`, `tail` | a node of your own before the words, after them; the node itself goes in, so make it where you make the items |
+| `id`, `className` | on the line |
 | `danger` `disabled` | red; greyed out |
 | `'-'`, `{ heading }` | a line; a small title |
 
-`menu(items, { at, side, sheet, label, onClose })`: `at` is the button or `{ x, y }`. `contextMenu(element, items, { native, label, sheet })` returns a function that takes it off; an empty list leaves the browser's own menu, and text fields keep theirs.
+`menu(items, { at, side, sheet, label, id, className, onClose })`: `at` is the button or `{ x, y }`; `id` and `className` go on the menu. `contextMenu(element, items, { native, label, sheet })` returns a function that takes it off; an empty list leaves the browser's own menu, and text fields keep theirs.
 
 **Beside:** `side: 'start'` or `'end'` puts the menu next to `at`, tops level (`start` is left, right in RTL): there, else the other side, else below or above.
 
@@ -34,22 +37,11 @@ UIComponents.commands.add({ id: 'new', label: 'New note', group: 'Notes', icon: 
 
 The first line of a second level has the class `ui-menu__back`.
 
-**`pick({ label, placeholder, items, source, value })`** gives a promise of the chosen item or null. Items: `id`, `label`, `hint`, `icon` or `picture()` (a node), `group`, `keys`, `words` (more to find it by), `disabled`. `source(query)` adds items from a server.
+**Is a menu open:** `UIComponents.menu.current` is the open one (`{ node, close }`) or null. The document hears `ui-menu` when one of these menus opens or closes: `detail.open`, `detail.menu`. A menu written as HTML has the browser's own `toggle`.
 
-**What typing finds:** the `label`, `hint` and `words` of an item. A `group` is a heading, not a search key: its name counts only when nothing matches otherwise, so "notes" still shows the group Notes when no item says it. With a `source`, that waits until the source has answered and given nothing; until then an empty list says "Searching". The palette works the same way; its own heading "Recent" is never searched. `commands.open({ recent: false })` or `standard({ recent: false })` leaves that heading out, a number says how many stand under it (5).
+**Searching and picking, and the app's commands** (`pick()`, `commands`): [menus.commands.md](menus.commands.md).
 
-| In a command | Meaning |
-|---|---|
-| `id` `label` `run` | required |
-| `keys` | `mod+k` (Command on a Mac, Ctrl elsewhere), `g i` for one after the other, or a list |
-| `when()` | false hides it and switches its keys off |
-| `typing` | its keys also work inside a text field |
-| `over` | its keys also work while a dialog is open |
-| `hidden` | not in the palette |
-
-`commands`: `run(id)`, `list()`, `keys(id, keys)` for the person's own keys, `show(keys)` as text, `open()`, `help()`, `field(button, { value, onChange })` to record keys in a settings page.
-
-**Built in, do not write again:** arrow keys, Home, End and typing a letter, focus back to where it was, Escape, room at the screen edge, long press on touch, the Menu key, menus inside dialogs, input-method typing, keyboards that are not English, last used first, right-to-left.
+**Built in, do not write again:** arrow keys, Home, End and typing a letter, focus back to where it was, Escape, Tab (closes and goes on from the button), room at the screen edge, long press on touch, the Menu key, menus inside dialogs, input-method typing, keyboards that are not English, last used first, right-to-left.
 
 **Do not** put a form in a menu, or give a command keys the browser needs (`mod+w`, `mod+t`, `mod+n`).
 

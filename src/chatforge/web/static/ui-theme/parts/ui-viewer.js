@@ -1,15 +1,15 @@
-/* GENERATED part ui-viewer.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-viewer.js: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 279f4f3cb60bca39 */
-/* ui-viewer.js: the picture viewer (optional part of ThemeForge; needs ui-components.js,
+   body sha256: 636e3cf415c07970 */
+/* ui-viewer.js: the full-screen viewer for pictures, video, sound, PDF and other files (optional part of ThemeForge; needs ui-components.js,
    ui-layers.js and ui-viewer.css). Directions: docs/parts/viewer.md
 
      <a href="full.jpg" data-ui-view="album"><img src="small.jpg" alt="Harbour"></a>
      UIComponents.viewer({ items: [{ src: 'full.jpg', alt: 'Harbour' }], index: 0 });
 
-   Keys: left and right move (mirrored right to left), + - 0 zoom, I opens the options, Escape
-   goes back a step. Fingers: sideways moves, two zoom, up brings the options, down closes. Wheel
+   Keys: left and right move (mirrored right to left; alone, a video or sound goes 5 seconds), + - 0 zoom,
+   Space plays, M mutes, F fills the screen, I opens the options, Escape goes back a step. Fingers: sideways moves, two zoom, up brings the options, down closes. Wheel
    and trackpad zoom about the pointer. The ends stop: the last picture never turns into the first. */
 (function (global) {
   'use strict';
@@ -88,13 +88,13 @@
    */
   const OPEN_SHOW_MS = 2000;
 
-  function createChrome({ onChange, delay = 1500, setTimer = (fn, ms) => global.setTimeout(fn, ms), clearTimer = (id) => global.clearTimeout(id) } = {}) {
+  function createChrome({ onChange, delay = 1500, hold = () => false, setTimer = (fn, ms) => global.setTimeout(fn, ms), clearTimer = (id) => global.clearTimeout(id) } = {}) {
     let visible = false;
     let sticky = false;
     let focused = false;
     let timer = null;
 
-    const emit = (v) => { if (v !== visible) { visible = v; if (onChange) onChange(v); } };
+    const emit = (v) => { if (!v && hold()) return; if (v !== visible) { visible = v; if (onChange) onChange(v); } };
     const cancel = () => { if (timer !== null) { clearTimer(timer); timer = null; } };
     const fadeLater = () => {
       cancel();
@@ -287,23 +287,50 @@
     return item.thumb ? 'preview' : 'none';
   }
 
-  /** 1536 -> "1.5 KB"; null for an unknown size. */
-  function formatBytes(n) {
-    const v = Number(n);
-    if (!Number.isFinite(v) || v < 0) return null;
-    if (v < 1024) return `${v} B`;
-    const units = ['KB', 'MB', 'GB'];
-    let x = v / 1024, i = 0;
-    while (x >= 1024 && i < units.length - 1) { x /= 1024; i += 1; }
-    return `${x >= 10 ? Math.round(x) : x.toFixed(1)} ${units[i]}`;
-  }
-
   /** The file name a URL ends in ("/media/ab12.png?x=1" -> "ab12.png"); "" when there is none. */
   function fileNameFromUrl(url) {
     if (typeof url !== 'string') return '';
     const path = url.split(/[?#]/)[0];
     const last = path.slice(path.lastIndexOf('/') + 1);
     try { return decodeURIComponent(last); } catch { return last; }
+  }
+
+  /** 75 -> "1:15", 3675 -> "1:01:15"; "–:––" for a length nobody knows (a live stream). */
+  function clock(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '–:––';
+    const n = Math.floor(sec), two = (v) => String(v).padStart(2, '0');
+    const h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60;
+    return h ? `${h}:${two(m)}:${two(n % 60)}` : `${m}:${two(n % 60)}`;
+  }
+
+  const TYPES = ['image', 'video', 'audio', 'pdf', 'page', 'view', 'file'];
+  const ENDS = {
+    image: /^(png|jpe?g|jfif|gif|apng|webp|avif|svg|bmp|ico|heic|heif|tiff?)$/,
+    video: /^(mp4|webm|ogv|mov|m4v|mkv|avi|mpe?g|3gp)$/,
+    audio: /^(mp3|m4a|aac|ogg|oga|opus|wav|flac|weba|aiff?|mid|midi)$/,
+    pdf: /^pdf$/,
+    file: /^(txt|md|csv|tsv|json|jsonl|ya?ml|xml|html?|log|zip|7z|rar|tar|t?gz|bz2|xz|docx?|xlsx?|pptx?|od[tsp]|rtf|epub|eml|ics|vcf|js|css|py|sh|exe|msi|apk|dmg|iso|bin|gguf|safetensors|ttf|otf|woff2?|psd|stl)$/
+  };
+  const endOf = (name) => (/\.([a-z0-9]{1,11})$/i.exec(name || '') || [])[1] || '';
+
+  /**
+   * What an item is: its `type`, else a `render` of its own, else `video`, else its `mime`, else the
+   * ending of its address or its name. An address that says nothing is a picture, as it always was.
+   */
+  function typeOf(it, src = it.src) {
+    if (TYPES.includes(it.type)) return it.type;                  // a type like "video/mp4" counts as mime
+    if (typeof it.render === 'function') return 'view';
+    if (it.video !== undefined) return it.video ? 'video' : 'image';
+    const mime = String(it.mime || (/\//.test(it.type) && it.type) || (/^data:([^;,]+)/i.exec(src || '') || [])[1] || '').toLowerCase();
+    if (mime) {
+      const main = /^(image|video|audio)\//.exec(mime);
+      return main ? main[1] : mime.startsWith('application/pdf') ? 'pdf' : 'file';
+    }
+    for (const end of [endOf(fileNameFromUrl(src)), endOf(it.name)]) {
+      const hit = Object.keys(ENDS).find((k) => ENDS[k].test(end.toLowerCase()));
+      if (hit) return hit;
+    }
+    return 'image';
   }
 
   /** "image/png" -> "PNG". */
@@ -336,22 +363,23 @@
   const narrow = () => media('(max-width: 720px)');
   const wantsSaveData = () => { const c = global.navigator.connection; return !!(c && c.saveData); };
 
-  // An address that is a picture or a page, never a script.
+  // An address that is a file or a page, never a script.
   function safeUrl(url) {
     if (typeof url !== 'string' || !url) return '';
     try {
       const u = new global.URL(url, doc.baseURI);
-      return /^(https?|blob):$/.test(u.protocol) || /^data:(image|video)\//i.test(url) ? url : '';
+      return /^(https?|blob):$/.test(u.protocol) || /^data:((image|video|audio)\/|application\/pdf)/i.test(url) ? url : '';
     } catch (e) { return ''; }
   }
   function cleanItem(raw) {
     const it = typeof raw === 'string' ? { src: raw } : raw || {};
     const src = safeUrl(it.src);
-    if (!src) return null;
+    const type = typeOf(it, src);
+    if (!src && type !== 'view') return null;
     const text = (v) => (v === undefined || v === null ? '' : String(v));
     return {
       src, thumb: safeUrl(it.thumb), href: safeUrl(it.href) || src, name: text(it.name), alt: text(it.alt),
-      video: it.video === undefined ? /\.(mp4|webm|ogv|mov|m4v)([?#]|$)/i.test(src) : !!it.video,
+      type, video: type === 'video', mime: text(it.mime), size: it.size, note: text(it.note), poster: safeUrl(it.poster), sandbox: it.sandbox, render: it.render,
       loop: it.loop !== false,   // only false turns it off
       text: text(it.text).trim(), textLabel: text(it.textLabel), copyLabel: text(it.copyLabel),
       details: (Array.isArray(it.details) ? it.details : []).map((d) => [text(d.label), text(d.value)]), data: it.data
@@ -376,7 +404,8 @@
   }
 
   /* ---- The viewer -----------------------------------------------------------
-     items     [{ src, thumb, href, name, alt, video, text, textLabel, details, data }] or addresses
+     items     [{ src, type, mime, thumb, poster, href, name, size, note, alt, render, text, textLabel, details, data }] or addresses;
+               type: image, video, audio, pdf, page (somebody's page, apart from yours), view (render gives a node) or file
      index     the one to show first
      actions   [{ id, label, icon, danger, keep }]: the app's own buttons in the options
      onAction  (id, data, item), called after the viewer has closed; with `keep` while it stays
@@ -393,9 +422,14 @@
     const from = doc.activeElement;
     const t = (k, vars) => UI.t(k, from, vars);
     const multi = nav.size > 1;
-    const isVideo = (it) => !!it && it.video;
+    const kind = () => nav.current().type;
+    const plays = (type) => type === 'video' || type === 'audio';
+    const fills = (type) => type === 'pdf' || type === 'page' || type === 'view';
+    // The browser shows a PDF in a frame of its own. A phone shows its first page or nothing: there it is a file to open.
+    const pdfHere = () => global.navigator.pdfViewerEnabled !== false && !media('(hover: none)');
     const failed = new Set();     // indexes whose original did not load
-    const isPic = () => !isVideo(nav.current()) && !failed.has(nav.index);
+    const isPic = () => kind() === 'image' && !failed.has(nav.index);
+    const canZoom = () => !!current;                 // a picture or a video
     const rtl = global.getComputedStyle(doc.documentElement).direction === 'rtl';
     // The app's own buttons: one list for all, or a function that gives the list for one picture.
     const appActions = () => { let l = actions; if (typeof l === 'function') { try { const it = nav.current(); l = l(it.data, it); } catch (e) { global.console.error(e); l = []; } } return (Array.isArray(l) ? l : []).filter((a) => a && a.id && a.label); };
@@ -450,20 +484,25 @@
     const cleanups = [];
     const listen = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); cleanups.push(() => target.removeEventListener(type, fn, opts)); };
     const returnFocus = doc.activeElement;
-    const chrome = createChrome({ delay: 700, onChange: (on) => lb.classList.toggle('ui-viewer-awake', on) });
+    const chrome = createChrome({ delay: 700, hold: () => held, onChange: (on) => lb.classList.toggle('ui-viewer-awake', on) });
+    const settle = () => { if (held || media('(hover: none)')) chrome.pin(); else chrome.open(); };
     let popViewer = null;
     let popSheet = null;
     let closed = false;
     const busy = new WeakMap();    // item -> ids of kept actions still at work
-    let current = null;            // the media element on screen
+    let current = null;            // the picture or video on screen, which zooms
+    let player = null;             // the video or sound on screen
+    let held = false;              // the controls stay: a document, a sound and a file have nothing to watch undisturbed
     let prompt = null, onTap = null, turn = 0;    // a video held back: the button; what a tap runs
     const hearers = [];            // of on('blocked')
 
     const close = ({ fromHistory = false } = {}) => {
       if (closed) return;
       closed = true;
-      try { if (current && current.tagName === 'VIDEO') current.pause(); } catch { /* gone */ }
+      hush();
       unprompt();
+      waiting(false);
+      if (doc.fullscreenElement === stage) doc.exitFullscreen().catch(() => {});
       chrome.dispose();
       cleanups.forEach((f) => f());
       if (lb.open) lb.close();
@@ -499,7 +538,7 @@
       zoomIn.disabled = view.s >= ZOOM_MAX;
     };
     const zoomTo = (s, px, py) => {
-      if (!isPic() || !current) return;
+      if (!canZoom()) return;
       const r = current.getBoundingClientRect();
       const x = px == null ? r.left + r.width / 2 : px;
       const y = py == null ? r.top + r.height / 2 : py;
@@ -523,46 +562,161 @@
         const it = nav.items[i];
         im = el('img', { src: it.src, draggable: 'false', decoding: 'async', class: 'ui-viewer-media',
           alt: it.alt || it.name || t('viewerPicture') });
-        im.addEventListener('load', () => { failed.delete(i); if (im === current) { renderSheet(); setView(view); } });
-        im.addEventListener('error', () => {
-          failed.add(i);
-          imgs.delete(i);
-          if (im === current) show();
-        });
+        im.addEventListener('load', () => { failed.delete(i); if (im === current) { waiting(false); renderSheet(); setView(view); } });
+        im.addEventListener('error', () => { imgs.delete(i); fail(i, im === current); });
         imgs.set(i, im);
       }
       im.style.transform = '';
       im.classList.remove('ui-viewer-zoomed');
       return im;
     };
-    /** The picture on screen that did not load: a plain message and Retry; the arrows still work. */
+    const fail = (i, here) => { failed.add(i); if (here) show(); };
+    const pictureOf = { video: 'play', audio: 'music', image: 'image', pdf: 'file-text', page: 'globe', view: 'file-text', file: 'file-text' };
+    const link = (label, icon, href, more = {}) => el('a', { class: 'ui-viewer-act', href, ...more }, [UI.icon(icon), el('span', { text: label })]);
+    const openLink = (it) => link(t('viewerOpen'), 'external-link', it.href, { target: '_blank', rel: 'noopener noreferrer' });
+    const saveLink = (it) => link(t('viewerDownload'), 'download', it.href, { download: it.name });
+    const nameOf = (it) => it.name || fileNameFromUrl(it.src) || it.alt || t('viewerFile');
+    /** A card in place of a picture: a sound, a file, or what could not be shown. The arrows still work beside it. */
+    const card = (it, kids, attrs = {}) => el('div', { class: 'ui-viewer-card', ...attrs }, [
+      el('span', { class: 'ui-viewer-card-icon', 'aria-hidden': 'true' }, [UI.icon(pictureOf[it.type])]), ...kids]);
+    const nameLines = (it) => [el('p', { class: 'ui-viewer-card-name', text: nameOf(it), dir: 'auto' }), el('p', { class: 'ui-viewer-card-meta', text: factsOf(it) }), ...(it.note ? [el('p', { class: 'ui-viewer-card-note', text: it.note, dir: 'auto' })] : [])];
     const errorFor = (i) => {
+      const it = nav.items[i];
       const retry = el('button', { class: 'ui-viewer-act ui-viewer-retry', type: 'button' }, [UI.icon('refresh-cw'), el('span', { text: t('viewerRetry') })]);
       retry.addEventListener('click', () => { failed.delete(i); imgs.delete(i); show(); lb.focus(); });
-      return el('div', { class: 'ui-viewer-error', role: 'alert' }, [el('p', { text: t('viewerLoadError') }), retry]);
+      const box = card(it, [el('p', { text: t(it.type === 'image' ? 'viewerLoadError' : plays(it.type) ? 'viewerPlayError' : 'viewerShowError') }),
+        el('div', { class: 'ui-viewer-card-acts' }, [retry, ...(it.href ? [openLink(it), saveLink(it)] : [])])], { role: 'alert' });
+      box.classList.add('ui-viewer-error');
+      return box;
+    };
+    const videoFor = (it, i) => {
+      const video = el('video', { src: it.src, autoplay: '', ...(it.loop === false ? {} : { loop: '' }), ...(it.poster ? { poster: it.poster } : {}), playsinline: '', 'aria-label': it.alt || nameOf(it), class: 'ui-viewer-media' });
+      const here = () => video === current;
+      video.addEventListener('play', () => { if (here()) { unprompt(); chrome.open(); } });
+      video.addEventListener('pause', () => { if (here() && !closed) chrome.flash(); });
+      video.addEventListener('waiting', () => { if (here()) waiting(true); });
+      ['playing', 'canplay', 'loadeddata'].forEach((n) => video.addEventListener(n, () => { if (here()) waiting(false); }));
+      video.addEventListener('loadedmetadata', () => { if (here()) { setView(view); renderSheet(); } });
+      video.addEventListener('error', () => { if (here()) fail(i, true); });
+      return video;
+    };
+    const audioFor = (it, i) => {
+      const audio = el('audio', { src: it.src, autoplay: '', preload: 'metadata' });
+      audio.addEventListener('error', () => { if (audio === player) fail(i, true); });
+      player = audio;
+      return card(it, [...nameLines(it), audio, playBar(audio)]);
+    };
+    const frameFor = (it) => {
+      // A page is somebody's program: it runs apart from this one. The PDF reader of a browser does not start in such a frame.
+      const apart = it.type === 'page' ? { sandbox: typeof it.sandbox === 'string' ? it.sandbox : 'allow-scripts allow-forms allow-popups allow-modals allow-downloads', referrerpolicy: 'no-referrer' } : {};
+      const frame = el('iframe', { class: 'ui-viewer-frame', title: nameOf(it), ...apart, src: it.src });
+      waiting(true);
+      frame.addEventListener('load', () => { if (frame.isConnected) waiting(false); });
+      return frame;
+    };
+    const viewFor = (it, i) => {
+      const box = el('div', { class: 'ui-viewer-view', tabindex: '0', role: 'document', 'aria-label': nameOf(it) });
+      const failure = (e) => { global.console.error('UIComponents.viewer: render failed', e); if (box.isConnected) fail(i, true); };
+      const put = (node) => { box.replaceChildren(...(node === undefined || node === null ? [] : [node])); if (box.isConnected) waiting(false); };
+      try {
+        const got = it.render(it.data, it);
+        if (got && typeof got.then === 'function') { waiting(true); got.then(put, failure); } else put(got);
+      } catch (e) { global.queueMicrotask(() => failure(e)); }
+      return box;
     };
     const mediaFor = (i) => {
       const it = nav.items[i];
       if (failed.has(i)) return errorFor(i);
-      if (!isVideo(it)) return imgFor(i);
-      const video = el('video', { src: it.src, controls: '', autoplay: '', ...(it.loop === false ? {} : { loop: '' }), playsinline: '', class: 'ui-viewer-media' });
-      video.addEventListener('play', () => { if (video === current) unprompt(); });     // started by its own controls
-      return video;
+      if (it.type === 'image') return imgFor(i);
+      if (it.type === 'video') return videoFor(it, i);
+      if (it.type === 'audio') return audioFor(it, i);
+      if (it.type === 'view') return viewFor(it, i);
+      if (it.type === 'page' || (it.type === 'pdf' && pdfHere())) return frameFor(it);
+      fetchProbe(it);
+      return card(it, [...nameLines(it), el('div', { class: 'ui-viewer-card-acts' }, [openLink(it), saveLink(it)])]);
     };
     const neighbourFor = (i) => {
       const it = nav.items[i];
-      const how = neighbourSource(it, { video: isVideo(it), loaded: imgs.has(i), saveData: wantsSaveData() });
+      const how = neighbourSource(it, { video: it.type !== 'image', loaded: imgs.has(i), saveData: wantsSaveData() });
       if (how === 'original') return imgFor(i);
       if (how === 'preview') return el('img', { src: it.thumb, alt: '', draggable: 'false', decoding: 'async', class: 'ui-viewer-media ui-viewer-preview' });
-      return el('div', { class: 'ui-viewer-ph' }, isVideo(it) ? [UI.icon('play')] : []);
+      return el('div', { class: 'ui-viewer-ph' }, it.type === 'image' ? [] : [UI.icon(pictureOf[it.type])]);
     };
     /** Start loading the original one step in `dir` (a swipe toward it, or a step to it). */
     const warm = (dir) => {
       const j = nav.index + dir;
       if (j < 0 || j >= nav.size || imgs.has(j) || failed.has(j)) return;
       const it = nav.items[j];
-      if (!isVideo(it) && !wantsSaveData()) imgFor(j);
+      if (it.type === 'image' && !wantsSaveData()) imgFor(j);
     };
+
+    /* ---- waiting: a ring once it takes longer than a blink ----------------------------- */
+    const ring = el('div', { class: 'ui-viewer-wait', role: 'status', hidden: '' }, [el('span', { class: 'ui-spinner', 'aria-hidden': 'true' }), el('span', { class: 'ui-visually-hidden' })]);
+    stage.append(ring);
+    function waiting(on) {
+      global.clearTimeout(waiting.timer);
+      if (on) waiting.timer = global.setTimeout(() => { ring.hidden = false; ring.lastChild.textContent = t('viewerLoading'); }, 300);
+      else { ring.hidden = true; ring.lastChild.textContent = ''; }
+    }
+
+    /* ---- playing: the viewer's own bar, so that it stays in place while the video is zoomed ---- */
+    function hush() { const p = player; player = null; if (p) { try { p.pause(); } catch { /* gone */ } } }
+    const toggle = () => { const p = player; if (!p) return; if (p.paused) { const got = p.play(); if (got) got.catch(() => {}); } else p.pause(); };
+    const skip = (by) => { if (player && Number.isFinite(player.duration)) player.currentTime = Math.max(0, Math.min(player.duration, player.currentTime + by)); };
+    const fullscreen = () => {
+      if (doc.fullscreenElement) { doc.exitFullscreen().catch(() => {}); return; }
+      setSheet(false, { remember: false });
+      if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+      else if (player && player.webkitEnterFullscreen) player.webkitEnterFullscreen();      // a phone that fills the screen with a video only
+    };
+    const SPEEDS = [1, 1.25, 1.5, 2, 0.5, 0.75];
+    /** Play, place, sound, speed and full screen for one video or sound. */
+    function playBar(m) {
+      const video = m.tagName === 'VIDEO';
+      const set = (b, icon, label) => { b.replaceChildren(UI.icon(icon)); b.setAttribute('aria-label', label); b.title = label; };
+      const play = tool('ui-viewer-toggle', t('viewerStart'), []);
+      const at = el('input', { class: 'ui-viewer-range ui-viewer-seek', type: 'range', min: '0', max: '0', step: 'any', value: '0', dir: 'ltr', 'aria-label': t('viewerPlace') });
+      const time = el('span', { class: 'ui-viewer-time', dir: 'ltr' });
+      const mute = tool('ui-viewer-mute', t('viewerMute'), []);
+      const loud = el('input', { class: 'ui-viewer-range ui-viewer-loud', type: 'range', min: '0', max: '1', step: '0.05', dir: 'ltr', 'aria-label': t('viewerVolume') });
+      const speed = tool('ui-viewer-speed', t('viewerSpeed'), []);
+      const full = tool('ui-viewer-full', t('viewerFull'), [UI.icon('maximize-2')]);
+      const bar = el('div', { class: `ui-viewer-play${video ? ` ${chromeCls}` : ''}`, role: 'group', 'aria-label': t('viewerPlaying') },
+        [play, at, time, mute, loud, speed, ...(video && (stage.requestFullscreen || m.webkitEnterFullscreen) ? [full] : [])]);
+      let dragging = false;
+      const draw = () => {
+        const long = Number.isFinite(m.duration) ? m.duration : 0;
+        at.max = String(long); at.disabled = !long;
+        if (!dragging) at.value = String(m.currentTime);
+        at.style.setProperty('--ui-viewer-done', long ? `${(100 * m.currentTime) / long}%` : '0%');
+        const words = `${clock(m.currentTime)} / ${clock(long || NaN)}`;
+        time.textContent = words; at.setAttribute('aria-valuetext', words);
+      };
+      const state = () => set(play, m.paused ? 'play' : 'pause', t(m.paused ? 'viewerStart' : 'viewerPause'));
+      const sound = () => {
+        const off = m.muted || !m.volume;
+        set(mute, off ? 'volume-off' : 'volume', t(off ? 'viewerUnmute' : 'viewerMute'));
+        loud.value = String(off ? 0 : m.volume); loud.style.setProperty('--ui-viewer-done', `${off ? 0 : m.volume * 100}%`);
+      };
+      const pace = () => { speed.textContent = `${m.playbackRate}×`; speed.setAttribute('aria-label', `${t('viewerSpeed')}: ${m.playbackRate}×`); };
+      [['play', state], ['pause', state], ['ended', state], ['timeupdate', draw], ['durationchange', draw], ['seeked', draw], ['volumechange', sound], ['ratechange', pace]].forEach(([n, fn]) => m.addEventListener(n, fn));
+      play.addEventListener('click', toggle);
+      at.addEventListener('input', () => { dragging = true; m.currentTime = Number(at.value); draw(); });
+      // A place chosen with the mouse gives the keys back to the viewer, or its bar would never fade again.
+      const letGo = (field) => { if (!field.matches(':focus-visible')) rest(true); };
+      at.addEventListener('change', () => { dragging = false; letGo(at); });
+      loud.addEventListener('change', () => letGo(loud));
+      bar.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+      mute.addEventListener('click', () => { if (m.volume) m.muted = !m.muted; else { m.muted = false; m.volume = 1; } });
+      loud.addEventListener('input', () => { m.volume = Number(loud.value); m.muted = false; });
+      speed.addEventListener('click', () => { m.playbackRate = SPEEDS[(SPEEDS.indexOf(m.playbackRate) + 1) % SPEEDS.length]; });
+      full.addEventListener('click', fullscreen);
+      state(); draw(); sound(); pace();
+      return bar;
+    }
+    let deck = null;     // the bar of the video on screen
+    /** Where the focus rests when nothing is chosen: the dialog, or the text to be scrolled. */
+    const rest = (now) => { if (now || doc.activeElement === lb || !lb.contains(doc.activeElement)) (slideCur.querySelector('.ui-viewer-view') || lb).focus({ preventScroll: true }); };
 
     /* ---- a video the browser will not start: a real button on the picture ------------- */
     const tell = (blocked) => hearers.slice().forEach((fn) => { try { fn({ blocked }); } catch (e) { global.console.error(e); } });
@@ -585,7 +739,7 @@
     }
     /* Everything here runs inside the tap, which is the only time a browser lets a video start. */
     function unmuteTap() {
-      const video = current, retry = onTap || (video && video.tagName === 'VIDEO' ? () => video.play() : null);
+      const video = kind() === 'video' ? player : null, retry = onTap || (video ? () => video.play() : null);
       const again = onTap; unprompt(); const mine = turn;
       if (!retry) return;
       // Cut short by something newer, or a file that does not play: neither is the browser holding it back.
@@ -598,6 +752,8 @@
       return lb;
     }
 
+    // The same address as the sheet's Download (a video too: it is a file like any other).
+    const aim = (it) => { dl.hidden = !it.href; dl.setAttribute('href', it.href); dl.setAttribute('download', it.name); };
     const renderPosition = () => {
       counter.replaceChildren(...(nav.label() ? [el('bdi', { dir: 'ltr', text: nav.label() })] : []));
       if (multi) UI.announce(t('viewerPosition', { n: nav.index + 1, total: nav.size }), lb);
@@ -610,11 +766,23 @@
 
     const show = () => {
       const i = nav.index;
-      try { if (current && current.tagName === 'VIDEO') current.pause(); } catch { /* gone */ }
+      hush();
       unprompt();
+      waiting(false);
+      if (deck) { deck.remove(); deck = null; }
+      current = null;
       const shown = mediaFor(i);
-      current = shown.classList.contains('ui-viewer-media') ? shown : null;
+      const it = nav.current();
+      const ok = !failed.has(i);
+      if (shown.classList.contains('ui-viewer-media')) current = shown;
+      if (current && it.type === 'video') { player = current; deck = playBar(current); stage.append(deck); }
+      if (current && (it.type === 'video' ? current.readyState < 2 : !current.complete)) waiting(true);
       slideCur.replaceChildren(shown);
+      slideCur.classList.toggle('ui-viewer-fills', ok && fills(it.type) && !shown.classList.contains('ui-viewer-card'));
+      lb.setAttribute('data-ui-type', ok ? it.type : 'error');
+      const was = held;
+      held = !current;
+      if (held || was) settle();
       const [before, after] = [i - 1, i + 1];
       slidePrev.replaceChildren(...(before >= 0 ? [neighbourFor(before)] : []));
       slideNext.replaceChildren(...(after < nav.size ? [neighbourFor(after)] : []));
@@ -622,16 +790,14 @@
       for (const k of [...imgs.keys()]) if (!keep.has(k)) imgs.delete(k);
       view = { s: 1, tx: 0, ty: 0 };
       setView(view);
-      zoomGroup.hidden = !isPic();
-      const it = nav.current();
-      // The same address as the sheet's Download (a video too: it is a file like any other).
-      dl.setAttribute('href', it.href);
-      dl.setAttribute('download', it.name);
+      zoomGroup.hidden = !canZoom();
+      aim(it);
       renderPosition();
       renderSheet();
+      if (!closed && lb.open) rest();
       /* autoplay is refused in silence; play() says why. Only that one refusal is "blocked". */
-      const video = current;
-      if (unmute === false || !video || video.tagName !== 'VIDEO') return;
+      const video = it.type === 'video' ? player : null;
+      if (unmute === false || !video) return;
       const got = video.play();
       if (got) got.catch((e) => {
         if (e && e.name === 'NotAllowedError' && video === current && video.paused) showPrompt(multi ? `${t('viewerPosition', { n: nav.index + 1, total: nav.size })}. ` : '');
@@ -666,20 +832,30 @@
     // ---- the options sheet ---------------------------------------------------------------
     const probes = new Map();     // src -> {bytes, mime} from one HEAD request
     let sheetOpen = false;
+    /** "1920 × 1080 · 0:42 · 3.1 MB · MP4", as much of it as is known. */
+    function factsOf(it) {
+      const p = probeFor(it);
+      const end = endOf(it.name) || endOf(fileNameFromUrl(it.src));
+      return [p.width ? `${p.width} × ${p.height}` : '', p.seconds ? clock(p.seconds) : '', sizeOf(it.size === undefined ? p.bytes : it.size), typeLabel(it.mime || p.mime) || end.toUpperCase()].filter(Boolean).join(' · ');
+    }
+    const sizeOf = (n) => (Number.isFinite(n) ? UI.fileSize(n) : '');
     const probeFor = (it) => {
       const p = { ...(probes.get(it.src) || {}) };
+      if (it === nav.current() && player) { if (player.videoWidth) { p.width = player.videoWidth; p.height = player.videoHeight; } if (Number.isFinite(player.duration)) p.seconds = player.duration; }
       if (current && current.tagName === 'IMG' && current.naturalWidth) { p.width = current.naturalWidth; p.height = current.naturalHeight; }
       return p;
     };
     const fetchProbe = (it) => {
-      if (probes.has(it.src)) return;
+      if (!it.src || it.size !== undefined || probes.has(it.src) || /^(blob|data):/i.test(it.src)) return;
       probes.set(it.src, {});
       if (new global.URL(it.src, doc.baseURI).origin !== global.location.origin) return;   // nobody else is asked
       global.fetch(it.src, { method: 'HEAD', credentials: 'same-origin' }).then((r) => {
         if (!r.ok) return;
         const n = Number(r.headers.get('content-length'));
         probes.set(it.src, { bytes: Number.isFinite(n) && n > 0 ? n : null, mime: r.headers.get('content-type') || '' });
-        if (nav.current() === it) renderSheet();
+        if (closed || nav.current() !== it) return;
+        renderSheet();
+        const meta = slideCur.querySelector('.ui-viewer-card-meta'); if (meta) meta.textContent = factsOf(it);
       }).catch(() => {});
     };
     const actBtn = (label, icon, onclick, cls = '') => {
@@ -743,16 +919,11 @@
           try { await copyImage(href); say(t('viewerImageCopied')); } catch { say(t('copyFailed')); }
         }));
       }
+      if (href) acts.append(saveLink(it), link(t('viewerOpenOriginal'), 'external-link', href, { target: '_blank', rel: 'noopener noreferrer' }));
       acts.append(
-        el('a', { class: 'ui-viewer-act', href, download: it.name },
-          [UI.icon('download'), el('span', { text: t('viewerDownload') })]),
-        el('a', { class: 'ui-viewer-act', href, target: '_blank', rel: 'noopener noreferrer' },
-          [UI.icon('external-link'), el('span', { text: t('viewerOpenOriginal') })]),
         ...mine.filter((a) => a.danger).map(appBtn));
       const rows = el('dl', { class: 'ui-viewer-rows' });
-      const probe = probeFor(it);
-      const size = [probe.width ? `${probe.width} × ${probe.height}` : '', formatBytes(probe.bytes), typeLabel(probe.mime)].filter(Boolean).join(' · ');
-      for (const [label, value] of [[t('viewerFile'), it.name || fileNameFromUrl(it.src)], [t('viewerSize'), size], ...it.details]) {
+      for (const [label, value] of [[t('viewerFile'), it.name || fileNameFromUrl(it.src)], [t('viewerSize'), factsOf(it)], ...it.details]) {
         if (value) rows.append(el('dt', { text: label }), el('dd', { text: value, dir: 'auto' }));
       }
       const kids = [acts, el('h3', { class: 'ui-viewer-sub', text: t('viewerDetails') }), rows];
@@ -771,6 +942,7 @@
     const setSheet = (on, { remember = true, fromHistory = false, focus = true } = {}) => {
       on = !!on;
       if (on === sheetOpen) return;
+      if (on && doc.fullscreenElement === stage) doc.exitFullscreen().catch(() => {});      // the options lie beside it
       sheetOpen = on;
       sheet.hidden = !on;
       sheet.style.transform = '';
@@ -804,8 +976,15 @@
       if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomTo(view.s / ZOOM_STEP); return; }
       if (e.key === '0') { e.preventDefault(); setView({ s: 1, tx: 0, ty: 0 }); return; }
       if (e.key === 'i' || e.key === 'I') { e.preventDefault(); setSheet(!sheetOpen); return; }
+      if (player) {
+        const own = e.target && e.target.closest && e.target.closest('button, a');       // Space on a button presses it
+        if ((e.key === ' ' && !own) || e.key === 'k' || e.key === 'K') { e.preventDefault(); toggle(); return; }
+        if (e.key === 'm' || e.key === 'M') { e.preventDefault(); player.muted = !player.muted; return; }
+        if ((e.key === 'f' || e.key === 'F') && current) { e.preventDefault(); fullscreen(); return; }
+      }
       const dir = keyDirection(e.key, { rtl });
-      if (!dir || !multi) return;
+      if (!dir) return;
+      if (!multi) { if (player) { e.preventDefault(); skip(e.key === 'ArrowRight' ? 5 : -5); if (current) chrome.flash(); } return; }
       e.preventDefault();
       stepBy(dir, { flash: true });
     });
@@ -818,7 +997,7 @@
     // ---- wheel and trackpad ------------------------------------------------------------------
     const wheel = createWheelGesture();
     lb.addEventListener('wheel', (e) => {
-      if (sheet.contains(e.target)) return;          // the sheet scrolls itself
+      if (sheet.contains(e.target) || e.target.closest('.ui-viewer-view')) return;          // these scroll themselves
       e.preventDefault();
       const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (global.innerHeight || 800) : 1;
       const r = wheel.feed({ dx: e.deltaX * k, dy: e.deltaY * k, ctrl: e.ctrlKey, zoomed: view.s > 1, sheetOpen, rtl });
@@ -848,11 +1027,10 @@
       pressed = e.target;
       // The arrows lie where a thumb starts a swipe: a finger may swipe from one, a tap presses it.
       const arrow = e.pointerType === 'touch' && !!e.target.closest('.ui-viewer-nav');
-      if (!arrow && e.target.closest(`button, a, .${chromeCls}`)) return;
-      if (current && current.tagName === 'VIDEO' && e.target === current) return;   // its own controls
+      if (!arrow && e.target.closest(`button, a, input, .${chromeCls}, .ui-viewer-play, .ui-viewer-view`)) return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { stage.setPointerCapture(e.pointerId); } catch { /* not every pointer can be captured */ }
-      if (pts.size === 2 && isPic() && current) {
+      if (pts.size === 2 && canZoom()) {
         setTrack(0, false); slideTo(0, false);
         g = { kind: 'pinch', v0: view, rect0: current.getBoundingClientRect(), m0: mid(), d0: spread() };
         return;
@@ -870,7 +1048,9 @@
     listen(global, 'pointermove', (e) => {
       if (!pts.has(e.pointerId)) {
         if (e.pointerType !== 'touch') {
-          chrome.pointer(current ? overMedia(e.clientX, e.clientY, current.getBoundingClientRect()) : false, nearControl(e.clientX, e.clientY));
+          const near = nearControl(e.clientX, e.clientY);
+          if (player && current && !player.paused && !near) chrome.open();      // over a video that plays, they go when the pointer rests
+          else chrome.pointer(current ? overMedia(e.clientX, e.clientY, current.getBoundingClientRect()) : false, near);
         }
         return;
       }
@@ -936,16 +1116,19 @@
         if (s.arrow) return;   // the arrow answers it
         // A touch tap: show or hide the controls; a second tap close by zooms.
         const tap = { x: e.clientX, y: e.clientY, t: global.performance.now() };
-        if (isPic() && isDoubleTap(lastTap, tap)) { lastTap = null; chrome.tap(); toggleZoomAt(tap.x, tap.y); return; }
+        if (canZoom() && isDoubleTap(lastTap, tap)) { lastTap = null; chrome.tap(); toggleZoomAt(tap.x, tap.y); return; }
         lastTap = tap;
         chrome.tap();
       }
     };
     listen(global, 'pointerup', (e) => endPointer(e, false));
     listen(global, 'pointercancel', (e) => endPointer(e, true));
+    let single = 0;             // a click on a video plays or pauses it, unless a second one makes it a double click
+    cleanups.push(() => global.clearTimeout(single));
     stage.addEventListener('dblclick', (e) => {
-      if (lastType === 'touch' || !isPic() || (e.target !== current && pressed !== current)) return;
+      if (lastType === 'touch' || !canZoom() || (e.target !== current && pressed !== current)) return;
       e.preventDefault();
+      global.clearTimeout(single);
       toggleZoomAt(e.clientX, e.clientY);
     });
     // A mouse click on the backdrop closes, unless it is on (or right by) a control that was still
@@ -953,7 +1136,8 @@
     stage.addEventListener('click', (e) => {
       if (lastType === 'touch' || lastType === 'pen') return;
       if (suppressClick) { suppressClick = false; return; }
-      if ([e.target, pressed].some((n) => n && n.closest('button, a, .ui-viewer-media, .ui-viewer-ph, .ui-viewer-error'))) return;
+      if (current && current === player && (e.target === current || pressed === current)) { global.clearTimeout(single); if (e.detail < 2) single = global.setTimeout(toggle, 250); return; }
+      if ([e.target, pressed].some((n) => n && n.closest('button, a, input, .ui-viewer-media, .ui-viewer-ph, .ui-viewer-card, .ui-viewer-play, .ui-viewer-frame, .ui-viewer-view'))) return;
       if (nearControl(e.clientX, e.clientY)) return;
       close();
     });
@@ -1024,27 +1208,28 @@
     try { wantSheet = !narrow() && global.localStorage.getItem(KEY) === '1'; } catch { /* a nicety */ }
     if (wantSheet) setSheet(true, { remember: false, focus: false });
     // The dialog itself takes the focus, not ✕: a focused control would pin the controls open.
-    lb.focus();
+    rest(true);
     // The controls show on open. A touch screen has no hover to bring them back, so there they
     // stay until a tap on the picture hides them; with a mouse they fade after a moment.
-    if (media('(hover: none)')) chrome.pin(); else chrome.open();
+    settle();
     /* News for one item while the viewer is open, such as a status that came late: update(place or src, { details, ... }). */
     lb.update = (which, more) => {
       const it = typeof which === 'number' ? given[which] : list.find((x) => x.src === which || x.src === safeUrl(which));
       if (!it || !more) return false;
       // Through the same cleaning as at the start. The address and the kind of an item stay what they were.
       const was = Object.assign({}, it, { details: it.details.map(([label, value]) => ({ label, value })) });
-      Object.assign(it, cleanItem(Object.assign(was, more, { src: it.src, video: it.video })));
+      Object.assign(it, cleanItem(Object.assign(was, more, { src: it.src, type: it.type })));
       // The video on screen takes a new loop as it plays: the element is not made again.
       // One that has run to its end stands still; told to repeat, it begins again. (Before loop is set: with it on no video has ended, and WebKit waits a second.)
       if (nav.current() === it && current && current.tagName === 'VIDEO') {
         if ('loop' in more && it.loop && !current.loop && current.ended) { const p = current.play(); if (p) p.catch(() => {}); }
         current.loop = it.loop;
       }
-      if (nav.current() === it) { dl.setAttribute('href', it.href); dl.setAttribute('download', it.name); renderSheet(); }
+      if (nav.current() === it) { aim(it); renderSheet(); if ('note' in more && held) show(); }
       return true;
     };
     lb.blocked = blocked;
+    lb.dismiss = () => close();       // at once: close() of a dialog tells the viewer only afterwards
     lb.on = (type, fn) => { if (type !== 'blocked') return () => {}; hearers.push(fn); return () => { const i = hearers.indexOf(fn); if (i >= 0) hearers.splice(i, 1); }; };
     return lb;
   }
@@ -1058,12 +1243,12 @@
     const links = album ? [...doc.querySelectorAll('a[data-ui-view]')].filter((a) => a.getAttribute('data-ui-view') === album) : [link];
     const items = links.map((a) => {
       const img = a.querySelector('img');
-      return { src: a.href, thumb: img ? img.currentSrc || img.src : '', alt: img ? img.alt : a.textContent.trim(), name: a.getAttribute('download') || '', text: a.getAttribute('data-ui-text') || '', data: a };
+      return { src: a.href, mime: a.type, thumb: img ? img.currentSrc || img.src : '', alt: img ? img.alt : a.textContent.trim(), name: a.getAttribute('download') || '', text: a.getAttribute('data-ui-text') || '', data: a };
     });
     if (viewer({ items, index: links.indexOf(link) })) e.preventDefault();
   });
 
-  viewer.sums = { createGallery, keyDirection, overMedia, createChrome, dragAxis, rubberBand, settleSwipe, settleVertical, isDoubleTap, zoomAt, clampPan, zoomLabel, pinchView, createWheelGesture, neighbourSource, formatBytes, fileNameFromUrl, typeLabel, safeUrl };
+  viewer.sums = { createGallery, keyDirection, overMedia, createChrome, dragAxis, rubberBand, settleSwipe, settleVertical, isDoubleTap, zoomAt, clampPan, zoomLabel, pinchView, createWheelGesture, neighbourSource, typeOf, clock, fileNameFromUrl, typeLabel, safeUrl };
   UI.viewer = viewer;
-  UI.part('viewer', /*@version*/'2.4.4', true);
+  UI.part('viewer', /*@version*/'2.5.0', true);
 })(window);

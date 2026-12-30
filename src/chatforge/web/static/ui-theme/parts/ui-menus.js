@@ -1,7 +1,7 @@
-/* GENERATED part ui-menus.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-menus.js: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: b8d532cb8a34706f */
+   body sha256: 696a8ad2120d554f */
 /* ui-menus.js: menus made from a list, right-click menus, a searchable command palette and
    keyboard shortcuts (optional part of ThemeForge; needs ui-components.js).
    Directions: docs/parts/menus.md
@@ -29,7 +29,7 @@
   }
 
   /* ---- Menus from a list ----------------------------------------------------
-     item: { label, icon, keys, hint, run, href, danger, disabled, checked, items } | '-' | { heading } */
+     item: { label, icon, lead, tail, keys, hint, run, href, danger, disabled, checked, radio, items, id, className } | '-' | { heading } */
 
   let current = null;                // the one menu open now
   let again = null;                  // the button of a menu that this very press is closing
@@ -40,15 +40,17 @@
     const off = !!item.disabled;
     const link = item.href && !off && UI.safeUrl(item.href);
     const el = node(link ? 'a' : 'button', {
-      class: 'ui-menu__item' + (item.danger ? ' ui-menu__item--danger' : ''),
-      role: item.checked === undefined ? 'menuitem' : 'menuitemcheckbox',
-      'aria-checked': item.checked === undefined ? null : String(!!item.checked),
+      class: 'ui-menu__item' + (item.danger ? ' ui-menu__item--danger' : '') + (item.className ? ' ' + item.className : ''), id: item.id || null,
+      role: item.radio ? 'menuitemradio' : item.checked === undefined ? 'menuitem' : 'menuitemcheckbox',
+      'aria-checked': item.radio || item.checked !== undefined ? String(!!item.checked) : null,
       'aria-disabled': off ? 'true' : null, 'aria-haspopup': item.items ? 'menu' : null,
       type: link ? null : 'button', href: link ? item.href : null, download: link && item.download ? (item.download === true ? '' : item.download) : null, title: item.title || null, tabindex: -1, 'data-ui-keep-open': item.items || item.stay ? '' : null
     },
     // An icon by its name, or the app's own small picture.
     item.icon && (typeof item.icon === 'string' ? UI.icon(item.icon) : item.icon.nodeType ? item.icon.cloneNode(true) : null),
+    item.lead && node('span', { class: 'ui-menu__lead' }, item.lead),
     node('span', { class: 'ui-menu__text' }, item.label, item.hint && node('span', { class: 'ui-menu__hint', text: item.hint })),
+    item.tail && node('span', { class: 'ui-menu__tail' }, item.tail),
     item.badge !== undefined && item.badge !== null && item.badge !== '' && node('span', { class: 'ui-badge ui-menu__badge', text: String(item.badge) }),
     item.keys && node('kbd', { class: 'ui-kbd ui-menu__keys', text: show(item.keys) }),
     item.items && UI.icon('chevron-right', { className: 'ui-menu__more' }));
@@ -56,10 +58,19 @@
     if (item.data) Object.keys(item.data).filter(Boolean).forEach((k) => {
       try { el.setAttribute('data-' + k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()), String(item.data[k])); } catch (e) { if (e.name !== 'InvalidCharacterError') throw e; }
     });
+    if (item.radio) el.uiItem = item;
     el.addEventListener('click', (e) => {
       if (off) { e.preventDefault(); return; }
       if (item.items) { drill(item); return; }
       if (item.stay) {
+        // A choice of one: the radio rows that stand together with it are its group.
+        if (item.radio) {
+          const group = [el];
+          for (const way of ['previousElementSibling', 'nextElementSibling']) for (let n = el[way]; n && n.uiItem; n = n[way]) group.push(n);
+          group.forEach((n) => { n.uiItem.checked = n === el; n.setAttribute('aria-checked', String(n === el)); });
+          if (item.run) item.run(true);
+          return;
+        }
         // A tick that stays open shows its new state at once; run gets it.
         if (item.checked !== undefined) { item.checked = !item.checked; el.setAttribute('aria-checked', String(item.checked)); }
         if (item.run) item.run(item.checked === undefined ? e : item.checked);
@@ -114,7 +125,9 @@
     return r > l && u > t;
   }
 
-  // menu(items, { at, side, sheet, label, onClose }): `at` is a button or { x, y }. Returns { close }.
+  const tell = (open, me) => doc.dispatchEvent(new CustomEvent('ui-menu', { detail: { open, menu: me } }));
+
+  // menu(items, { at, side, sheet, label, id, className, onClose }): `at` is a button or { x, y }. Returns { node, close }.
   function menu(items, options = {}) {
     const at = options.at || { x: 8, y: 8 };
     const anchor = at.getBoundingClientRect ? at : null;
@@ -125,7 +138,7 @@
     // A sheet does not hang on its button, and closes by the handlers here.
     const sheet = options.sheet === true || (options.sheet === 'phone' && phone());
     const name = options.label || t('menu');
-    const pop = node('div', { class: 'ui-menu ui-menu--made' + (sheet ? ' ui-menu--sheet' : ''), popover: anchor && !sheet ? 'auto' : 'manual', role: 'menu', 'aria-label': name });
+    const pop = node('div', { class: 'ui-menu ui-menu--made' + (sheet ? ' ui-menu--sheet' : '') + (options.className ? ' ' + options.className : ''), id: options.id || null, popover: anchor && !sheet ? 'auto' : 'manual', role: 'menu', 'aria-label': name });
     const put = () => (sheet ? stand(pop) : place(pop, at, options.side));
     let release = null, left = false;              // takes the sheet's Back entry off; whether a link was followed out of it
     // What dims the page behind a sheet: a popover's own ::backdrop lets every press through. It closes on the click,
@@ -151,6 +164,7 @@
       }
       if (anchor && anchor.hasAttribute('aria-expanded')) anchor.setAttribute('aria-expanded', 'false');
       if (held && before && before.isConnected) before.focus({ preventScroll: true });
+      tell(false, me);
       if (options.onClose) options.onClose();
     }
     const fill = (list, trail) => {
@@ -214,6 +228,12 @@
       if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight') && doc.activeElement.getAttribute('aria-haspopup')) { e.preventDefault(); doc.activeElement.click(); }
       else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft') && inside) { e.preventDefault(); pop.firstElementChild.click(); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      // Tab goes on from the button: the menu closes first, and the browser moves the focus from there.
+      else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        close();
+        const back = anchor || before;
+        if (back && back.isConnected) back.focus({ preventScroll: true });
+      }
     });
     pop.addEventListener('toggle', (e) => { if (e.newState === 'closed') close(); });
     pop.style.right = 'auto'; pop.style.bottom = 'auto'; pop.style.left = '0px'; pop.style.top = '0px';
@@ -235,8 +255,10 @@
       doc.addEventListener('pointerdown', press, true);
     }
     doc.addEventListener('keydown', esc, true);
+    if (!done) tell(true, me);
     return me;
   }
+  Object.defineProperty(menu, 'current', { get: () => current });
 
   /* contextMenu(target, items, { native, label, sheet }): right click, the menu key, Shift+F10, and a long
      press on touch. `items` is a list or (event, element) => list; nothing means the browser's
@@ -462,6 +484,8 @@
   /* ---- Commands ------------------------------------------------------------- */
 
   const visible = () => [...commands.values()].filter((c) => !c.hidden && allowed(c));
+  // A command's words may be functions, asked when they are drawn: they follow the language by themselves.
+  const said = (c, word) => (typeof c[word] === 'function' ? c[word]() : c[word]);
 
   const api = {
     // add({ id, label, group, icon, hint, keys, run, when, hidden, typing, over }): returns remove().
@@ -475,7 +499,7 @@
       return () => { if (commands.get(c.id) === c) commands.delete(c.id); };
     },
     run(id) { const c = commands.get(id); return c && allowed(c) ? (run(c), true) : false; },
-    list: () => visible().map((c) => ({ id: c.id, label: c.label, group: c.group, keys: c.keys ? c.keys.slice() : null })),
+    list: () => visible().map((c) => ({ id: c.id, label: said(c, 'label'), group: said(c, 'group'), keys: c.keys ? c.keys.slice() : null })),
     // Other keys for a command, from the person's own settings; null takes them away.
     keys(id, keys) { const c = commands.get(id); if (!c) return false; c.keys = keys ? [].concat(keys).map(normal) : null; return true; },
     show,
@@ -483,7 +507,7 @@
     // recent: false leaves the last used ones in their own groups, a number says how many stand first.
     async open(options = {}) {
       const most = options.recent === undefined || options.recent === true ? RECENT : Number(options.recent) || 0, last = (recent.get() || []);
-      const list = visible().map((c) => ({ id: c.id, label: c.label, hint: c.hint, icon: c.icon, group: c.group, keys: c.keys && c.keys[0], words: c.words, command: c }));
+      const list = visible().map((c) => ({ id: c.id, label: said(c, 'label'), hint: said(c, 'hint'), icon: c.icon, group: said(c, 'group'), keys: c.keys && c.keys[0], words: said(c, 'words'), command: c }));
       const first = last.map((id) => list.find((x) => x.id === id)).filter(Boolean).slice(0, most).map((x) => Object.assign({}, x, { under: t('recent') }));        // a heading only: it is still found by its own group
       const chosen = await pick(Object.assign({ label: t('commands'), placeholder: t('commandsHint') }, options,
         { items: first.concat(list.filter((x) => !first.some((f) => f.id === x.id))) }));
@@ -494,12 +518,12 @@
     // The sheet that lists every shortcut.
     help() {
       const groups = new Map();
-      [...commands.values()].filter((c) => c.keys && c.label && allowed(c)).forEach((c) => { const g = c.group || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); });
+      [...commands.values()].filter((c) => c.keys && c.label && allowed(c)).forEach((c) => { const g = said(c, 'group') || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); });
       const box = node('dialog', { class: 'ui-dialog ui-dialog--wide ui-keys', 'aria-label': t('shortcuts') },
         node('div', { class: 'ui-dialog__header' }, node('h2', { class: 'ui-dialog__title', text: t('shortcuts') }),
           node('button', { class: 'ui-dialog__close', type: 'button', 'aria-label': t('close') })),
         node('div', { class: 'ui-keys__groups' }, [...groups].map(([g, list]) => node('section', {}, g && node('h3', { class: 'ui-menu__label', text: g }),
-          node('dl', { class: 'ui-keys__list' }, list.map((c) => [node('dt', { text: c.label }), node('dd', {}, c.keys.map((k) => node('kbd', { class: 'ui-kbd', text: show(k) })))]))))));
+          node('dl', { class: 'ui-keys__list' }, list.map((c) => [node('dt', { text: said(c, 'label') }), node('dd', {}, c.keys.map((k) => node('kbd', { class: 'ui-kbd', text: show(k) })))]))))));
       box.addEventListener('close', () => box.remove());
       box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
       hostOf(doc.activeElement).append(box);
@@ -509,8 +533,8 @@
     // The two everyone expects: Ctrl/Command+K for the palette, ? for the shortcuts.
     standard(options = {}) {
       return api.add([
-        { id: 'ui-palette', label: t('commands'), keys: options.palette || 'mod+k', hidden: true, typing: true, run: () => api.open(options) },
-        { id: 'ui-shortcuts', label: t('shortcuts'), keys: options.help || '?', icon: 'circle-question-mark', run: () => api.help() }]);
+        { id: 'ui-palette', label: () => t('commands'), keys: options.palette || 'mod+k', hidden: true, typing: true, run: () => api.open(options) },
+        { id: 'ui-shortcuts', label: () => t('shortcuts'), keys: options.help || '?', icon: 'circle-question-mark', run: () => api.help() }]);
     },
     // field(button, { value, onChange }): press the button, then the keys to use. Escape keeps
     // the old ones, Backspace takes them away.
@@ -542,5 +566,5 @@
   UI.contextMenu = contextMenu;
   UI.pick = pick;
   UI.commands = api;
-  UI.part('menus', /*@version*/'2.4.4', true);
+  UI.part('menus', /*@version*/'2.5.0', true);
 })(window);

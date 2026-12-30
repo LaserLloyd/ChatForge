@@ -1,7 +1,7 @@
-/* GENERATED part ui-windows.js: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-windows.js: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 499af7a8c8e46723 */
+   body sha256: 5893c493bc54607b */
 /* ui-windows.js: windows over the page, docking and a pill switcher (optional part of ThemeForge;
    needs ui-components.js, ui-layers.js and ui-windows.css). Directions: docs/parts/windows.md
 
@@ -868,5 +868,5 @@
   };
   global.customElements.define('ui-switcher', UISwitcher);
   global.customElements.define('ui-window', UIWindow);
-  UI.part('windows', /*@version*/'2.4.4', true);
+  UI.part('windows', /*@version*/'2.5.0', true);
 })(window);

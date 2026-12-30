@@ -1,13 +1,14 @@
-/* GENERATED part ui-viewer.css: ThemeForge 2.4.4, drop-in bundle (ui-theme/).
+/* GENERATED part ui-viewer.css: ThemeForge 2.5.0, drop-in bundle (ui-theme/).
    https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 3848d93282c7f549 */
+   body sha256: b04c6e4d342124d4 */
 /* ui-viewer.css: how ui-viewer.js looks (optional part of ThemeForge). Directions:
-   docs/parts/viewer.md. Pictures are judged on black in every theme, so the ground here is not a
+   docs/parts/viewer.md. Pictures and video are judged on black in every theme, so the ground here is not a
    theme colour; everything else is. The slide, the pull and the zoom are transforms the script sets. */
 
 .ui-viewer {
   --ui-viewer-black: #000;   /* theme-lint: allow */
+  --ui-viewer-paper: #fff;   /* theme-lint: allow */
   --ui-viewer-plate: color-mix(in srgb, var(--ui-viewer-black) 78%, transparent);
   --ui-viewer-line: color-mix(in srgb, var(--on-media) 28%, transparent);
   position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden;
@@ -36,26 +37,80 @@
   border-radius: 8px; user-select: none; -webkit-user-select: none; -webkit-user-drag: none;
   -webkit-touch-callout: none; transition: none; cursor: zoom-in;
 }
-.ui-viewer .ui-viewer-slide img.ui-viewer-zoomed { cursor: grab; border-radius: 0; }
-.ui-viewer .ui-viewer-slide video.ui-viewer-media { cursor: default; background: var(--ui-viewer-black); }
+.ui-viewer .ui-viewer-slide video.ui-viewer-media { cursor: pointer; background: var(--ui-viewer-black); }
+.ui-viewer .ui-viewer-slide .ui-viewer-media.ui-viewer-zoomed { cursor: grab; border-radius: 0; }
+.ui-viewer-stage:fullscreen { background: var(--ui-viewer-black); }
+.ui-viewer-stage:fullscreen .ui-viewer-options-toggle { display: none; }
 .ui-viewer-ph {
   width: min(60vw, 320px); aspect-ratio: 16 / 9; border-radius: 8px; background: var(--ui-viewer-plate);
   display: flex; align-items: center; justify-content: center; color: var(--on-media-muted);
 }
 
 .ui-viewer .ui-viewer-slide .ui-viewer-preview { cursor: default; }
-/* A picture that did not load: a plain message and Retry, readable on the dark backdrop. */
-.ui-viewer-error {
-  max-width: min(86vw, 360px); padding: 20px; border-radius: 12px; text-align: center;
-  background: var(--ui-viewer-plate); color: var(--on-media); display: flex; flex-direction: column; align-items: center; gap: 12px;
+/* A document, a page or a view of the app's own: between the close button and the tools, never under them. */
+.ui-viewer-slide.ui-viewer-fills { padding: calc(64px + env(safe-area-inset-top)) 12px calc(76px + env(safe-area-inset-bottom)); }
+.ui-viewer-frame { width: 100%; height: 100%; border: 0; border-radius: 8px; background: var(--ui-viewer-paper); color-scheme: light; }
+.ui-viewer-view {
+  box-sizing: border-box; width: min(100%, 960px); height: 100%; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y pinch-zoom;
+  padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-container);
+  background: var(--surface-1); color: var(--text-primary); cursor: auto; user-select: text; -webkit-user-select: text;
 }
-.ui-viewer-error p { margin: 0; font-size: 0.9375rem; line-height: 1.45; }
-.ui-viewer .ui-viewer-error .ui-viewer-act { justify-content: center; color: var(--on-media); background: transparent; border-color: var(--ui-viewer-line); }
-@media (forced-colors: active) { .ui-viewer-error { border: 1px solid CanvasText; } }
+.ui-viewer .ui-viewer-view:focus-visible { outline: none; box-shadow: none; }
+
+/* A sound, a file, or what could not be shown: a card, readable on the dark ground. */
+.ui-viewer-card {
+  box-sizing: border-box; width: min(100%, 440px); padding: 28px 24px 24px; border-radius: 16px; text-align: center;
+  background: var(--ui-viewer-plate); border: 1px solid var(--ui-viewer-line); color: var(--on-media);
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+}
+.ui-viewer-card p { margin: 0; font-size: 0.9375rem; line-height: 1.45; overflow-wrap: anywhere; }
+.ui-viewer-card .ui-viewer-card-name { font-size: 1.0625rem; font-weight: 600; }
+.ui-viewer-card .ui-viewer-card-meta { font-size: 0.8125rem; color: var(--on-media-muted); font-variant-numeric: tabular-nums; }
+.ui-viewer-card-meta:empty { display: none; }
+.ui-viewer-card .ui-viewer-card-note { max-width: 36ch; }
+.ui-viewer-card-icon .ui-icon { width: 48px; height: 48px; stroke-width: 1.5; color: var(--on-media-muted); }
+.ui-viewer-error { max-width: 440px; }
+.ui-viewer-card-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.ui-viewer .ui-viewer-card .ui-viewer-act { justify-content: center; color: var(--on-media); background: transparent; border-color: var(--ui-viewer-line); }
+.ui-viewer .ui-viewer-card .ui-viewer-act:hover { background: color-mix(in srgb, var(--on-media) 14%, transparent); }
+@media (forced-colors: active) { .ui-viewer-card, .ui-viewer-play { border: 1px solid CanvasText; } }
+
+/* A ring while something takes its time. */
+.ui-viewer-wait { position: absolute; z-index: 4; inset: 0; margin: auto; width: 40px; height: 40px; pointer-events: none; }
+.ui-viewer-wait[hidden] { display: none; }
+.ui-viewer-wait .ui-spinner { width: 40px; height: 40px; border-width: 3px; border-color: var(--ui-viewer-line); border-top-color: var(--on-media); }
+
+/* Playing: above the tools on a video, inside the card of a sound. It lies outside the video, so zooming leaves it alone. */
+.ui-viewer-play {
+  position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom));
+  box-sizing: border-box; width: min(720px, calc(100% - 24px)); padding: 4px 8px; border-radius: 999px;
+  display: flex; align-items: center; gap: 4px; color: var(--on-media);
+  background: var(--ui-viewer-plate); border: 1px solid var(--ui-viewer-line);
+}
+.ui-viewer-play .ui-viewer-tool { flex: none; padding: 0; }
+.ui-viewer-play .ui-viewer-speed { min-width: 52px; font-variant-numeric: tabular-nums; }
+.ui-viewer-time { flex: none; font-size: 0.8125rem; font-variant-numeric: tabular-nums; padding-inline: 6px; white-space: nowrap; }
+.ui-viewer-range {
+  --ui-viewer-done: 0%;
+  appearance: none; -webkit-appearance: none; flex: 1; min-width: 60px; height: 44px; margin: 0; background: transparent; cursor: pointer; touch-action: none;
+}
+.ui-viewer-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--on-media) var(--ui-viewer-done), var(--ui-viewer-line) 0); }
+.ui-viewer-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--on-media); border: 0; }
+.ui-viewer-range::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--on-media) var(--ui-viewer-done), var(--ui-viewer-line) 0); }
+.ui-viewer-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--on-media); border: 0; }
+.ui-viewer-range:disabled { opacity: 0.4; cursor: default; }
+.ui-viewer-loud { flex: 0 0 72px; }
+@media (hover: none), (max-width: 720px) { .ui-viewer-loud { display: none; } }
+.ui-viewer-card .ui-viewer-play {
+  position: static; transform: none; width: 100%; flex-wrap: wrap; justify-content: center; padding: 0; border: 0; background: none;
+}
+.ui-viewer-card .ui-viewer-seek { order: -2; flex: 1 1 100%; }
+.ui-viewer-card .ui-viewer-time { order: -1; flex: 1 1 100%; text-align: center; margin-top: -10px; }
+.ui-viewer-card .ui-viewer-toggle { width: 56px; height: 56px; background: var(--accent); color: var(--on-accent); }
 
 /* A video the browser will not start. Above the middle: the video's own controls lie along its foot. */
 .ui-viewer .ui-viewer-unmute {
-  position: absolute; z-index: 4; inset: 0 0 64px; margin: auto; width: fit-content; height: fit-content; max-width: calc(100% - 24px);
+  position: absolute; z-index: 4; inset: 0 0 120px; margin: auto; width: fit-content; height: fit-content; max-width: calc(100% - 24px);
   min-width: 48px; min-height: 48px; justify-content: center; gap: var(--space-2); padding: var(--space-2) var(--space-4);
   border-radius: 999px; box-shadow: var(--shadow-3);
 }
@@ -82,6 +137,11 @@
 .ui-viewer-next { inset-inline-end: 12px; }
 .ui-viewer-nav .ui-icon { width: 24px; height: 24px; }
 .ui-viewer-rtl .ui-viewer-nav .ui-icon { transform: scaleX(-1); }
+/* Beside a text or a card the arrows would lie on the words: there they stand in the row of the tools. */
+.ui-viewer:is([data-ui-type="pdf"], [data-ui-type="page"], [data-ui-type="view"]) .ui-viewer-nav { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); transform: none; }
+@media (max-width: 720px) {
+  .ui-viewer:not([data-ui-type="image"], [data-ui-type="video"]) .ui-viewer-nav { top: auto; bottom: calc(18px + env(safe-area-inset-bottom)); transform: none; }
+}
 .ui-viewer-close:hover, .ui-viewer-nav:hover { background: var(--accent); color: var(--on-accent); }
 .ui-viewer-counter {
   top: calc(18px + env(safe-area-inset-top)); inset-inline-start: 14px;
@@ -160,6 +220,7 @@
   }
   .ui-viewer.ui-viewer-sheet-open .ui-viewer-stage { inset-inline-end: 0; bottom: min(56dvh, 560px); }
   .ui-viewer.ui-viewer-sheet-open .ui-viewer-bar { display: none; }
+  .ui-viewer.ui-viewer-sheet-open .ui-viewer-stage > .ui-viewer-play { bottom: 12px; }
   .ui-viewer-sheet-head { touch-action: none; padding-top: 18px; cursor: grab; }
   .ui-viewer-handle {
     display: block; position: absolute; top: 7px; left: 50%; transform: translateX(-50%);
@@ -178,7 +239,7 @@
 /* ---- spoken and shown messages ---- */
 .ui-viewer-note {
   position: absolute; z-index: 8; left: 50%; transform: translateX(-50%);
-  bottom: calc(84px + env(safe-area-inset-bottom)); padding: 10px 16px; border-radius: 10px;
+  bottom: calc(140px + env(safe-area-inset-bottom)); padding: 10px 16px; border-radius: 10px;
   background: var(--ui-viewer-plate); color: var(--on-media); font-size: 0.875rem; max-width: calc(100% - 32px);
 }
 .ui-viewer-note[hidden] { display: none; }
@@ -194,4 +255,4 @@ html[data-motion="reduce"] :is(.ui-viewer-chrome, .ui-viewer-track, .ui-viewer-s
   .ui-viewer-close, .ui-viewer-nav, .ui-viewer-counter, .ui-viewer-bar, .ui-viewer-sheet { border: 1px solid CanvasText; }
 }
 
-:root { --ui-file-viewer: "2.4.4"; }
+:root { --ui-file-viewer: "2.5.0"; }
