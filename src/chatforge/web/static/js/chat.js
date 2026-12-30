@@ -581,16 +581,6 @@ function finishMeta(turn, { ts, model, tokPerS, note } = {}) {
   syncRegenerate();
 }
 
-/** The rendered reply as HTML for the clipboard: the text without the reasoning box, the code
- *  blocks' bar and the buttons (a sortable heading and a footnote mark keep their words). */
-function replyHtml(turn) {
-  if (!turn.md) return '';
-  const copy = turn.md.cloneNode(true);
-  for (const n of copy.querySelectorAll('.ui-think, .ui-codeblock__bar, .ui-md-grip, .ui-md-more, svg')) n.remove();
-  for (const b of copy.querySelectorAll('.ui-table__sort, .ui-md-foot')) b.replaceWith(...b.childNodes);
-  return copy.innerHTML;
-}
-
 /** Put `text` (and, when given, `html`) on the clipboard: both formats in one ClipboardItem
  *  where the browser has it, else plain text. Rejects when there is no clipboard. */
 async function writeClipboard(text, html = '') {
@@ -614,8 +604,10 @@ async function copyPlain(text) {
 
 /** Copy a reply: formatted (HTML plus Markdown text) by default, Markdown only on request. */
 async function copyReply(turn, { markdown = false } = {}) {
-  const text = turn.content || '';
-  try { await writeClipboard(text, markdown ? '' : replyHtml(turn)); return true; } catch { toast('Copy is not available here.'); return false; }
+  // The part's own idea of the answer: no box, bars or buttons, and none of a model's stray marks.
+  const { writer } = turn;
+  const text = writer ? writer.answer : turn.content || '';
+  try { await writeClipboard(text, markdown || !writer ? '' : writer.rich()); return true; } catch { toast('Copy is not available here.'); return false; }
 }
 
 /** Focus goes to the message box, or to Stop while a reply is running, never to the body. */
