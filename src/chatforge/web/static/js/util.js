@@ -39,6 +39,10 @@ export function el(tag, attrs = {}, children = []) {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** Is this key part of a word an input method is still writing (Japanese, Chinese, Korean)? WebKit
+ *  ends the word before the key that ended it, and says so only by the key code 229. */
+export const composing = (e) => e.isComposing || e.keyCode === 229;
+
 /** One icon: an array of path `d` strings on a 24×24 grid → an <svg>. */
 export function railIcon(paths) {
   const svg = document.createElementNS(SVG_NS, 'svg');

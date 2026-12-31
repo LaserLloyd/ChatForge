@@ -10,7 +10,7 @@
 // Key hygiene: the key lives only in the <input>. It is handed to save_api_key once, the
 // field is cleared straight away, and it is never logged, stored in a variable that
 // outlives the call, or written anywhere else.
-import { el, railIcon } from './util.js?v=13';
+import { el, railIcon } from './util.js?v=14';
 import { guideFor, keySite as siteOf, siteName, stepsList } from './keyguide.js';
 
 const REGIONS = [

@@ -1,7 +1,7 @@
 // The right-click menu of both windows (WebView2's own is switched off in the app, and it is a
 // browser's: Back, Save as, Inspect). Cut, Copy, Paste, Select all, and Copy link on a link.
 // Also on the Menu key and Shift+F10. A page that shows its own menu calls preventDefault.
-import { el } from './util.js?v=13';
+import { el } from './util.js?v=14';
 
 const TEXT_TYPES = new Set(['text', 'search', 'url', 'email', 'tel', 'password', 'number', '']);
 

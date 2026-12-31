@@ -530,6 +530,37 @@ test('sending takes the chips with the message; Retry sends the same files again
   assert.equal($('messages').querySelectorAll('.msg.user').length, 1, 'Retry added a second user message');
 });
 
+test('the Enter that ends a word of an input method never sends, in the order of any browser', async () => {
+  await fresh();
+  const input = $('input');
+  const sent = () => calls.filter((c) => c[0] === 'send_message');
+  const enter = (extra = {}) => {
+    const e = new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...extra });
+    input.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const word = (type) => input.dispatchEvent(new win.CompositionEvent(type, { bubbles: true, data: '日本語' }));
+  const write = () => { input.value = '日本語'; input.dispatchEvent(new win.Event('input', { bubbles: true })); };
+  // Chromium: the key belongs to the word. Some input methods say so only by the code 229.
+  word('compositionstart'); write();
+  assert.equal(enter({ isComposing: true }), false);
+  assert.equal(enter({ keyCode: 229 }), false);
+  word('compositionend');
+  // WebKit: the word ends first, then the same Enter comes.
+  word('compositionstart'); word('compositionend');
+  assert.equal(enter({ keyCode: 229 }), false);
+  await settle();
+  assert.equal(sent().length, 0);
+  assert.equal(input.value, '日本語');
+  // The next Enter is the person's own.
+  assert.equal(enter({ keyCode: 13 }), true);
+  await settle();
+  assert.deepEqual(sent(), [['send_message', '日本語']]);
+  sends.shift().resolve(ok({ request_id: 'req_word' }));
+  await settle();
+  emit({ type: 'chat.done', request_id: 'req_word', content: 'Yes.', provider: 'local-npu', model: LOCAL.model });
+});
+
 test('a message of files only has no text bubble; text-only sends keep the one-argument call', async () => {
   await fresh();
   await attachViaDialog([REPORT]);

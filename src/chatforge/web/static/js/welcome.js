@@ -3,7 +3,7 @@
 // The examples follow what is set up: a small model on this PC gets things it does well; a
 // bigger or a cloud model also gets a document, the web and a file, as far as the tools for
 // them are switched on. A click fills the message box and never sends.
-import { el, railIcon } from './util.js?v=13';
+import { el, railIcon } from './util.js?v=14';
 
 const ICON = {
   write: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],

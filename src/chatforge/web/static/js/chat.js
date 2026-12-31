@@ -15,7 +15,7 @@
 // divider (chat.context / "notice" items: where the model's view of a long conversation
 // starts, plus a note on a message that was cut to fit).
 import { api, on, ready } from './bridge.js';
-import { el, railIcon, RAIL_ICONS } from './util.js?v=13';
+import { el, railIcon, RAIL_ICONS, composing } from './util.js?v=14';
 import { replyOptions, prepare } from './markdown.js';
 import { t } from './i18n.js?v=3';
 import { createKeyCard } from './keycard.js';
@@ -2314,7 +2314,7 @@ function wireQuickActions() {
   });
   // Backspace in an empty message box takes the pill out, like a chip in a search box.
   $('input').addEventListener('keydown', (e) => {
-    if (e.key === 'Backspace' && S.action && !e.target.value && !e.isComposing) {
+    if (e.key === 'Backspace' && S.action && !e.target.value && !composing(e)) {
       e.preventDefault();
       setComposerAction(null);
       announce('Quick action removed');
@@ -2482,11 +2482,11 @@ function wire() {
   input.addEventListener('input', autosize);
   input.addEventListener('keydown', (e) => {
     // Enter sends; Shift+Enter adds a newline; never send mid-IME-composition.
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !composing(e)) {
       e.preventDefault();
       if (S.busy) toast('Still replying. Press Esc to stop.', { timeout: 1800 });
       else if (!$('send').disabled) doSend();
-    } else if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing
+    } else if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !composing(e)
       && !input.value && !S.busy) {
       // Up in an empty box brings back your last message to edit.
       if (lastUserRow()) { e.preventDefault(); editLastTurn(); }
@@ -2564,7 +2564,7 @@ function showHistory() {
 /** Shortcuts on the whole popup. Esc: close a menu or the past chats, else stop a running
  *  reply, else hide. */
 function onDocumentKey(e) {
-  if (e.isComposing) return;
+  if (composing(e)) return;
   if (document.querySelector('dialog[open]')) return;   // a question is up: its keys are its own
   const k = e.key;
   if (k === 'Escape') {

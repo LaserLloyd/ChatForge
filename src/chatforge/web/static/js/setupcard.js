@@ -9,7 +9,7 @@
 //       asked once, never answered for the user.
 //
 // Plain DOM through el(); no innerHTML.
-import { el } from './util.js?v=13';
+import { el } from './util.js?v=14';
 
 function fmtBytes(n) {
   const v = Number(n) || 0;

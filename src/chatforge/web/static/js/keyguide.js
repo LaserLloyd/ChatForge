@@ -1,6 +1,6 @@
 // What an API key is and how to get one, in words for someone who has never seen one. Used by
 // the popup (the key card, and "Use an API key" on the set-up card) and by Settings > Keys.
-import { el } from './util.js?v=13';
+import { el } from './util.js?v=14';
 
 const MINIMAX = {
   international: 'https://platform.minimax.io',

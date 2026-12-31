@@ -1,7 +1,7 @@
 // Settings > Keys: every API key in one list, with what it is for, whether it works, and the
 // buttons to set, replace, test and remove it. A key is never shown: only its last four
 // characters. The typed one lives in its <input> until it is handed to save_api_key.
-import { el } from './util.js?v=13';
+import { el } from './util.js?v=14';
 import { guideFor, keySite, siteName, stepsList } from './keyguide.js';
 
 const DAY = 86400;

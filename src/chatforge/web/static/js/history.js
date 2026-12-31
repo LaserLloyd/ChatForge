@@ -9,7 +9,7 @@
 // the bridge's list_chats. The list belongs to the app: it is read again on every opening and
 // on `chats.changed`, and a search is answered there too. Plain DOM through el(); the titles
 // and the text in it are the user's (and a model's), so they are only ever set as text.
-import { el, railIcon, RAIL_ICONS } from './util.js?v=13';
+import { el, railIcon, RAIL_ICONS, composing } from './util.js?v=14';
 
 const $ = (id) => document.getElementById(id);
 const SEARCH_WAIT_MS = 160;
@@ -223,7 +223,7 @@ export function createHistoryPanel({ api, onOpen, docCard, toast, announce, conf
       done(await api.call('rename_chat', chat.id, input.value));
     });
     form.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); done(null); }
+      if (e.key === 'Escape' && !composing(e)) { e.preventDefault(); e.stopPropagation(); done(null); }
     });
     return form;
   }
@@ -269,7 +269,7 @@ export function createHistoryPanel({ api, onOpen, docCard, toast, announce, conf
   // Up and Down go through the chats, as in a menu; Tab still reaches every button.
   panel.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    if (e.isComposing || e.target.closest('.history-rename')) return;
+    if (composing(e) || e.target.closest('.history-rename')) return;
     const rows = [...list.children];
     const at = rows.findIndex((n) => n.contains(e.target));
     if (at < 0 && e.target !== search) return;
