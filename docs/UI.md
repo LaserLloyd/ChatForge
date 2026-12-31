@@ -6,10 +6,10 @@ Two pages in `src/chatforge/web/` (the popup `index.html`, `settings.html`) with
 in `static/css/`, served by `desktop/webserver.py`; in a plain browser `static/js/dev-mock.js` stands in for the app.
 A reply is one `markdown` part (`chat.js`), its options in `js/markdown.js`. Tests: `tests/js` and `tests/unit`.
 
-<!-- themeforge:start 2.6.2, generated: change ThemeForge, not this -->
+<!-- themeforge:start 2.6.3, generated: change ThemeForge, not this -->
 ## Shared parts in this repository
 
-Copied from ThemeForge 2.6.2 into `src/chatforge/web/static/ui-theme/`. **Never edit files there.**
+Copied from ThemeForge 2.6.3 into `src/chatforge/web/static/ui-theme/`. **Never edit files there.**
 
 | Part | Use it for | Directions |
 |---|---|---|

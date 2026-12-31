@@ -1,7 +1,7 @@
 {
   "name": "ThemeForge",
-  "version": "2.6.2",
-  "hash": "2afed7defea6",
+  "version": "2.6.3",
+  "hash": "2f27d5d11ddf",
   "repo": "LaserLloyd/ThemeForge",
   "parts": {
     "core": {
@@ -260,11 +260,21 @@
       ],
       "use": "mouth shapes read from the voice itself, for speech without word timings"
     },
+    "hearing": {
+      "needs": [
+        "stage"
+      ],
+      "use": "mouth shapes heard in a voice by a small network, for a clip without times or a live voice"
+    },
     "maker": {
       "needs": [
         "stage"
       ],
       "use": "make such a character from any picture: a photo, a drawing, an animal"
+    },
+    "painter": {
+      "needs": [],
+      "use": "ask an image service for a picture: OpenAI's shape, MiniMax, a workflow server, or your own address"
     },
     "talk": {
       "needs": [
@@ -330,6 +340,7 @@
         "talk",
         "maker",
         "finder",
+        "painter",
         "files"
       ],
       "use": "characters that talk, and making one from any picture"
@@ -409,16 +420,16 @@
     }
   },
   "files": {
-    "README.md": "1c819339c289434ce7461e690f8c68079dd002d39a74552ad6cbbe6bfacf3fe1",
-    "VERSION": "4ffac58bed6cfe3c4bc350460d9dd95efd470875a9fd6d0e4cdba9a35b5a4251",
-    "adapters/quasar.css": "00ec4ccf87e9092c86ca35eb64f194310ccd7441fa7275e54255cc24ba4f92e4",
-    "adapters/quasar.js": "004926efa3d88eefe1a67761c2b02ceb39897cfb41fdcbe15048ed16d705a3b2",
-    "adapters/tailwind-v3.preset.js": "6447af7cfe41ba57c91bb85e3cc0099a081fa630f2b63cf9d9720e27cde6a1a9",
-    "adapters/tailwind.css": "03c4d2c77fb3e2e6664abdeba00603998e12dba20dc74bb880501231ee8a0ab2",
+    "README.md": "8c8454a4b9b39b6b54b45b3814f409fe8f0a7d4119a1aff09d37ae2d24668e81",
+    "VERSION": "a320d3184418de8a47c0887bf867decf632ee150d3870019e4813350962bf39b",
+    "adapters/quasar.css": "688bc0a52e0dde5c446cc1dca4c4b4cd4520a2997df0a1a2ec5e5725b3b5d667",
+    "adapters/quasar.js": "67d9b09e8686174f9357f093b1098672cdd126c298f55e8f900dab9a5b7dc8fd",
+    "adapters/tailwind-v3.preset.js": "103c5763bcce69562acb265ba0a5a89a48dcab10254fc54cb879cbfabbc2dd10",
+    "adapters/tailwind.css": "65f021c8e60e4e1e1ac6cf96bf474832f4fd66cc45784e34c6e591ed7c4d0dce",
     "changes.json": "8a967951b48f5734ff584eb54b0a6608ec16d407291e17320fe34b9bc01ff34a",
     "icons-LICENSE.txt": "0978fe25be7223b058e8183a442a1f82010c452c1ef96698197e8a988df19065",
-    "icons.json": "70fe583de55802d38842b3d8a57ce84ce05bfc13ef4aeadbefc63809f310e0b8",
-    "icons.svg": "d39ce6a66a5f264ff7df770b9ef815b79aaaf20999ae7dd53c1667fc974ccfa5",
+    "icons.json": "17076f1708c4f146a35a35f566873d0ea5cea8a142cb7907dcd340c422db61be",
+    "icons.svg": "496d0036beb8c18a6336aa80ec797f78b7406015f662eecbb9f4c7360ea2d297",
     "locales/ar.json": "bba611d4fdefb621ec090c16cf54bd3fe2f0798302434f1b6e0a962a9e17cbc7",
     "locales/de.json": "bfe1d0b339586d94c8dc3ba499956e00b0f266db198d1292ec77c26deb319670",
     "locales/en.json": "c3c15dd98857d6ef68131d8cd2659e1a44b8f71bf1b6b8fec73d8f1f6316db73",
@@ -432,34 +443,34 @@
     "parts/core.md": "a5233a4e34e1dc64669364aa4c259464e91a61a52e7afb1596df97b6392468fb",
     "parts/files.md": "63ea5b6a4032e3ea002fdc7d2964c0607d48c714c7d226c5375a8f1ac8685f57",
     "parts/files.targets.md": "f655f284aa16fb3dc0912a2057eb9f6dd1aaf7b40793ea0f3db7d8b5604fd5c5",
-    "parts/index.md": "86c6a41df39e1d9ead6aea9832711c38aba9324dc1755c7e0d49a92f94cffb2d",
+    "parts/index.md": "e074c98bf290211ea4c4b17945ebcd7de4cfaba78afe35c77dc410494fd0a53e",
     "parts/layers.md": "f2a38122c20dbdc79e9613d8dceb710770e4817655573d71ee047de4bde8aad2",
     "parts/markdown.md": "d4f7d7f0b12b19ced4e1789e3338c4353486ef0dba160c413586ce0484e62160",
     "parts/markdown.rules.md": "f1e4c607ebbfc20c77f509b43ced776ad8e679c88f15ead58a517495632930ed",
     "parts/menus.commands.md": "359a8fe2d73f676845e244540d111bc2fd215f450026dffb8fac212a3faaf9fb",
     "parts/menus.md": "09a8e201a501aa4740642f028da0556cbd5cc8cda2e3961338ffc41dd0592f17",
     "parts/thinking.md": "47d648130e4317ff475b480157e6dbe5a3bcce594fb24e09230c5acf77e104d3",
-    "parts/ui-composer.css": "164cf9266a5da8101a6a8ae9b97ee99c12cbbf263ad1d91c8a0872dbed1ba55f",
-    "parts/ui-composer.js": "38f249e61b0d219265a1f5f975fb8519670cd3f0e8e1d2027567aaf1c9ffd784",
-    "parts/ui-files.css": "366b685790f3fc4855352899d463cf51014dc65bab0528143088972adcada98b",
-    "parts/ui-files.js": "bdb689184088697050a42e14c9bc23edf8b8d2141f9d6c48fd70d9278fbf3e02",
-    "parts/ui-layers.js": "7c15fe2939d83e41a772bca502d4907e15a059be573e74c6bc09264082eff9b4",
-    "parts/ui-markdown.css": "c980a636288fd6c78ed537fd8e1c3a6eb7d4cacf4b3f49e18a960c9ce5db9854",
-    "parts/ui-markdown.js": "f834e0a738309a541cfb89352e93415f3557607511253c05ae424958faec790e",
-    "parts/ui-menus.css": "761e69c0edc29c242057d606a99d350a857f3e24b0b37e0bc8fd9b0a1799763c",
-    "parts/ui-menus.js": "59b28c82be45f418fc144b1e3878d796534d75510cfe21de72f3db5360eaab5c",
-    "parts/ui-thinking.css": "711c9570e5e9b48553b34957c55dd6c9f39361a09800e0c3e7aa90fbfb844468",
-    "parts/ui-thinking.js": "b5b575bcfcb15dbe42b035db462a0c2c47766191bc85bd910c1c0b29b5f50eee",
-    "themes.json": "f5276980b5b941c132f36047ef1e6bcaf0755655b049cbf3fe5d8899da202859",
-    "ui-components.css": "e21c081741d191b79fd041b782048da8c389170d1b41a9fdd67217816cbac2b4",
-    "ui-components.js": "1a686b5ec98f7a9c2cb0edc801486ff3cafdb0b68538f799b88644d17923805a",
-    "ui-icon-masks.css": "41cb57ac1198f49033fb0ad8eff6e23703308ed49b0f85d449f432cd2729a940",
-    "ui-layered-nobase.css": "36e737373be558239874da7271cc1de8c280ff9bbe9f9a346c36036ef7848ed7",
-    "ui-layered.css": "838c79e9784a5cc4078721993d3c437e9f6d5649e4a1818eb5a4e57c82e453f8",
-    "ui-theme-base.css": "1e8edb311ca845ee54cd6b100a574c61348b6ae59ef8dcbfb7c052abe18269af",
-    "ui-theme.css": "c29d7fa9db90de8a45b2e38dc1aabfaec656ba11695aea8823a7bb27c40b40de",
-    "ui-theme.d.ts": "7a30042b4c19e36cb7b7d0c42c5be356a0c8d446317642f66870257ddc8c599f",
-    "ui-theme.js": "231e83f2eb81ca86a5ef902761caa02f2029c708b14c17ebcdabba76caa37dd4",
+    "parts/ui-composer.css": "5329589007000879fb0338c995b8f2da2c1a99b4d715580479c5e5403a238488",
+    "parts/ui-composer.js": "c73773794965b19e4481f7f71df7d7cca7054170b98b84d39ccae810e0a9a479",
+    "parts/ui-files.css": "e512151cd1ece85325033533f2d015ce530600d50134d0cfe9511ef18592b794",
+    "parts/ui-files.js": "253a9d58e04d22bc81a89329e63b14bfd56256539a8fda1098f94bb45117dc6f",
+    "parts/ui-layers.js": "6bc66c10968f9f38ccac8ae88b1c460cf93337f85b9ad86797a2c82ad7862508",
+    "parts/ui-markdown.css": "365fa19b5626efcd35beefe737796f7cb98561fcaeaf8c24677576281b44fb12",
+    "parts/ui-markdown.js": "3ca3c5273636e9edd30e8535fa58d318cbbe5763e215630a43c0cd13f45f71ea",
+    "parts/ui-menus.css": "5740b2b10bc34bb2ef82eaa06513d64ccf4f6638f80bc0cb408c39782c561dbe",
+    "parts/ui-menus.js": "101b42c1da432f7c15fe1fde93552b39adde71a98295736f3af11e81f76b6dcc",
+    "parts/ui-thinking.css": "cf80888c388d226c398c68b025ead893c8eef315a0faedbc7328578a89b6bddd",
+    "parts/ui-thinking.js": "578485c2c940396de2aa467287aa58c023ee2e75f78e84e4fc3c8c56054ce307",
+    "themes.json": "e1d30bb7f7b321a545810f15151369168afe49fba0058c0de120551a3a1b0e19",
+    "ui-components.css": "c11aaea25b102d269f16d8981f11eb8c18dec13739a845027c8c90689a0c5f20",
+    "ui-components.js": "a53806039b0baf82be0762c59bc87b9303bf078c77e94d21bd0837c94255c74c",
+    "ui-icon-masks.css": "8254e13b4d9216d9dade72b07c84a39e8e4c29f0459add9d910d430c74032b6c",
+    "ui-layered-nobase.css": "6a99dc1452b50028043d0f292d0f7a89914f5d6dcd0f8762a67d39a696ba3e0c",
+    "ui-layered.css": "d58bf71a2251222a2cf6d18a92c03afb4b3aba3488ebefffc8f7c14b37ebefe0",
+    "ui-theme-base.css": "0607001eccaabf71c4ef9f43b5e6fc790d09a81e69c5247b09c40cdb1716ef7b",
+    "ui-theme.css": "12a74e4cc06bad483927a83407819e6744c995df67d1671c565d7c907cb1f7a3",
+    "ui-theme.d.ts": "c90bf51fee4d036ff5c238ccbdffb7b12d03ddea997ba31d5f432b1528f6ef37",
+    "ui-theme.js": "3b5f45db35b7dc8c63f7555cd9be798c74b90c753994eaf579527bc2675f59ea",
     "update.py": "266d8566f78f75b79dbb2145b081c86d1d28183d26c67767a787b34a52ec540c"
   },
   "subset": {
