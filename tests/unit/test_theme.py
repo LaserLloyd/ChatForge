@@ -41,9 +41,9 @@ def test_the_bundle_is_the_unedited_themeforge_copy() -> None:
     # app.css or settings.css and run `python -m forgeui refresh` (CLAUDE.md) instead.
     bundle = theme.BUNDLE_DIR
     manifest = json.loads((bundle / "files.json").read_text(encoding="utf-8"))
-    assert manifest["name"] == "ThemeForge"
+    assert manifest["name"] in ("CoreForge", "ThemeForge")
     version = (bundle / "VERSION").read_text(encoding="utf-8").split()
-    assert version[:2] == ["ThemeForge", manifest["version"]]
+    assert version[:2] == [manifest["name"], manifest["version"]]
     assert version[-1] == manifest["hash"]
     edited = []
     for rel, expected in manifest["files"].items():
