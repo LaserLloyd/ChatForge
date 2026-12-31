@@ -1,8 +1,8 @@
-/* GENERATED part ui-composer.css: ThemeForge 2.6.3, drop-in bundle (ui-theme/).
-   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+/* GENERATED part ui-composer.css: CoreForge 3.0.0, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/CoreForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 5b247a2a65fe6191 */
-/* ui-composer.css: what ui-composer.js adds to .ui-composer of the core (optional part of ThemeForge). Directions: docs/parts/composer.md
+   body sha256: c9167b700f667eb8 */
+/* ui-composer.css: what ui-composer.js adds to .ui-composer of the core (optional part of CoreForge). Directions: docs/parts/composer.md
    Yours to set: --ui-rows, how many lines it grows to (6). */
 
 .ui-composer-host { container-type: inline-size; min-inline-size: 0; }
@@ -45,4 +45,4 @@
 @media (pointer: coarse) { .ui-composer__option { min-block-size: 44px; } }
 @media (forced-colors: active) { .ui-composer__option[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 
-:root { --ui-file-composer: "2.6.3"; }
+:root { --ui-file-composer: "3.0.0"; }

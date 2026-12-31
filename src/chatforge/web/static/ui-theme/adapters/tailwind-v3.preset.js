@@ -1,5 +1,5 @@
-/* GENERATED adapter tailwind-v3.preset.js: ThemeForge 2.6.3, drop-in bundle (ui-theme/).
-   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+/* GENERATED adapter tailwind-v3.preset.js: CoreForge 3.0.0, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/CoreForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
    body sha256: dc1a09a021606711 */
 /* ---- adapter: tailwind-v3.preset.js — the contract tokens for Tailwind CSS v3 ----

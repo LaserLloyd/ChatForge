@@ -1,8 +1,8 @@
-/* GENERATED part ui-composer.js: ThemeForge 2.6.3, drop-in bundle (ui-theme/).
-   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+/* GENERATED part ui-composer.js: CoreForge 3.0.0, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/CoreForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 420146846c0f0d13 */
-/* ui-composer.js: the box a message is written in (optional part of ThemeForge; needs ui-components.js, ui-layers.js,
+   body sha256: 373da21d22cdbaae */
+/* ui-composer.js: the box a message is written in (optional part of CoreForge; needs ui-components.js, ui-layers.js,
    ui-menus.js, ui-files.js and ui-composer.css). Directions: docs/parts/composer.md
 
      const composer = UIComponents.composer(host, { chat: 'room-7', files: { send: upload }, onSend: ({ markdown, files }) => ask(markdown, files) });
@@ -388,5 +388,5 @@
   UI.composer = composer;
   UI.composer.of = (host) => composers.get(host) || null;
   UI.composer.sums = { typed, unmark };
-  UI.part('composer', /*@version*/'2.6.3', true);
+  UI.part('composer', /*@version*/'3.0.0', true);
 })(window);

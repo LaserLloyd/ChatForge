@@ -1,9 +1,9 @@
-/* GENERATED part ui-files.js: ThemeForge 2.6.3, drop-in bundle (ui-theme/).
-   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+/* GENERATED part ui-files.js: CoreForge 3.0.0, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/CoreForge . Do not edit this copy: update the whole
    folder (python ui-theme/update.py) and keep app styles in the app.
-   body sha256: 697784f579c669b5 */
+   body sha256: 7cab8201bac5c40c */
 /* ui-files.js: files dropped, pasted or chosen, and the row of what waits to be sent
-   (optional part of ThemeForge; needs ui-components.js). Directions: docs/parts/files.md
+   (optional part of CoreForge; needs ui-components.js). Directions: docs/parts/files.md
 
      const tray = UIComponents.attachments(row, { send: (file, on) => upload(file, on) });
      UIComponents.dropZone(area, { accept: 'image/*,.pdf', maxSize: 20e6, onFiles: tray.add });
@@ -323,5 +323,5 @@
   UI.dropZone = dropZone;
   UI.attachments = attachments;
   UI.dropZone.sums = { accepts, sift };
-  UI.part('files', /*@version*/'2.6.3', true);
+  UI.part('files', /*@version*/'3.0.0', true);
 })(window);
