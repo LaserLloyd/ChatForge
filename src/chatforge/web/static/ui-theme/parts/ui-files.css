@@ -1,0 +1,31 @@
+/* GENERATED part ui-files.css: ThemeForge 2.6.2, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: ab72e125eba36206 */
+/* ui-files.css: how ui-files.js looks (optional part of ThemeForge). Directions: docs/parts/files.md */
+
+.ui-drop { position: relative; }
+.ui-drop[data-ui-over]:not([data-ui-targets])::after { content: attr(data-ui-drop-label); position: absolute; inset: 0; z-index: var(--z-sticky); display: grid; place-items: center; padding: var(--space-4); border: 2px dashed var(--selected); border-radius: var(--radius-container); background: color-mix(in srgb, var(--surface-1) 86%, transparent); color: var(--text-primary); font-weight: var(--fw-semibold); text-align: center; pointer-events: none; }
+/* Two places to drop on: side by side, or one over the other where it is narrow. No gap between them. */
+.ui-drop__targets { position: absolute; inset: 0; z-index: var(--z-sticky); display: flex; flex-wrap: wrap; background: color-mix(in srgb, var(--surface-1) 92%, transparent); }
+.ui-drop__targets[hidden] { display: none; }
+.ui-drop__target { flex: 1 1 12rem; display: grid; place-items: center; place-content: center; gap: var(--space-1); min-width: 0; padding: var(--space-2); border: 2px dashed var(--border-strong); border-radius: var(--radius-container); color: var(--text-primary); font-weight: var(--fw-semibold); text-align: center; overflow-wrap: anywhere; }
+/* With a line of words over them: the line, and under it the row. */
+.ui-drop__targets:has(> .ui-drop__hint) { flex-direction: column; flex-wrap: nowrap; }
+.ui-drop__row { flex: 1 1 auto; display: flex; flex-wrap: wrap; min-height: 0; }
+.ui-drop__hint { flex: none; padding: var(--space-2); color: var(--text-primary); font-size: var(--fs-control); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+.ui-drop__target > * { pointer-events: none; }
+.ui-drop__target small { font-weight: var(--fw-normal, 400); font-size: var(--fs-xs); }
+.ui-drop__target[data-ui-over] { border: 2px solid var(--selected); background: var(--selected); color: var(--on-selected); }
+@media (forced-colors: active) { .ui-drop__target[data-ui-over] { outline: 3px solid Highlight; outline-offset: -6px; } }
+.ui-tray { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ui-tray[hidden] { display: none; }
+.ui-tray .ui-attachment { max-width: 280px; }
+.ui-tray .ui-attachment[data-state="failed"] { border-color: var(--danger-border); }
+.ui-tray__icon { display: grid; place-items: center; }
+.ui-tray__text { display: flex; flex-direction: column; min-width: 0; }
+.ui-tray__note { color: var(--text-tertiary); }
+.ui-attachment[data-state="failed"] .ui-tray__note { color: var(--danger-text); }
+.ui-tray__bar { width: 100%; height: 4px; }
+
+:root { --ui-file-files: "2.6.2"; }

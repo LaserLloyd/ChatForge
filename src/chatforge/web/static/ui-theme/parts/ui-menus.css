@@ -1,0 +1,43 @@
+/* GENERATED part ui-menus.css: ThemeForge 2.6.2, drop-in bundle (ui-theme/).
+   https://github.com/LaserLloyd/ThemeForge . Do not edit this copy: update the whole
+   folder (python ui-theme/update.py) and keep app styles in the app.
+   body sha256: 462442602973db28 */
+/* ui-menus.css: how ui-menus.js looks (optional part of ThemeForge). Directions: docs/parts/menus.md */
+
+.ui-menu--made { position: fixed; max-width: min(360px, calc(100vw - 16px)); }
+.ui-menu__text { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ui-menu__hint { color: var(--text-tertiary); font-size: var(--fs-xs); font-weight: var(--fw-regular); }
+.ui-menu__badge { flex: none; margin-inline-start: var(--space-3); }
+.ui-menu__keys { flex: none; margin-inline-start: var(--space-3); }
+.ui-menu__lead { flex: none; display: flex; align-items: center; }
+.ui-menu__tail { flex: none; display: flex; align-items: center; gap: var(--space-1); margin-inline-start: var(--space-3); }
+.ui-menu__more:dir(rtl) { scale: -1 1; }
+@media (pointer: coarse) { .ui-menu--made .ui-menu__item, .ui-pick__item { min-height: 44px; } }
+
+/* A sheet: at the bottom, as wide as what can be seen; ui-menus.js places it. No slide where motion is reduced (--motion-shift). */
+.ui-menu--made.ui-menu--sheet { box-sizing: border-box; min-width: 0; max-width: none; margin: 0; padding: var(--space-2) max(var(--space-2), env(safe-area-inset-right)) max(var(--space-2), env(safe-area-inset-bottom)) max(var(--space-2), env(safe-area-inset-left)); border-width: 1px 0 0; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; box-shadow: var(--shadow-4); scale: 1; translate: 0 0; transition: translate var(--dur-base) var(--ease-out), opacity var(--dur-fast) var(--ease-standard); }
+@starting-style { .ui-menu--made.ui-menu--sheet:popover-open { opacity: 0; scale: 1; translate: 0 calc(100% * var(--motion-shift, 1)); } }
+.ui-menu__dim { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--scrim); }
+.ui-menu--sheet .ui-menu__item { flex: none; min-height: 44px; }
+
+/* ---- The box to search and pick from ---------------------------------------- */
+.ui-pick { width: min(640px, calc(100vw - 24px)); padding: 0; margin-block-start: min(12dvh, 120px); overflow: hidden; }
+.ui-pick[open] { display: flex; flex-direction: column; max-height: min(560px, calc(100dvh - 32px)); }
+.ui-pick__top { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--divider); }
+.ui-pick__top > .ui-icon { flex: none; color: var(--text-tertiary); }
+.ui-pick__field, .ui-pick__field:focus { flex: 1 1 auto; border-color: transparent; background: transparent; box-shadow: none; outline: 0; font-size: max(16px, var(--fs-md)); }
+.ui-pick__list { flex: 1 1 auto; overflow: auto; padding: 4px; overscroll-behavior: contain; }
+.ui-pick__item[aria-selected="true"] { background: var(--surface-3); box-shadow: inset 2px 0 0 var(--selected); }
+.ui-pick__item[aria-selected="true"]:dir(rtl) { box-shadow: inset -2px 0 0 var(--selected); }
+.ui-pick__none { margin: 0; padding: var(--space-5); color: var(--text-secondary); text-align: center; }
+
+/* ---- The sheet of shortcuts -------------------------------------------------- */
+.ui-keys__groups { columns: 2 280px; column-gap: var(--space-6); }
+.ui-keys__groups > section { break-inside: avoid; margin-block-end: var(--space-4); }
+.ui-keys__list { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4); margin: 0; padding-inline: 12px; font-size: var(--fs-control); }
+.ui-keys__list > dt { min-width: 0; }
+.ui-keys__list > dd { display: flex; gap: var(--space-1); margin: 0; }
+
+@media (forced-colors: active) { .ui-pick__item[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+
+:root { --ui-file-menus: "2.6.2"; }
