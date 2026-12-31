@@ -43,7 +43,10 @@ class PastHarness(Harness):
                     {"role": role, "content": content, "_ts": self.engine._clock()}  # noqa: SLF001
                 )
 
-    def restart(self) -> None:
+    async def restart(self) -> None:
+        """The old engine's work ends with its process: two at once would tidy away each other's half-written files."""
+        await asyncio.gather(*self.engine._chores)  # noqa: SLF001
+        await self.engine.flush()
         self.engine = self.new_engine()
 
     @property
@@ -76,7 +79,7 @@ async def test_clear_makes_a_past_chat_and_undo_takes_it_back(h: PastHarness) ->
     # Cleared again: once in the list, also after a restart.
     await h.engine.clear_chat()
     assert h.past() == ["Alpha"]
-    h.restart()
+    await h.restart()
     assert h.screen == [] and h.past() == ["Alpha"]
 
 
@@ -87,7 +90,7 @@ async def test_open_keeps_the_chat_that_leaves_and_continues_the_other(h: PastHa
     await h.engine.open_chat(h.id_of("Alpha"))
     assert h.screen == ["Alpha", "About Alpha"] and h.past() == ["Beta"]
     await h.engine.open_chat(h.engine.chat_id)  # the one on screen: nothing happens
-    h.restart()
+    await h.restart()
     assert h.screen == ["Alpha", "About Alpha"] and h.past() == ["Beta"]
     h.say("More")
     await h.engine.open_chat(h.id_of("Beta"))
@@ -119,7 +122,7 @@ async def test_opening_while_a_reply_is_written_keeps_what_it_said(tmp_path) -> 
     kept = h.store.load(h.id_of("Count")).items()
     assert kept[0]["content"] == "Count"
     assert kept[1]["stopped"] is True and kept[1]["content"].startswith("one")
-    h.restart()
+    await h.restart()
     assert h.screen == ["Alpha", "About Alpha"]
 
 
@@ -136,7 +139,7 @@ async def test_two_things_at_once_end_in_order(h: PastHarness) -> None:
         h.engine.open_chat(beta),
     )
     assert h.screen == ["Beta", "About Beta"] and sorted(h.past()) == ["Alpha", "Gamma"]
-    h.restart()
+    await h.restart()
     assert h.screen == ["Beta", "About Beta"] and sorted(h.past()) == ["Alpha", "Gamma"]
 
 
@@ -168,7 +171,7 @@ async def test_a_chat_that_cannot_be_kept_is_not_cleared(h: PastHarness, monkeyp
         assert err.value.code == "not_saved" and err.value.hint
         assert h.screen == ["Beta", "About Beta"]
     monkeypatch.undo()
-    h.restart()
+    await h.restart()
     assert h.screen == ["Beta", "About Beta"] and h.past() == ["Alpha"]
 
 
@@ -238,7 +241,7 @@ async def test_delete_frees_pictures_and_keeps_the_others(tmp_path) -> None:
         await h.engine.clear_chat()
         await h.engine.send("Blue", "r2", h.events.append, attachments=[blue, both])
         assert stored(h) == files(blue, both) and kept(h) == files(red, both)
-        h.restart()
+        await h.restart()
         await asyncio.sleep(0.2)
         assert stored(h) == files(blue, both) and kept(h) == files(red, both)
         await h.engine.clear_chat()
@@ -249,7 +252,7 @@ async def test_delete_frees_pictures_and_keeps_the_others(tmp_path) -> None:
         path = h.paths.chats_dir / f"{h.id_of('Blue')}.json"
         path.write_bytes(path.read_bytes()[200:])
         await h.engine.send("Third", "r3", h.events.append)
-        h.restart()
+        await h.restart()
         await asyncio.sleep(0.2)
         assert kept(h) == files(blue, both) and stored(h) == []
         assert await h.engine.delete_chats() == 1
@@ -302,6 +305,17 @@ async def test_editing_the_first_message_away_starts_another_chat(h: PastHarness
     assert h.past() == ["Alpha, better", "Alpha"]
 
 
+@pytest.mark.timeout(20)
+async def test_waiting_for_saves_ends_when_one_has_just_ended(h: PastHarness) -> None:
+    """It spun for ever, with ChatForge closing: the save was over, its callback had no turn yet."""
+    save = asyncio.get_running_loop().create_future()
+    h.engine._saves.add(save)  # noqa: SLF001
+    save.add_done_callback(h.engine._saves.discard)  # noqa: SLF001
+    save.set_result(True)
+    await h.engine.flush()
+    assert not h.engine._saves  # noqa: SLF001
+
+
 async def test_a_conversation_file_from_an_older_version(h: PastHarness) -> None:
     """0.2.1 writes no ``chat_id``: the same chat still gets the same id at every start."""
     h.say("Alpha")
@@ -309,13 +323,13 @@ async def test_a_conversation_file_from_an_older_version(h: PastHarness) -> None
     del data["chat_id"]
     h.paths.conversation_file.parent.mkdir(parents=True, exist_ok=True)
     h.paths.conversation_file.write_text(conv_store.json.dumps(data), encoding="utf-8")
-    h.restart()
+    await h.restart()
     first = h.engine.chat_id
-    h.restart()
+    await h.restart()
     assert first and h.engine.chat_id == first
     await h.engine.clear_chat()
     h.paths.conversation_file.write_text(conv_store.json.dumps(data), encoding="utf-8")
-    h.restart()  # as if the clear had crashed after the first of its two writes
+    await h.restart()  # as if the clear had crashed after the first of its two writes
     assert h.past() == []
     await h.engine.clear_chat()
     assert h.past() == ["Alpha"]
@@ -366,7 +380,7 @@ async def test_a_crash_at_any_moment_loses_no_chat(tmp_path, monkeypatch) -> Non
     for name, home in copies:
         crashed = PastHarness(tmp_path / "unused", "http://127.0.0.1:9/v1")
         crashed.paths = type(h.paths).from_home(home)
-        crashed.restart()
+        await crashed.restart()
         await asyncio.sleep(0)
         crashed.store.refresh()
         first = crashed.screen[:1]
@@ -402,7 +416,7 @@ async def test_undo_keeps_the_past_chat_when_the_disk_is_full(h: PastHarness, mo
         m.setattr(conv_store, "write_atomic", full)
         assert await h.engine.undo_clear() is True
     assert h.screen == ["Alpha", "About Alpha"]
-    h.restart()  # a crash right after
+    await h.restart()  # a crash right after
     assert h.past() == ["Alpha"]
 
 
@@ -421,7 +435,7 @@ async def test_a_chat_locked_at_the_start_is_not_written_over(h: PastHarness, mo
 
     monkeypatch.setattr(Path, "read_text", read_text)
     monkeypatch.setattr(conv_store, "LOCK_RETRY_S", (0.0,))
-    h.restart()
+    await h.restart()
     assert h.engine.unread and h.screen == []
     h.say("Beta")
     await h.engine._settle(h.engine._submit())  # noqa: SLF001 - still locked: nothing is written
@@ -429,7 +443,7 @@ async def test_a_chat_locked_at_the_start_is_not_written_over(h: PastHarness, mo
     locked[0] = False
     await h.engine._settle(h.engine._submit())  # noqa: SLF001
     assert not h.engine.unread and h.past() == ["Alpha"]
-    h.restart()
+    await h.restart()
     assert h.screen == ["Beta", "About Beta"] and h.past() == ["Alpha"]
 
 
@@ -454,7 +468,7 @@ async def test_a_caller_that_gives_up_does_not_stop_a_clear_half_way(
     await h.engine.flush()
     assert h.screen == ["Alpha", "About Alpha"]
     monkeypatch.setattr(h.store, "archive", real)
-    h.restart()
+    await h.restart()
     assert h.screen == ["Alpha", "About Alpha"]
 
 
@@ -489,7 +503,7 @@ async def test_an_older_version_cannot_take_the_pictures_of_past_chats(tmp_path)
         assert not stored(h)  # the chat on screen has none
         for left in h.paths.attachments_dir.glob("*"):
             left.unlink()  # 0.2.1
-        h.restart()
+        await h.restart()
         await h.engine.open_chat(h.id_of("Look"))
         assert stored(h) == names
         await h.engine.clear_chat()

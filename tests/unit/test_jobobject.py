@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import signal
@@ -230,8 +231,9 @@ def test_pdeathsig_ends_the_child_when_the_parent_is_killed(tmp_path):
         parent.wait(timeout=10)
         assert _wait_gone(child_pid), "ovms-like child outlived the SIGKILLed parent"
     finally:
-        if child_pid is not None and psutil.pid_exists(child_pid):
-            os.kill(child_pid, signal.SIGKILL)
+        if child_pid is not None:
+            with contextlib.suppress(ProcessLookupError):  # gone, as it should be
+                os.kill(child_pid, signal.SIGKILL)
         parent.kill()
         parent.wait(timeout=10)
 
