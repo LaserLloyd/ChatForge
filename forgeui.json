@@ -2,5 +2,5 @@
   "name": "ChatForge",
   "dest": "src/chatforge/web/static/ui-theme",
   "version": "2.6",
-  "parts": ["thinking", "markdown"]
+  "parts": ["thinking", "markdown", "composer"]
 }
