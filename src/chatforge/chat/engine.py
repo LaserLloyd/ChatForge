@@ -1582,8 +1582,11 @@ class ChatEngine:
 
     async def flush(self) -> None:
         """Wait until every save started so far is on disk (call before shutdown)."""
-        while self._saves:
-            await asyncio.gather(*list(self._saves), return_exceptions=True)
+        while saves := list(self._saves):
+            await asyncio.gather(*saves, return_exceptions=True)
+            # Taken off here, not only by their own callback: gather() of saves that have just
+            # ended returns at once, without a turn of the loop for that callback.
+            self._saves.difference_update(saves)
 
 
 __all__ = ["ChatEngine"]

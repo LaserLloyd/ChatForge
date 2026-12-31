@@ -241,6 +241,7 @@ Built and maintained by Laser Lloyd, [LaserLloyd.com](https://laserlloyd.com). B
 
 ## Recent updates
 
+- **2026-12-31:** closing the window no longer hangs when a chat was being saved at that moment.
 - **2026-12-31:** the Enter that ends a Japanese, Chinese or Korean word no longer sends the message on Linux and macOS.
 - **2026-12-31:** replies are drawn by ThemeForge's `markdown` part, with a reasoning box that shows how long the model
   thought, a role play text style and your own text rules.

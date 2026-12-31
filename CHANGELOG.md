@@ -31,6 +31,7 @@ A review of installing, the first run and everyday use; the findings are in
 - `Install ChatForge.bat --help`; a mistyped option stops instead of being ignored.
 
 ### Fixed
+- Closing ChatForge can no longer hang, with one processor core at full load, when a chat was saved at that very moment.
 - The Enter that ends a word of an input method (Japanese, Chinese, Korean) no longer sends the message in WebKit windows (Linux,
   macOS), which end the word before the key. The same for Escape, Backspace and arrow up.
 - `Install ChatForge.bat --ref dev`, run without the rest of the download, used the installer script of `main`.
