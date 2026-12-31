@@ -212,7 +212,7 @@ test('opening during a reply abandons it; late events do not reach the opened ch
   await settle();
   assert.deepEqual(bubbles(), ['Gamma', 'About Gamma']);
   assert.equal(win.__chat.S.busy, false);
-  assert.ok($('stop').classList.contains('hidden'));
+  assert.ok($('stop').hidden);
 });
 
 test('a message whose send is not answered yet is not mixed into another chat', async () => {

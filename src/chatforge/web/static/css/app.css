@@ -283,26 +283,25 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 }
 
 /* ---------------------------------------------------------------- composer ---- */
-/* One box holds the whole message: its files, the picked quick action, the text and Send. The
+/* One box holds the whole message: its files, the picked quick action, the text and Send. It is
+ * ThemeForge's part `composer` (js/message-box.js), smaller here: the window is a small one. The
  * box, not the text area in it, shows the focus. */
 .composer { flex: none; padding: 4px 12px 6px; }
-.composer-box {
-  padding: 4px; background: var(--surface-input); border: 1px solid var(--border); border-radius: var(--radius-lg);
+.composer-box > .ui-composer {
+  gap: 0; padding: 4px; background: var(--surface-input); border: 1px solid var(--border); border-radius: var(--radius-lg);
   transition: border-color var(--dur-fast) var(--ease-standard);
 }
-.composer-box:hover { border-color: var(--border-strong); }
-.composer-box:has(#input:focus-visible) { border-color: var(--focus-ring); box-shadow: 0 0 0 1px var(--focus-ring); }
-.composer-row { display: flex; gap: 2px; align-items: flex-end; }
+.composer-box > .ui-composer:hover { border-color: var(--border-strong); }
+.composer-box > .ui-composer:has(#input:focus-visible) { outline: none; border-color: var(--focus-ring); box-shadow: 0 0 0 1px var(--focus-ring); }
+.composer-box :is(.ui-composer__row, .ui-composer__slot) { gap: 2px; }
 #input {
   flex: 1 1 auto; min-width: 0; min-height: 36px; max-height: 150px; padding: 8px 6px; resize: none;
   background: transparent; border: 0; border-radius: var(--radius-sm);
   color: var(--text-primary); font-size: 14px; line-height: 20px;
 }
 #input:focus-visible { outline: none; box-shadow: none; }
-/* Several lines (chat.js autosize): the text over the whole width, the buttons under it. */
-.composer-box[data-tall] .composer-row { flex-wrap: wrap; }
-.composer-box[data-tall] #input { order: -1; flex-basis: 100%; }
-.composer-box[data-tall] :is(.send-btn, .stop-btn) { margin-inline-start: auto; }
+/* From the second line on: the text over the whole width, the buttons under it. */
+.ui-composer[data-layout="stack"] #input { flex: 1 0 100%; }
 #input::placeholder { color: var(--text-tertiary); opacity: 1; }
 .send-btn, .stop-btn {
   display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; padding: 0;
@@ -315,6 +314,9 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 .stop-btn { background: var(--danger-subtle); border-color: var(--danger-border); color: var(--danger-text); }
 .stop-btn:hover:not(:disabled) { background: var(--danger); color: var(--on-danger); }
 .stop-btn:disabled { color: var(--text-disabled); border-color: var(--border); background: var(--surface-3); }
+/* Off: quieter by its colour alone, without the kit's dashed edge. */
+.composer-box :is(.attach-btn, .send-btn):disabled { border: 1px solid transparent; }
+.composer-box .stop-btn:disabled { border-style: solid; }
 .composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-top: 2px; padding: 0; }
 /* Clear chat: bottom-left, labelled, in secondary text at rest and the theme's caution colour (orange
  * beside LaserLloyd's blue, apart from the accent in every theme) on hover and keyboard focus only.
@@ -546,6 +548,7 @@ html[data-resizing="left"], html[data-resizing="left"] * { cursor: ew-resize !im
 .qm-foot { flex: none; }
 
 .action-bar { display: flex; margin: 2px 2px 4px; }
+.ui-composer__trays:has(.attach-list:not([hidden])) + .action-bar { margin-top: 0; }
 .action-pill {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 2px 0 10px;
   background: var(--accent-subtle); border: 1px solid var(--accent-muted); border-radius: var(--radius-pill);

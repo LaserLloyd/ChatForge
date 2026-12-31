@@ -202,7 +202,7 @@ async function sendAs(text, id) {
 
 const lastAssistant = () => [...$('messages').querySelectorAll('.msg.assistant')].at(-1);
 const metaText = (row) => [...row.querySelectorAll('.msg-time')].map((n) => n.textContent).join(' ');
-const composerIdle = () => !$('send').classList.contains('hidden') && $('stop').classList.contains('hidden');
+const composerIdle = () => !$('send').hidden && $('stop').hidden;
 
 // ---------------------------------------------------------------- snapshot ----
 
@@ -2203,17 +2203,17 @@ test('the files, the picked quick action, the text and Send share one box', () =
 test('from the second line on the text has the whole width, and an emptied box is one line again', async () => {
   await fresh();
   const input = $('input');
-  const box = input.closest('.composer-box');
+  const box = input.closest('form');
   let height = 0;
   Object.defineProperty(input, 'scrollHeight', { configurable: true, get: () => height });
   const type = (v) => { input.value = v; input.dispatchEvent(new win.Event('input')); };
   try {
     type('one line');
-    assert.equal(box.dataset.tall, undefined);
+    assert.equal(box.dataset.layout, 'line');
     height = 60; type('a\nb\nc');
-    assert.equal(box.dataset.tall, 'true');
+    assert.equal(box.dataset.layout, 'stack');
     height = 0; type('');
-    assert.equal(box.dataset.tall, undefined);
+    assert.equal(box.dataset.layout, 'line');
   } finally { delete input.scrollHeight; }
 });
 

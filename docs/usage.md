@@ -125,7 +125,7 @@ to the clock, behind the **^** arrow.
 ### Quick actions
 
 An empty chat (at start and after every **Clear chat**) shows the first few one-tap prompts; the lightning button
-next to the paperclip opens the whole list at any time. Pick one, paste your text (or a link for
+next to the paperclip opens the whole list at any time, and so does typing `/` in an empty box. Pick one, paste your text (or a link for
 the news and fact-check actions) and press Enter. Your message shows only what you pasted, under
 the action's name; the model gets the action's instructions with it.
 

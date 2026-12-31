@@ -9,6 +9,11 @@ A review of installing, the first run and everyday use; the findings are in
 [`docs/REVIEW-20261222.md`](docs/REVIEW-20261222.md).
 
 ### Added
+- **Quick actions by typing:** `/` in an empty message box lists them, and the first letters of a word find one. A path such as
+  `/etc/hosts` stays text.
+- The message box is ThemeForge's `composer` part. What it did stays; besides, it keeps the keyboard in the box after a click on Send or
+  Stop, a double click on Send does not stop the reply, long lines wrap again when the window is resized, and Ctrl+Z takes back
+  **Attach as text**.
 - **Text style** (Settings > Chat): Standard or Role play (speech, actions, thoughts, names and asides apart), and your
   own rules in JSON.
 - **Show reasoning: Open**. The reasoning box shows how long the model thought, also in a reopened chat.

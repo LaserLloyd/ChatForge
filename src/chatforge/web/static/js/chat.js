@@ -4,7 +4,7 @@
 // function (line numbers from ca186b1):
 //   messageEl (1281-1482), appendMessageToView (1574), typingEl (1605), appendErrorBubble (1758),
 //   isNearBottom/scrollToBottom/showScrollButton/updateScrollBadge (1785-1940),
-//   updateSendEnabled/autosize (1941-1956), sendMessage (1957),
+//   sendMessage (1957),
 //   streamBuffers/scheduleStreamRender/beginStream/renderStreamMarkdown (4760-4870).
 // Stripped: auth/Safe Mode, websockets, bots/threads, avatars, reactions, DisPatch's upload
 // pipeline, i18n.
@@ -15,6 +15,7 @@
 // divider (chat.context / "notice" items: where the model's view of a long conversation
 // starts, plus a note on a message that was cut to fit).
 import { api, on, ready } from './bridge.js';
+import { createMessageBox } from './message-box.js';
 import { el, railIcon, RAIL_ICONS, composing } from './util.js?v=14';
 import { replyOptions, prepare } from './markdown.js';
 import { t } from './i18n.js?v=3';
@@ -28,6 +29,8 @@ import { examplesFor, exampleButtons, hintLine, hotkeyName, readyCard } from './
 
 const $ = (id) => document.getElementById(id);
 
+
+let msgBox = null;   // the message box (message-box.js), made in wire()
 
 // attachments.py MAX_FILES / MAX_FILE_BYTES. Checked here as well, so a dropped file that
 // cannot be attached is refused before its bytes cross the bridge.
@@ -72,7 +75,11 @@ const S = {
   retryRegen: false,      // the last request was a Regenerate: Retry regenerates again
   regen: null,            // a running Regenerate: {old}, the reply it replaces (hidden meanwhile)
   ctxBefore: null,        // where the context divider was when this request started (for errors)
-  files: [],              // composer attachments: the bridge's view + {key, state: loading|ready}
+  /** The composer's attachments: the bridge's view of each + {state: loading|ready}. */
+  get files() {
+    return Array.from(msgBox ? msgBox.files.items : [], ({ state, file, result }) => (state === 'done'
+      ? { ...result, state: 'ready' } : { name: file.name, size: Number(file.size) || 0, state: 'loading' }));
+  },
   picking: false,         // the native file dialog is open (attach_files in flight)
   filesBlind: null,       // the chips were drawn for a model that cannot see pictures
   keyCard: null,
@@ -613,7 +620,7 @@ async function copyReply(turn, { markdown = false } = {}) {
 /** Focus goes to the message box, or to Stop while a reply is running, never to the body. */
 function focusComposer() {
   const stop = $('stop');
-  const target = S.busy && !stop.classList.contains('hidden') && !stop.disabled ? stop : $('input');
+  const target = S.busy && !stop.hidden && !stop.disabled ? stop : $('input');
   target.focus();
 }
 
@@ -864,7 +871,7 @@ function showKeyCard(providerId, pendingText, pendingFiles = [], pendingAction =
     if (again) { retry(); return; }   // your message is still on screen: only the reply is missing
     const text = pendingText;
     const input = $('input');
-    if (text && input.value.trim() === text) { input.value = ''; autosize(); }
+    if (text && input.value.trim() === text) msgBox.text = '';
     if (files.length && sameFiles(readyFiles(), files)) setComposerFiles([]);
     // The quick action it was sent with goes with it again (and out of the composer).
     const action = pendingAction;
@@ -908,62 +915,73 @@ async function refreshProviders() {
 // WITHOUT remove_attachment: the backend keeps it until the reply finishes or is stopped,
 // so Retry and the key card can send the same ids again.
 
-let fileKey = 0;
-
 function readyFiles() { return S.files.filter((f) => f.state === 'ready'); }
-function filesLoading() { return S.files.some((f) => f.state === 'loading'); }
-/** The bridge's view of an attachment, without the composer's own fields. */
-function fileView({ key, state, ...view }) { return view; }
+/** The bridge's view of an attachment, without the composer's own field. */
+function fileView({ state, ...view }) { return view; }
 function sameFiles(a, b) { return a.length === b.length && a.every((f, i) => f.id === b[i].id); }
 
-function setComposerFiles(views) {
-  S.files = views.map((v) => ({ ...fileView(v), key: ++fileKey, state: 'ready' }));
-  renderFiles();
+/** Do something that makes the composer taller: the conversation stays at its end when it was there. */
+function keepingEnd(change) {
+  const atEnd = isNearBottom() && !!messagesBox().querySelector('.msg');
+  change();
+  if (atEnd) scrollToBottom(true);
 }
 
-function renderFiles() {
-  const keepBottom = isNearBottom();   // the chips shrink the conversation: stay at the end
-  const list = $('attach-list');
+/** Files the bridge holds already (the dialog's, or a message that comes back) as chips. */
+function addViews(views) {
+  keepingEnd(() => msgBox.files.have(views.map((v) => ({ name: v.name, size: v.size, result: fileView(v) }))));
+  showNewestChip();
+}
+
+function setComposerFiles(views) {
+  msgBox.files.clear();
+  addViews(views);
+}
+
+// Past three rows the list scrolls: a newly added chip is brought into view.
+function showNewestChip() { const list = $('attach-list'); list.scrollTop = list.scrollHeight; }
+
+/** One chip of the composer. The part asks again when a file was read, and when whether the model
+ *  sees pictures changed (syncVision). */
+function composerChip(item, { remove }) {
+  const f = item.state === 'done' ? item.result : { name: item.file.name, size: Number(item.file.size) || 0, state: 'loading' };
+  return fileChip(f, { onRemove: remove, blind: !canSeeImages() });
+}
+
+const justRead = [];   // dropped or pasted files read since they were last announced
+
+function filesChanged(items) {
+  if (justRead.length && !items.some((f) => f.state === 'sending')) announceAttached(justRead.splice(0));
+  if (msgBox) noteBlind();
+}
+
+/** A picture the chosen model cannot see: said once over the chips (each also warns). */
+function noteBlind() {
   const blind = !canSeeImages();
   S.filesBlind = blind;
-  const grew = S.files.length > list.childElementCount;
-  list.replaceChildren(...S.files.map((f) => fileChip(f, { onRemove: () => removeFile(f.key), blind })));
-  list.hidden = !S.files.length;
-  // Past three rows the list scrolls: a newly added chip is brought into view.
-  if (grew) list.scrollTop = list.scrollHeight;
-  // A picture the chosen model cannot see: said once over the chips (each also warns).
   const note = $('attach-note');
-  const warn = blind && S.files.some((f) => isImage(f) && f.state === 'ready') ? NO_VISION : '';
-  if (note && note.textContent !== warn) note.textContent = warn;
-  if (note) note.hidden = !warn;
-  $('attach').setAttribute('aria-busy', S.picking ? 'true' : 'false');
-  $('attach').disabled = S.picking;
-  if (keepBottom && messagesBox().querySelector('.msg')) scrollToBottom(true);
-  updateSendEnabled();
+  const warn = blind && readyFiles().some(isImage) ? NO_VISION : '';
+  if (note.textContent === warn && note.hidden === !warn) return;
+  keepingEnd(() => { note.textContent = warn; note.hidden = !warn; });
 }
 
 /** The chosen model (or what it can do) changed: redraw the picture chips when whether it
  *  sees pictures did. */
 function syncVision() {
-  if (S.filesBlind !== !canSeeImages() && S.files.some(isImage)) renderFiles();
+  if (S.filesBlind === !canSeeImages() || !S.files.some(isImage)) return;
+  msgBox.files.refresh();
+  noteBlind();
 }
 
-function removeFile(key) {
-  const i = S.files.findIndex((f) => f.key === key);
-  if (i < 0) return;
-  const [f] = S.files.splice(i, 1);
-  if (f.id) {
-    api.call('remove_attachment', f.id);
-    // A chip put back after no_key may still be pending for the key card or Retry: the
-    // backend no longer has it, so it is not sent again.
-    const keep = (p) => p.id !== f.id;
-    if (S.keyCard) S.keyCard.pendingFiles = S.keyCard.pendingFiles.filter(keep);
-    S.lastFiles = S.lastFiles.filter(keep);
-  }
-  renderFiles();
-  // Keep the keyboard in the list: the chip that took its place, else the message box.
-  const buttons = $('attach-list').querySelectorAll('.att-remove');
-  (buttons[Math.min(i, buttons.length - 1)] || $('input')).focus();
+/** The cross on a chip. The focus goes to the chip that took its place, else to the message box. */
+function fileRemoved({ result: f }) {
+  if (!f) return;
+  api.call('remove_attachment', f.id);
+  // A chip put back after no_key may still be pending for the key card or Retry: the
+  // backend no longer has it, so it is not sent again.
+  const keep = (p) => p.id !== f.id;
+  if (S.keyCard) S.keyCard.pendingFiles = S.keyCard.pendingFiles.filter(keep);
+  S.lastFiles = S.lastFiles.filter(keep);
   announce(`Removed ${f.name}`);
 }
 
@@ -999,6 +1017,12 @@ function announceAttached(added) {
   else if (added.length > 1) announce(`Attached ${added.length} files`);
 }
 
+function setPicking(on) {
+  S.picking = on;
+  $('attach').setAttribute('aria-busy', String(on));
+  $('attach').disabled = on;
+}
+
 /** The paperclip: the app's native file dialog (attach_files). */
 async function pickFiles() {
   if (S.picking) return;
@@ -1007,10 +1031,9 @@ async function pickFiles() {
     addAttachErrors([{ name: '', message: `${TOO_MANY_FILES} Remove one to add another.` }]);
     return;
   }
-  S.picking = true;   // the dialog takes the focus: the blur handler must not hide the popup
-  renderFiles();
+  setPicking(true);   // the dialog takes the focus: the blur handler must not hide the popup
   const r = await api.call('attach_files');
-  S.picking = false;
+  setPicking(false);
   const added = [];
   const errors = [];
   if (!r || !r.ok) {
@@ -1019,17 +1042,15 @@ async function pickFiles() {
     errors.push(...(r.errors || []));
     for (const a of r.attachments || []) {
       // The dialog does not know how many files the composer already holds.
-      if (S.files.length >= MAX_FILES) {
+      if (S.files.length + added.length >= MAX_FILES) {
         api.call('remove_attachment', a.id);
         errors.push({ name: a.name, message: TOO_MANY_FILES });
         continue;
       }
-      const f = { ...a, key: ++fileKey, state: 'ready' };
-      S.files.push(f);
-      added.push(f);
+      added.push(a);
     }
   }
-  renderFiles();
+  if (added.length) addViews(added);
   addAttachErrors(errors);
   announceAttached(added);
   $('input').focus();
@@ -1058,66 +1079,62 @@ function pastedName(file, n) {
   return `Pasted image ${hms}${n ? ` (${n + 1})` : ''}.${PASTED_EXT[type] || 'png'}`;
 }
 
-/** Dropped or pasted files: each is checked here (count, 20 MB), shown as a "Reading…"
- *  chip, read as a data: URL and handed to attach_data, one at a time. `pasted`: name
- *  pasted screenshots (pastedName). */
-async function attachLocalFiles(fileList, { pasted = false } = {}) {
+/** Dropped or pasted files: the box checks each (count, 20 MB), shows it as a "Reading…" chip and
+ *  has it read (readFile). `pasted`: name pasted screenshots (pastedName). */
+function attachLocalFiles(fileList, { pasted = false } = {}) {
   if (S.history) S.history.close();   // the chips go in the composer, under the panel
   const files = Array.from(fileList || []).filter(Boolean);
   if (!files.length) return;
   clearAttachErrors();
-  const errors = [];
-  const jobs = [];
-  for (const [n, file] of files.entries()) {
-    const name = pasted ? pastedName(file, n) : String(file.name || 'file');
-    if (S.files.length >= MAX_FILES) { errors.push({ name, message: TOO_MANY_FILES }); continue; }
-    if (Number(file.size) > MAX_FILE_BYTES) { errors.push({ name, message: 'The file is larger than 20 MB.' }); continue; }
-    const entry = { key: ++fileKey, name, size: Number(file.size) || 0, state: 'loading' };
-    S.files.push(entry);
-    jobs.push([entry, file]);
-  }
-  renderFiles();
-  addAttachErrors(errors);
-  const added = [];
-  for (const [entry, file] of jobs) {
+  keepingEnd(() => msgBox.take(pasted ? files.map((f, n) => {
+    const name = pastedName(f, n);
+    return name === f.name ? f : new window.File([f], name, { type: f.type });
+  }) : files));
+  showNewestChip();
+}
+
+function filesRefused(list) {
+  addAttachErrors(list.map(({ file, why }) => ({ name: String(file.name || 'file'), message: why === 'size' ? 'The file is larger than 20 MB.' : TOO_MANY_FILES })));
+}
+
+let reading = Promise.resolve();
+/** Read a file as a data: URL and hand it to attach_data, one at a time. The bridge's view of it, or
+ *  an error (said over the box; the chip goes). */
+function readFile(file, { signal }) {
+  const mine = reading.then(async () => {
+    if (signal.aborted) return null;   // the composer was emptied meanwhile
+    const name = file.name || 'file';
     let r;
     try {
-      r = await api.call('attach_data', entry.name, await readAsDataUrl(file));
+      r = await api.call('attach_data', name, await readAsDataUrl(file));
     } catch {
-      r = { ok: true, attachments: [], errors: [{ name: entry.name, message: 'The file could not be read.' }] };
+      r = { ok: true, attachments: [], errors: [{ name, message: 'The file could not be read.' }] };
     }
     const got = r && r.ok ? (r.attachments || [])[0] : null;
-    const i = S.files.indexOf(entry);
-    if (i < 0) {   // the composer was emptied meanwhile
+    if (signal.aborted) {
       if (got) api.call('remove_attachment', got.id);
-      continue;
+      return null;
     }
-    if (got) {
-      S.files[i] = { ...got, key: entry.key, state: 'ready' };
-      added.push(S.files[i]);
-    } else {
-      S.files.splice(i, 1);
-    }
-    renderFiles();
     addAttachErrors(r && r.ok ? (r.errors || [])
-      : [{ name: entry.name, message: (r && r.error && r.error.message) || 'The file could not be attached.' }]);
-  }
-  announceAttached(added);
+      : [{ name, message: (r && r.error && r.error.message) || 'The file could not be attached.' }]);
+    if (!got) throw new Error('not attached');
+    justRead.push(got);
+    return got;
+  });
+  reading = mine.catch(() => {});
+  return mine;
 }
 
 /** A link or some text dropped outside the message box goes into the box. */
 function insertDropped(data) {
   const text = data ? (data.getData('text/plain') || data.getData('text/uri-list') || '').trim() : '';
   if (!text) return;
-  const input = $('input');
-  input.value = input.value ? `${input.value.replace(/\s+$/, '')} ${text}` : text;
-  autosize();
-  input.focus();
+  msgBox.text = msgBox.text ? `${msgBox.text.replace(/\s+$/, '')} ${text}` : text;
+  msgBox.focus();
 }
 
 /** Drag-and-drop anywhere on the popup, and pasting files. */
 function wireAttachments() {
-  $('attach').addEventListener('click', pickFiles);
   const zone = $('drop-zone');
   const inTextField = (e) => !!(e.target && e.target.closest && e.target.closest('input, textarea'));
   const carriesFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
@@ -1179,40 +1196,18 @@ function wireAttachments() {
 
 // ==================================================================== sending ====
 
-function updateSendEnabled() {
-  const text = $('input').value;
-  // A message can be files only. Not while a dropped file is still being read.
-  const has = text.trim().length > 0 || readyFiles().length > 0;
-  $('send').disabled = !has || text.length > maxChars() || S.busy || filesLoading();
-}
-
 function reflectComposer() {
   syncRegenerate();
-  $('send').classList.toggle('hidden', S.busy);
-  $('stop').classList.toggle('hidden', !S.busy);
-  const stop = $('stop');
-  stop.disabled = S.stopping;
-  const label = S.stopping ? 'Stopping…' : 'Stop';
-  stop.setAttribute('aria-label', label);
-  stop.title = S.stopping ? 'Stopping…' : 'Stop generating (Esc)';
+  msgBox.busy = S.busy;
+  msgBox.stopping = S.stopping;
   messagesBox().setAttribute('aria-busy', S.busy ? 'true' : 'false');
-  updateSendEnabled();
 }
 
-function autosize() {
-  const ta = $('input');
-  const box = ta.closest('.composer-box');
-  // One line sits between the buttons; from the second line on the text has the box's whole
-  // width and the buttons go under it. Measured beside the buttons each time, so that it
-  // cannot flip back and forth.
-  box.removeAttribute('data-tall');
-  ta.style.height = 'auto';
-  if (ta.scrollHeight - ta.clientHeight > 8) box.dataset.tall = 'true';   // more than its one row holds
-  ta.style.height = `${Math.min(ta.scrollHeight, 150)}px`;
-  const n = ta.value.length;
+/** Under the box: how many characters, once the text passes 80% of the limit, and how far over it is. */
+function countCharacters() {
+  const n = $('input').value.length;
   const limit = maxChars();
   const counter = $('char-count');
-  // Visible once the text passes 80% of the limit.
   counter.hidden = n <= limit * 0.8;
   if (!counter.hidden) {
     counter.textContent = `${n.toLocaleString()} / ${limit.toLocaleString()}`;
@@ -1221,7 +1216,6 @@ function autosize() {
   const over = $('char-over');
   over.hidden = n <= limit;
   if (!over.hidden) over.textContent = `${(n - limit).toLocaleString()} characters over the limit`;
-  updateSendEnabled();
 }
 
 /** Send `text` with the attached `files` (bridge views with their ids) and the quick
@@ -1500,9 +1494,7 @@ function editFailedMessage() {
 
 /** Put a message that was not answered back in the composer. */
 function putBack(text, files, action) {
-  const input = $('input');
-  input.value = text;
-  autosize();
+  msgBox.text = text;
   if (files.length && !S.files.length) setComposerFiles(files);
   if (action && !S.action) setComposerAction(action, { focus: false });
 }
@@ -1537,8 +1529,7 @@ async function editLastTurn() {
   closeKeyCard();
   forgetRequest();
   renderConversation(r.conversation);
-  input.value = String(removed.content || '');
-  autosize();
+  msgBox.text = String(removed.content || '');
   const id = removed.action && typeof removed.action === 'object' ? removed.action.id : removed.action;
   if (id) {
     const known = S.actions.find((a) => a.id === id);
@@ -1548,8 +1539,7 @@ async function editLastTurn() {
   const files = Array.isArray(removed.attachments) ? removed.attachments : [];
   if (files.length) {
     if (files.every((f) => f && f.id)) {
-      S.files = files.map((f) => ({ ...f, key: ++fileKey, state: 'ready' }));
-      renderFiles();
+      setComposerFiles(files);
     } else {
       toast('Attachments were removed, add them again');
     }
@@ -1721,8 +1711,7 @@ on('chat.error', (e) => {
     const text = S.lastText;
     const files = S.lastFiles;
     if (S.lastUserEl) { S.lastUserEl.remove(); S.lastUserEl = null; }
-    const input = $('input');
-    if (!input.value.trim()) { input.value = text; autosize(); }
+    if (!msgBox.text.trim()) msgBox.text = text;
     if (files.length && !S.files.length) setComposerFiles(files);
     if (S.lastAction && !S.action) setComposerAction(S.lastAction, { focus: false });
     showKeyCard(e.provider || S.selected.provider, text, files, S.lastAction);
@@ -1788,7 +1777,7 @@ on('settings.changed', (e) => {
   const was = replyOptions(S.config.chat);
   applyConfig(e.config || {});
   restyleReplies(was);
-  renderChip(); renderStatus(); renderEmpty(); syncVision(); autosize();
+  renderChip(); renderStatus(); renderEmpty(); syncVision(); countCharacters(); msgBox.refresh();
   // Keys, providers and model lists may have changed (Settings, or the daily refresh):
   // the model menu reads S.providers, so reload it.
   refreshProviders();
@@ -2077,8 +2066,7 @@ function useExample(example) {
   const typed = input.value.trim();
   if (typed && !S.exampleTexts.has(typed)) { toast('Send or clear what you typed first.'); input.focus(); return; }
   S.exampleTexts.add(example.text);
-  input.value = example.text;
-  autosize();
+  msgBox.text = example.text;
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
   if (example.needsFile && !S.files.length) toast('Now add the file with the paperclip, then press Enter.', { timeout: 5000 });
@@ -2202,7 +2190,7 @@ function setComposerAction(action, { focus = true } = {}) {
     ]));
     bar.hidden = false;
   }
-  $('input').placeholder = S.action ? (S.action.hint || `${S.action.label}…`) : DEFAULT_PLACEHOLDER;
+  msgBox.placeholder = S.action ? (S.action.hint || `${S.action.label}…`) : DEFAULT_PLACEHOLDER;
   if (focus) $('input').focus();
 }
 
@@ -2478,23 +2466,30 @@ function onMenuKey(e) {
 // ======================================================================== boot ====
 
 function wire() {
-  const input = $('input');
-  input.addEventListener('input', autosize);
-  input.addEventListener('keydown', (e) => {
-    // Enter sends; Shift+Enter adds a newline; never send mid-IME-composition.
-    if (e.key === 'Enter' && !e.shiftKey && !composing(e)) {
-      e.preventDefault();
-      if (S.busy) toast('Still replying. Press Esc to stop.', { timeout: 1800 });
-      else if (!$('send').disabled) doSend();
-    } else if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !composing(e)
-      && !input.value && !S.busy) {
-      // Up in an empty box brings back your last message to edit.
-      if (lastUserRow()) { e.preventDefault(); editLastTurn(); }
-    }
+  msgBox = createMessageBox({
+    host: $('composer-box'),
+    use: { field: $('input'), attach: $('attach'), send: $('send'), stop: $('stop') },
+    start: $('quick'),
+    over: $('action-bar'),
+    files: {
+      choose: pickFiles, send: readFile, chip: composerChip, onRemove: fileRemoved, onChange: filesChanged,
+      onRefused: filesRefused, maxFiles: MAX_FILES, maxSize: MAX_FILE_BYTES,
+    },
+    limit: maxChars,
+    actions: () => S.actions,
+    onAction: chooseAction,
+    onSend: sendTyped,
+    onStop: stopGeneration,
+    onBusy: () => toast('Still replying. Press Esc to stop.', { timeout: 1800 }),
+    // Up in an empty box brings back your last message to edit.
+    onUp: () => { if (S.busy || !lastUserRow()) return false; editLastTurn(); return true; },
+    onInput: countCharacters,
+    // A paste past the limit is kept (it is in the box, nothing is cut), and can become a text file instead.
+    onLongText: ({ attach }) => toast(`That paste is over the ${maxChars().toLocaleString()} character limit`, {
+      timeout: 12000,
+      action: { label: 'Attach as text', fn: () => { clearAttachErrors(); attach(); } },
+    }),
   });
-  input.addEventListener('paste', onTextPaste);
-  $('send').addEventListener('click', doSend);
-  $('stop').addEventListener('click', stopGeneration);
   wireAttachments();
   wireQuickActions();
   wireResize();
@@ -2598,47 +2593,11 @@ async function copyLastReply() {
   if (await copyReply(turn)) toast('Reply copied');
 }
 
-/** A paste that takes the box past the limit is kept (the text is in the box, over the
- *  limit, nothing is cut) and offers to attach the pasted part as a text file instead. */
-function onTextPaste(e) {
-  const cd = e.clipboardData;
-  const pasted = cd ? cd.getData('text/plain') : '';
-  if (!pasted) return;
-  const input = $('input');
-  const before = input.value;
-  const start = input.selectionStart ?? before.length;
-  const end = input.selectionEnd ?? before.length;
-  if (before.length - (end - start) + pasted.length <= maxChars()) return;
-  const after = before.slice(0, start) + pasted + before.slice(end);
-  toast(`That paste is over the ${maxChars().toLocaleString()} character limit`, {
-    timeout: 12000,
-    action: { label: 'Attach as text', fn: () => attachPastedText(pasted, before, after) },
-  });
-}
-
-/** Move text pasted into the box into a pasted-text.txt attachment. `before` is the box as it
- *  was, `after` the box with the paste in it: if it has not changed since, it goes back. */
-function attachPastedText(pasted, before, after) {
-  const input = $('input');
-  if (input.value === after) input.value = before;
-  else if (input.value.includes(pasted)) input.value = input.value.replace(pasted, '');
-  autosize();
-  attachLocalFiles([new window.File([pasted], 'pasted-text.txt', { type: 'text/plain' })]);
-  input.focus();
-}
-
-function doSend() {
-  const input = $('input');
-  const text = input.value.trim();
-  const files = readyFiles().map(fileView);
-  if ((!text && !files.length) || S.busy || filesLoading()) return;
-  input.value = '';
-  S.files = [];   // they go with the message (no remove_attachment)
+/** Enter or Send: the box gives what is in it, and is empty again. */
+function sendTyped({ text, files }) {
   clearAttachErrors();
-  renderFiles();
   const action = S.action;   // the quick action goes with the message too
   if (action) setComposerAction(null, { focus: false });
-  autosize();
   send(text, { files, action });
 }
 
@@ -2681,7 +2640,6 @@ async function boot() {
   renderChip();
   renderStatus();
   renderConversation(r.conversation);
-  autosize();
   $('input').focus();
 }
 
