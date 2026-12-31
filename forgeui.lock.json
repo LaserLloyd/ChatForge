@@ -1,9 +1,9 @@
 {
   "note": "Written by python -m forgeui refresh. Do not edit.",
   "version": "2.6.2",
-  "commit": "599672012b17",
-  "kind": "dev",
-  "date": "2026-12-31T16:41:46+09:00",
+  "commit": "6fcc042f5b53",
+  "kind": "release",
+  "date": "2026-12-31T17:40:14+09:00",
   "hash": "2afed7defea6",
   "parts": [
     "core",
